@@ -1,9 +1,57 @@
 # bench
 
-End-to-end test bench, run on the VPS (no Docker on the development machine): its own compose
-project next to Organyzm's, `*.stroma.build.organyzm.me`, accounts Alice (owner), Bob (member),
-Carla (guest), Dan (no role), Eve (agent), and a reset button. One bench active at a time (lock
-shared with Organyzm). Each chantier adds its series here.
+The Stroma test bench: one homeserver with Stroma, installed as a third party would, on a server
+behind its existing Traefik. People test by hand in Element; the **BENCH** series checks it
+automatically.
 
-Federation and encrypted rooms are designed for but not tested yet: no series covers them
-until it is asked for.
+| Part | Where |
+|---|---|
+| Synapse 1.164.2 + Postgres | `https://matrix.<domain>` (client API only; federation off) |
+| MAS (sign-in, password) | `https://auth.<domain>` |
+| Element Web | `https://element.<domain>` |
+| stroma-daemon (image from `deploy/Dockerfile`, built on the server) | bench network; loopback port for checks |
+| OpenFGA, Mailpit | bench network; loopback ports for checks |
+
+Names, ports and the SSH target are in `bench.conf`; the domain is `stroma.build.organyzm.me`.
+Secrets are generated on the server into `<home>/secrets` (root only), never in the repository.
+
+## Commands (operations machine)
+
+Every command holds the bench lock shared with the Organyzm build bench (one bench run at a time).
+
+- `bench/run.sh --deploy`: copy the committed tree (`git archive HEAD`) to the server, build the
+  daemon's image there, write the registration with `stroma register`, start the stack, create the
+  accounts, then run the BENCH series.
+- `bench/run.sh`: the BENCH series only.
+- `bench/reset.sh`: erase the bench's data (rooms, events, Stroma's inbox) and install it again;
+  the accounts and passwords stay the same.
+- `bench/journal.sh [lines]`: the daemon's structured journal (one line per transaction and per
+  event).
+
+## Accounts
+
+Alice (owner), Bob (member), Carla (guest), Dan (no role), Eve (agent): `@alice:<domain>` …
+Roles are what later series give them; today they are plain accounts. Their passwords and the
+Element address are in `<home>/secrets/test-accounts.txt` on the server (root only).
+
+## BENCH series (`series/bench.py`)
+
+- **H** health: Synapse, MAS, sign-in delegated to MAS, Element, OpenFGA, Mailpit, daemon live and ready.
+- **R** registration: Synapse loaded the file written by `stroma register`; the homeserver reaches
+  the daemon (appservice ping); `@stroma` cannot act as a person; the namespace is `@stroma` and
+  `@stroma_*` only, exclusive, with no rooms or aliases.
+- **A** the five accounts sign in.
+- **T** Alice creates a room and invites `@stroma`: the invite is recorded in Postgres and logged.
+- **I** idempotence: a transaction sent twice is written once; an event already seen is not written
+  again; a wrong token is refused; the daemon stopped while rooms are created, then started: the
+  homeserver's retried transactions are recorded, each event once and logged once.
+
+Stroma only receives the events of rooms it is invited to or a member of (no room namespace): a
+room created without inviting `@stroma` is not its business.
+
+## One server, ready for more
+
+The bench runs one homeserver and tests neither federation nor encryption. Nothing assumes it:
+names come from `bench.conf` (a second bench is another copy with another name, domain and home),
+the daemon gets `server_name` and `homeserver_url` separately, and `stroma register` takes the
+server name as an argument.

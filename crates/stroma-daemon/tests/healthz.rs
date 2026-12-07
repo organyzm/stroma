@@ -26,8 +26,12 @@ fn state() -> AppState {
         [database]
         url = "postgres://stroma@db/stroma"
     "#;
+    let config = Config::parse(text, &NoEnv).expect("valid test config");
+    // Lazy pool: never connects in these tests.
+    let db = stroma_daemon::inbox::lazy_pool(&config.database).expect("lazy pool");
     AppState {
-        config: Arc::new(Config::parse(text, &NoEnv).expect("valid test config")),
+        config: Arc::new(config),
+        db,
     }
 }
 
@@ -43,6 +47,20 @@ async fn healthz_answers_ok_with_version_and_namespace() {
     assert_eq!(json["status"], "ok");
     assert_eq!(json["event_ns"], stroma_graph::ns::EVENT_NS);
     assert_eq!(json["version"], env!("CARGO_PKG_VERSION"));
+}
+
+#[tokio::test]
+async fn appservice_routes_are_mounted_and_need_the_homeserver_token() {
+    let response = router(state())
+        .oneshot(
+            Request::put("/_matrix/app/v1/transactions/1")
+                .header("authorization", "Bearer wrong")
+                .body(Body::from("{\"events\":[]}"))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
 }
 
 #[tokio::test]

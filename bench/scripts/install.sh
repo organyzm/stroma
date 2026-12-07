@@ -1,0 +1,126 @@
+#!/bin/bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Install or update the Stroma test bench on the server (root). Idempotent: keeps secrets, data and accounts.
+# Called by bench/deploy.sh after copying the repository to ${STROMA_BENCH_HOME}/src, and by reset.sh.
+# Steps: secrets, keys, configuration files, image of the daemon (deploy/Dockerfile, built here), registration
+# file (`stroma register`), the stack, the OpenFGA store, the test accounts and their credentials file (root only).
+set -euo pipefail
+. "$(dirname "$0")/common.sh"
+umask 077
+mkdir -p "$RUN"/synapse "$RUN"/mas "$RUN"/element "$RUN"/stroma "$H"/data/postgres "$H"/data/synapse "$H"/state
+install -d -m 700 "$SEC"
+chmod 711 "$H" "$RUN"
+
+touch "$SECRETS"; chmod 600 "$SECRETS"
+gen() { grep -q "^$1=." "$SECRETS" || { sed -i "/^$1=/d" "$SECRETS"; echo "$1=$2" >> "$SECRETS"; }; }
+gen POSTGRES_PASSWORD "$(openssl rand -hex 24)"
+gen SYNAPSE_MACAROON_SECRET "$(openssl rand -hex 32)"
+gen SYNAPSE_FORM_SECRET "$(openssl rand -hex 32)"
+gen MAS_SYNAPSE_SECRET "$(openssl rand -hex 32)"
+gen MAS_ENCRYPTION_SECRET "$(openssl rand -hex 32)"
+gen OPENFGA_KEY "$(openssl rand -hex 32)"
+gen STROMA_AS_TOKEN "$(openssl rand -hex 32)"
+gen STROMA_HS_TOKEN "$(openssl rand -hex 32)"
+for a in $ACCOUNTS; do
+  u=${a%%:*}; gen "PASSWORD_${u^^}" "$(openssl rand -base64 24 | tr -dc 'A-Za-z0-9' | cut -c1-20)"
+done
+load_secrets
+
+[ -s "$RUN/synapse/signing.key" ] || echo "ed25519 a_$(openssl rand -hex 2) $(openssl rand 32 | base64 | tr -d '=\n')" > "$RUN/synapse/signing.key"
+[ -s "$RUN/mas/signing.key" ] || openssl genrsa -out "$RUN/mas/signing.key" 2048 2>/dev/null
+
+R="python3 $B/scripts/render.py"
+$R "$B/config/synapse.yaml.in" "$RUN/synapse/homeserver.yaml" 640 0 991
+install -m 640 -o 0 -g 991 "$B/config/synapse-log.yaml" "$RUN/synapse/log.yaml"
+chown 0:991 "$RUN/synapse" "$RUN/synapse/signing.key"; chmod 750 "$RUN/synapse"; chmod 640 "$RUN/synapse/signing.key"
+install -d -m 750 -o 991 -g 991 "$H/data/synapse"
+$R "$B/config/mas.yaml.in" "$RUN/mas/config.yaml" 640 0 65532
+chown 0:65532 "$RUN/mas" "$RUN/mas/signing.key"; chmod 750 "$RUN/mas"; chmod 640 "$RUN/mas/signing.key"
+$R "$B/config/element.json.in" "$RUN/element/config.json" 644 0 0
+chmod 755 "$RUN/element"
+printf 'POSTGRES_PASSWORD=%s\n' "$POSTGRES_PASSWORD" > "$RUN/postgres.env"
+cat > "$RUN/openfga.env" <<EOF
+OPENFGA_DATASTORE_ENGINE=postgres
+OPENFGA_DATASTORE_URI=postgres://bench:$POSTGRES_PASSWORD@postgres:5432/openfga?sslmode=disable
+OPENFGA_AUTHN_METHOD=preshared
+OPENFGA_AUTHN_PRESHARED_KEYS=$OPENFGA_KEY
+EOF
+chmod 600 "$RUN/postgres.env" "$RUN/openfga.env"
+
+# Secret files of the daemon (it runs as 10001, see deploy/Dockerfile).
+install -d -m 750 -o 0 -g 10001 "$RUN/stroma"
+secret_file() { ( umask 027; printf '%s' "$2" > "$RUN/stroma/$1" ); chown 0:10001 "$RUN/stroma/$1"; chmod 640 "$RUN/stroma/$1"; }
+secret_file as_token "$STROMA_AS_TOKEN"
+secret_file hs_token "$STROMA_HS_TOKEN"
+secret_file database_url "postgres://bench:$POSTGRES_PASSWORD@postgres:5432/stroma"
+secret_file openfga_token "$OPENFGA_KEY"
+
+# The daemon's image, built here from the copied repository (never on a developer machine).
+SHA=$(cat "$SRC/.source-sha" 2>/dev/null || echo unknown)
+if [ "$(docker image inspect "$IMAGE" --format '{{index .Config.Labels "stroma.source"}}' 2>/dev/null)" != "$SHA" ] || [ "$SHA" = unknown ]; then
+  echo "building $IMAGE from $SHA"
+  docker build -q -f "$SRC/deploy/Dockerfile" --build-arg CARGO_BUILD_JOBS=2 --label "stroma.source=$SHA" -t "$IMAGE" "$SRC" >/dev/null
+fi
+
+# The registration file, written by `stroma register` from the image itself.
+docker run --rm --entrypoint stroma -e STROMA_AS_TOKEN -e STROMA_HS_TOKEN "$IMAGE" register \
+  --server-name "$STROMA_BENCH_DOMAIN" --url http://stroma:8009 > "$RUN/synapse/stroma-registration.yaml.tmp"
+chown 0:991 "$RUN/synapse/stroma-registration.yaml.tmp"; chmod 640 "$RUN/synapse/stroma-registration.yaml.tmp"
+mv -f "$RUN/synapse/stroma-registration.yaml.tmp" "$RUN/synapse/stroma-registration.yaml"
+
+# OpenFGA first: the daemon's configuration names its store.
+dc up -d --remove-orphans postgres openfga
+FGA=http://127.0.0.1:$STROMA_OPENFGA_LOCAL_PORT
+for _ in $(seq 60); do curl -fsS "$FGA/healthz" >/dev/null 2>&1 && break; sleep 2; done
+OPENFGA_STORE_ID=$(python3 - "$FGA" "$OPENFGA_KEY" "$STROMA_BENCH_NAME" <<'EOF'
+import json, sys, urllib.request
+url, key, name = sys.argv[1:4]
+def call(method, path, body=None):
+    req = urllib.request.Request(url + path, method=method, data=None if body is None else json.dumps(body).encode(),
+                                 headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"})
+    return json.load(urllib.request.urlopen(req, timeout=10))
+stores = [s for s in call("GET", "/stores?page_size=100").get("stores", []) if s["name"] == name]
+print(stores[0]["id"] if stores else call("POST", "/stores", {"name": name})["id"])
+EOF
+)
+export OPENFGA_STORE_ID
+$R "$B/config/stroma.toml.in" "$RUN/stroma/stroma.toml" 640 0 10001
+
+dc up -d --remove-orphans
+# A changed configuration needs a restart (up -d only recreates changed services).
+dc restart stroma synapse >/dev/null
+
+# Ready: through Traefik, as a client would see it.
+wait_url() { for _ in $(seq 90); do curl -fsS -o /dev/null "$1" 2>/dev/null && return 0; sleep 2; done; echo "not ready: $1" >&2; return 1; }
+wait_url "https://matrix.$STROMA_BENCH_DOMAIN/_matrix/client/versions"
+wait_url "https://auth.$STROMA_BENCH_DOMAIN/health"
+wait_url "http://127.0.0.1:$STROMA_DAEMON_LOCAL_PORT/readyz"
+
+# The application-service account itself (@stroma), registered through the appservice API.
+curl -sS -o /dev/null -X POST -H "Authorization: Bearer $STROMA_AS_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"type":"m.login.application_service","username":"stroma","inhibit_login":true}' \
+  "https://matrix.$STROMA_BENCH_DOMAIN/_matrix/client/v3/register" || true
+
+# Test accounts (MAS): created once, password set again on every run.
+for a in $ACCOUNTS; do
+  IFS=: read -r u name role <<<"$a"; var="PASSWORD_${u^^}"; pw=${!var}
+  if ! dc exec -T mas mas-cli manage register-user -c /config/config.yaml --yes --ignore-password-complexity \
+       --password "$pw" --display-name "$name" "$u" >/dev/null 2>&1; then
+    dc exec -T mas mas-cli manage set-password -c /config/config.yaml --ignore-complexity "$u" "$pw" >/dev/null 2>&1 \
+      || dc exec -T mas mas-cli manage set-password -c /config/config.yaml "$u" "$pw" >/dev/null
+  fi
+done
+
+# Credentials for people testing by hand: root only, never in the repository.
+{
+  echo "Stroma test bench ($(date -u +%F), source $SHA)"
+  echo "Element: https://element.$STROMA_BENCH_DOMAIN  (homeserver https://matrix.$STROMA_BENCH_DOMAIN)"
+  echo "Stroma account: @stroma:$STROMA_BENCH_DOMAIN"
+  for a in $ACCOUNTS; do
+    IFS=: read -r u name role <<<"$a"; var="PASSWORD_${u^^}"
+    printf '%-6s @%s:%s  role: %-7s password: %s\n' "$name" "$u" "$STROMA_BENCH_DOMAIN" "$role" "${!var}"
+  done
+  echo "Mailpit: ssh tunnel to 127.0.0.1:$STROMA_MAILPIT_LOCAL_PORT"
+} > "$SEC/test-accounts.txt"
+chmod 600 "$SEC/test-accounts.txt"
+echo "stroma bench installed: https://element.$STROMA_BENCH_DOMAIN (source $SHA)"

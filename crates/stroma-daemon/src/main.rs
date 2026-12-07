@@ -4,7 +4,7 @@
 
 use std::{path::PathBuf, process::ExitCode, sync::Arc};
 
-use stroma_daemon::{config::Config, telemetry, wiring};
+use stroma_daemon::{config::Config, inbox, telemetry, wiring};
 
 const USAGE: &str = "usage: stroma-daemon [--config <file>] [--check-config] [--version]";
 
@@ -69,8 +69,14 @@ async fn serve(config: Config) -> std::io::Result<()> {
         openfga = config.openfga.is_some(),
         "starting stroma-daemon"
     );
+    let db = inbox::lazy_pool(&config.database).map_err(std::io::Error::other)?;
+    inbox::ensure_schema(&db, 30)
+        .await
+        .map_err(std::io::Error::other)?;
+    tracing::info!("application-service inbox ready");
     let state = wiring::AppState {
         config: Arc::new(config),
+        db,
     };
     let listener = tokio::net::TcpListener::bind(&bind).await?;
     axum::serve(listener, wiring::router(state))

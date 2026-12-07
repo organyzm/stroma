@@ -1,0 +1,26 @@
+# syntax=docker/dockerfile:1
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Image of stroma-daemon and the stroma command. Build from the repository root:
+#   docker build -f deploy/Dockerfile -t stroma-daemon .
+# Multi-stage: the release build happens in the builder stage only (on the build host or in CI,
+# never required on a developer machine).
+
+FROM rust:1.100.1-slim-trixie AS build
+ARG CARGO_BUILD_JOBS=2
+ENV CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS} CARGO_TERM_COLOR=never CARGO_INCREMENTAL=0
+WORKDIR /src
+COPY . .
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/src/target \
+    cargo build --release --locked -p stroma-daemon -p stroma-cli \
+ && install -D -m 755 target/release/stroma-daemon /out/stroma-daemon \
+ && install -D -m 755 target/release/stroma /out/stroma
+
+FROM debian:trixie-slim
+LABEL org.opencontainers.image.title="stroma-daemon" \
+      org.opencontainers.image.licenses="AGPL-3.0-or-later" \
+      org.opencontainers.image.source="https://github.com/organyzm/stroma"
+COPY --from=build /out/ /usr/local/bin/
+USER 10001:10001
+EXPOSE 8009
+ENTRYPOINT ["stroma-daemon"]

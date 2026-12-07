@@ -1,0 +1,25 @@
+# stroma-daemon on the Stroma test bench (rendered by bench/scripts/install.sh; see deploy/stroma.example.toml).
+[http]
+bind = "0.0.0.0:8009"
+
+[matrix]
+# The homeserver on the bench network; the server name is the public one (independent of the URL).
+homeserver_url = "http://synapse:8008"
+server_name = "${STROMA_BENCH_DOMAIN}"
+sender_localpart = "stroma"
+user_prefix = "stroma_"
+as_token_file = "/config/as_token"
+hs_token_file = "/config/hs_token"
+
+[database]
+url_file = "/config/database_url"
+max_connections = 5
+
+[openfga]
+api_url = "http://openfga:8080"
+store_id = "${OPENFGA_STORE_ID}"
+api_token_file = "/config/openfga_token"
+
+[log]
+format = "json"
+filter = "info"

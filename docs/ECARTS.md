@@ -40,3 +40,15 @@ before any code. Each line: what changed, why, and where it is decided.
   graph. Checked by `ci/check-deps.py`.
 - **No `stroma-core`**: the core is split into graph, store and actions.
 - **Federation and encrypted rooms**: designed for, not tested (decision of 2026-12-07).
+
+## Bench-level (stroma-02)
+
+- **Stroma sees only the rooms it is invited to.** The registration has no room namespace, so a room
+  created in Element reaches Stroma once `@stroma` is invited (the invite is the first event Stroma
+  receives). The criterion "create a room in Element → transaction received" is played as "create a
+  room and invite `@stroma`".
+- **The inbox tables live in the daemon for now** (`stroma-daemon/src/inbox.rs`, created at startup
+  with `IF NOT EXISTS`), not in `stroma-store` migrations, so that stroma-02 and stroma-03 do not
+  edit the same crate; stroma-03 C moves them into a migration.
+- **No web console on the bench yet**: reset and journal are commands (`bench/reset.sh`,
+  `bench/journal.sh`).
