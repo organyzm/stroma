@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+[package]
+name = "stroma-api"
+description = "Stroma HTTP API (/_stroma/v0): nodes, tree, actions, preview, kinds; OpenID authentication."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+stroma-graph.workspace = true
+stroma-actions.workspace = true

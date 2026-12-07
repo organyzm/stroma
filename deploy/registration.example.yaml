@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Application-service registration for the homeserver (Synapse: app_service_config_files).
+# Replace example.org with your server_name; generate both tokens randomly.
+id: stroma
+url: "http://stroma.internal:8009"   # where the homeserver reaches stroma-daemon
+as_token: "CHANGE-ME-as-token"
+hs_token: "CHANGE-ME-hs-token"
+sender_localpart: stroma
+rate_limited: false
+namespaces:
+  users:
+    - exclusive: true
+      regex: "@stroma_.*:example\\.org"
+  aliases: []
+  rooms: []

@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# stroma-daemon configuration. Secrets: environment (STROMA_AS_TOKEN, STROMA_HS_TOKEN,
+# STROMA_DATABASE_URL, STROMA_OPENFGA_TOKEN), then *_file, then inline value.
+
+[http]
+# Address the daemon listens on. The homeserver sends application-service transactions here.
+bind = "0.0.0.0:8009"
+
+[matrix]
+# Client-server API of the homeserver. Required, no default.
+homeserver_url = "https://matrix.example.org"
+# Domain in Matrix IDs (@stroma:example.org). Required, never derived from homeserver_url.
+server_name = "example.org"
+# Application-service account and exclusive user namespace (@stroma, @stroma_*).
+sender_localpart = "stroma"
+user_prefix = "stroma_"
+# Tokens of the registration file (or STROMA_AS_TOKEN / STROMA_HS_TOKEN).
+# as_token_file = "/run/secrets/stroma_as_token"
+# hs_token_file = "/run/secrets/stroma_hs_token"
+
+[database]
+# Postgres is the source of truth (or STROMA_DATABASE_URL).
+# url_file = "/run/secrets/stroma_database_url"
+max_connections = 10
+
+# Optional: evaluate the authorization model with OpenFGA. Without this section,
+# permissions are evaluated from Postgres only.
+[openfga]
+api_url = "https://openfga.example.org"
+store_id = "01HXXXXXXXXXXXXXXXXXXXXXXX"
+# authorization_model_id = "01HYYYYYYYYYYYYYYYYYYYYYYY"
+# api_token_file = "/run/secrets/stroma_openfga_token"
+
+[log]
+# "json" (default) or "pretty". STROMA_LOG overrides the filter.
+format = "json"
+filter = "info"

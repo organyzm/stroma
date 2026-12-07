@@ -1,0 +1,54 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Checks the direction of dependencies between stroma-* crates.
+
+stroma-graph depends on no other stroma-* crate; stroma-store only on stroma-graph
+(design decision 3 of stroma-03). The other crates must respect the layering
+graph <- store <- actions <- (matrix, api, ...) <- daemon: a crate never depends
+on a crate of a higher layer. Input: `cargo metadata --format-version 1 --no-deps`.
+"""
+import json
+import subprocess
+import sys
+
+# Crates absent from this table are allowed any lower-layer crate; new crates
+# (authz, requests, approval, capabilities, mcp) add themselves here.
+ALLOWED = {
+    "stroma-graph": set(),
+    "stroma-store": {"stroma-graph"},
+}
+LAYER = {
+    "stroma-graph": 0,
+    "stroma-store": 1,
+    "stroma-actions": 2,
+    "stroma-matrix": 3,
+    "stroma-api": 3,
+    "stroma-cli": 4,
+    "stroma-daemon": 5,
+}
+
+meta = json.loads(
+    subprocess.run(
+        ["cargo", "metadata", "--format-version", "1", "--no-deps"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+)
+errors = []
+for pkg in meta["packages"]:
+    name = pkg["name"]
+    internal = {d["name"] for d in pkg["dependencies"] if d["name"].startswith("stroma")}
+    if name in ALLOWED and not internal <= ALLOWED[name]:
+        errors.append(f"{name} must not depend on {sorted(internal - ALLOWED[name])}")
+    if name not in LAYER:
+        errors.append(f"{name} has no layer in ci/check-deps.py: add it")
+        continue
+    for dep in internal:
+        if dep in LAYER and LAYER[dep] >= LAYER[name] and dep != name:
+            errors.append(f"{name} (layer {LAYER[name]}) depends on {dep} (layer {LAYER[dep]})")
+for e in errors:
+    print("error:", e)
+if errors:
+    sys.exit(1)
+print(f"ok: {len(meta['packages'])} crates, dependency direction respected")

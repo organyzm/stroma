@@ -1,0 +1,381 @@
+# Stroma
+
+**Turn a Matrix server into an organisation.**
+
+> **Status: early development.** Nothing is usable yet. The first deliverable is `stroma-graph`:
+> the tree of spaces, stable IDs and moves, stored in Postgres and mirrored as Matrix spaces.
+> This README describes the target; see [Roadmap](#roadmap) for what exists.
+
+Matrix gives you accounts, sign-in, discussion rooms, end-to-end encryption and federation. Stroma adds what an organisation needs on top:
+
+- **Deep nesting.** Projects, deliverables and tasks are spaces too, each with its own discussion and members, thousands of them, as deep as you need.
+- **Permissions that flow.** A role given on a space applies to every space below it. Stroma ships a default authorization model, and you can extend or override it.
+- **Actions.** Everything a user can do is an action checked against the model: the built-in ones (view, create, move, write, invite…) and your **capabilities**, actions on the outside world (open an issue, send an e-mail, create an invoice), served by your own HTTP endpoints.
+- **Moves.** Reorganise freely. IDs, links and history survive, and permissions follow the new place.
+- **Human approval.** Sensitive actions wait for someone who holds the right.
+- **Requests the server can't forge.** A request reaches Stroma as an end-to-end encrypted message from the user's own device, in their **command room** with Stroma. Stroma checks where it came from before it acts, with the keys Matrix already manages.
+- **Any Matrix client.** Launch and approve actions from Element or any other client, not only from your own front end.
+- **Agents.** An MCP server lets an AI agent act on behalf of a Matrix user: never beyond that user's rights, and only within what the user delegated.
+
+You write capabilities, and adjust the model if the default doesn't fit. Stroma does the rest.
+
+### A discreet bot
+
+Stroma is a Matrix application service with one account, **`@stroma`**. It creates and administers the rooms of your spaces and is a member of each of them: your own front end can hide it, Element shows it. It has **no device** in those rooms, so it never receives the keys of your discussions. The only conversation encrypted for Stroma is each person's command room, where requests and approvals are sent.
+
+---
+
+## Quickstart: a small studio
+
+**Acme Studio** builds websites for clients. Lea runs the studio, Tom works on projects, and the bakery's owner follows her own website.
+
+```
+Acme Studio                     organisation   internal   Lea: owner
+└── Clients                     folder
+    └── Dupont Bakery           client
+        └── Website redesign    project                   Tom: member
+            └── Homepage        deliverable               Ms Dupont: guest
+                └── Write copy  task
+```
+
+### 1. The model: start from the default
+
+```yaml
+# stroma.model.yaml
+extends: stroma/default           # roles, visibility, built-in actions (see below)
+kinds: [organisation, folder, client, project, deliverable, task]
+```
+
+That's all Acme needs. The default model gives you three roles (owner, member, guest), visibility (private, internal, public) and the permissions of every built-in action.
+
+### 2. Two capabilities
+
+A capability is an HTTP service you run, anywhere, in any language. It publishes a manifest (its actions, their inputs, the permission each requires, optional approval, the account it uses); Stroma checks every call against the model and only then calls your endpoint, passing the account to use. `@stroma/sdk` makes this short in TypeScript:
+
+```ts
+// capabilities/github.ts
+import { capability } from "@stroma/sdk";
+
+export default capability({
+  name: "github",
+  account: "user",                         // each user connects their own GitHub (OAuth)
+  actions: {
+    createIssue: {
+      requires: "contribute",
+      approval: { when: "agent", by: "self" },   // an agent's issue waits for its user's OK
+      input: { repo: "string", title: "string", body: "string?" },
+      async run({ input, account }) {
+        const res = await fetch(`https://api.github.com/repos/${input.repo}/issues`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${account.token}` },
+          body: JSON.stringify({ title: input.title, body: input.body }),
+        });
+        return { url: (await res.json()).html_url };
+      },
+    },
+  },
+});
+```
+
+```ts
+// capabilities/mail.ts
+import { capability } from "@stroma/sdk";
+
+export default capability({
+  name: "mail",
+  account: "space",                        // one shared mailbox, set on a space, inherited
+  actions: {
+    send: {
+      requires: "contribute",              // members may ask to e-mail the client...
+      approval: { by: "manage" },          // ...an owner approves before it leaves
+      input: { to: "string", subject: "string", text: "string" },
+      async run({ input, account }) { /* send with account.smtpUrl */ return { sent: true }; },
+    },
+  },
+});
+```
+
+```ts
+// capabilities/server.ts: serves the manifest and the actions over HTTP
+import { serve } from "@stroma/sdk";
+import github from "./github";
+import mail from "./mail";
+
+serve([github, mail], { port: 8090 });     // Stroma signs every call it makes to you
+```
+
+### 3. Run Stroma next to your homeserver
+
+```toml
+# stroma.toml
+[matrix]
+homeserver_url = "https://matrix.acme.example"   # where to reach the homeserver
+server_name = "acme.example"                     # the domain in Matrix IDs
+# as_token / hs_token: from the registration file, or STROMA_AS_TOKEN / STROMA_HS_TOKEN
+
+[database]
+# Postgres holds the tree, roles and history; or STROMA_DATABASE_URL
+url_file = "/run/secrets/stroma_database_url"
+
+# planned:
+# [model]        path = "./stroma.model.yaml", identity = "verified"   ("tofu" or "verified")
+# [[capabilities]] url = "https://caps.acme.example"
+```
+
+```bash
+stroma register                        # (planned) prints the application-service file for your homeserver
+stroma-daemon --config stroma.toml     # API on /_stroma/v0, MCP on /_stroma/mcp, verification page on /_stroma/verify
+```
+
+A full, commented configuration is in [`deploy/stroma.example.toml`](deploy/stroma.example.toml). OpenFGA is optional.
+
+### 4. Build the organisation
+
+```ts
+const s = await Stroma.login("https://matrix.acme.example");   // as Lea
+
+const acme     = await s.spaces.create({ name: "Acme Studio", kind: "organisation", visibility: "internal" });
+const clients  = await s.spaces.create({ name: "Clients", kind: "folder", parent: acme });
+const dupont   = await s.spaces.create({ name: "Dupont Bakery", kind: "client", parent: clients });
+const redesign = await s.spaces.create({ name: "Website redesign", kind: "project", parent: dupont });
+const homepage = await s.spaces.create({ name: "Homepage", kind: "deliverable", parent: redesign });
+const copy     = await s.spaces.create({ name: "Write copy", kind: "task", parent: homepage });
+
+await s.roles.grant(acme,     "@lea:acme.example", "owner");
+await s.roles.grant(redesign, "@tom:acme.example", "member");
+await s.roles.grant(homepage, "@dupont:bakery.fr", "guest");
+
+await s.capabilities.enable(acme, "mail", { account: { smtpUrl: process.env.SMTP_URL } });
+await s.capabilities.enable(redesign, "github");    // Tom and Lea each connect their GitHub on first use
+```
+
+Every space gets a stable ID such as `write-copy~k3x9a`, a readable slug plus a short key. Rename it and the slug follows; move it and nothing changes. Every space is a Matrix space you can open in Element, and rooms are created only when someone first talks or acts. The same tree can be built from the "Tree" widget or by commands sent to `@stroma`.
+
+With `identity: "verified"`, each person verifies Stroma once, like a new device: Element shows emojis, the Stroma verification page shows the same ones, they confirm. Or a verified owner vouches for them (see below).
+
+### 5. Who can do what, from the task "Write copy"
+
+| Who | `space.view` | `message.write` | `space.move` | `github.createIssue` | `mail.send` |
+|---|---|---|---|---|---|
+| Lea | ✅ | ✅ | ✅ | ✅ | ✅ runs at once (she is her own approver) |
+| Tom | ✅ | ✅ | ❌ | ✅ | ⏳ waits for an owner |
+| Ms Dupont | ✅ | ❌ | ❌ | ❌ | ❌ |
+
+Built-in actions and capabilities are checked the same way, through the same path, and both show up for agents.
+
+### 6. Approval
+
+```ts
+const req = await s.as("@tom:acme.example").call(copy, "mail.send", {
+  to: "contact@bakery.fr", subject: "Your homepage", text: "First draft is ready.",
+});
+// → { status: "pending", approval: "approval~p7d2q", approvers: "manage on Write copy" }
+
+await s.as("@lea:acme.example").approvals.approve(req.approval);
+// → the mail leaves, recorded as "asked by Tom, approved by Lea", both checked from their devices
+```
+
+The request is announced in the space's room, and each approver receives it in their command room. Approvals expire after 7 days unless you set `expires`.
+
+### 7. From Element, without your front end
+
+Tom writes in his **command room**, a direct encrypted conversation with `@stroma`:
+
+> **Tom:** write-copy~k3x9a mail.send to=contact@bakery.fr subject="Your homepage" text="First draft is ready."
+> **Stroma:** Waiting for an owner's approval.
+
+Lea gets it in her own command room:
+
+> **Stroma:** Tom asks `mail.send` in "Write copy" (to contact@bakery.fr, "Your homepage"). Reply **approve** or **reject** to this message.
+> **Lea** *(replying, from her phone)*: approve
+> **Stroma:** Sent. Asked by Tom, approved by Lea.
+
+It's the same request, checked the same way: the messages are encrypted and come from Tom's and Lea's devices. Approvals are replies, never reactions, because Matrix doesn't encrypt reactions and the server could forge them. Stroma never needs to read the discussions of "Write copy" itself.
+
+### 8. Reorganise
+
+```ts
+const shop = await s.spaces.create({ name: "Online shop", kind: "project", parent: dupont });
+await s.spaces.move(homepage, { to: shop, dryRun: true });   // who gains or loses access
+await s.spaces.move(homepage, { to: shop });
+await s.spaces.setKind(copy, "deliverable");                 // a task grew up
+```
+
+- Roles granted on the moved space stay: Ms Dupont keeps hers.
+- Inherited roles are recomputed: Tom loses access, since his came from Website redesign.
+- Capabilities and shared accounts now come from the new parents.
+- IDs, discussions and call history don't move or break; old paths keep resolving.
+
+### 9. Let an agent work for Tom
+
+```json
+{ "mcpServers": { "acme": { "url": "https://matrix.acme.example/_stroma/mcp" } } }
+```
+
+The agent has its own Matrix account and device. Tom delegates, from his own device:
+
+```ts
+await s.as("@tom:acme.example").delegate("@tom-agent:acme.example", {
+  space: redesign, actions: ["space.view", "message.*", "github.createIssue"], until: "2027-01-31",
+});
+```
+
+> **Tom:** open an issue for the homepage copy
+> **Agent:** *calls `github.createIssue` in "Write copy" for @tom* → waiting for your approval.
+> *Tom replies "approve" in his command room, on his phone* → issue #12 created.
+> **Tom:** and e-mail Ms Dupont about it
+> **Agent:** I can't: `mail.send` isn't in what you delegated to me.
+
+The agent sees only the actions that are both delegated and allowed to Tom in that space. An agent never approves anything.
+
+---
+
+## The default model
+
+```yaml
+# stroma/default: extend or override any line in your own model
+roles:
+  owner:  [manage, contribute, view]
+  member: [contribute, view]
+  guest:  [view]
+inherit: down
+
+visibility:              # per space; maps to Matrix join rules
+  private:  members only                        # invite (default)
+  internal: anyone with a role on a parent
+  public:   anyone can view and ask to join     # public, readable history
+
+actions:                 # built-in actions and the permission each needs
+  space.view:           view
+  space.list:           view                    # list and search the spaces below
+  space.create:         contribute              # on the parent
+  space.rename:         manage
+  space.setKind:        manage
+  space.setVisibility:  manage
+  space.move:           { from: manage, to: contribute }
+  space.archive:        manage
+  member.invite:        manage
+  member.remove:        manage
+  member.vouch:         manage                  # vouch for a user's identity (verified owners only)
+  role.grant:           manage
+  message.read:         view
+  message.write:        contribute
+  capability.enable:    manage
+  account.set:          manage                  # shared accounts of a space
+  delegate:             view                    # delegate to your own agents
+```
+
+**Rules no model can override**
+- A space always keeps at least one owner.
+- You can't grant a role you don't hold.
+- A delegation never exceeds the delegator's rights, and an agent never approves.
+- Every request comes from a checked device and is recorded in its space.
+
+**Kinds** are your vocabulary (project, task, client…) and Stroma only enforces them where you ask, for example which kinds may sit under which, or that a kind's rooms are encrypted. **Visibility** is built in, because it has to match Matrix. Room membership is managed by `@stroma` from the model.
+
+## Requests the server can't forge
+
+Matrix proves who wrote an encrypted message **to the people who receive it**. Each person has a command room with Stroma, where Stroma is a recipient: every request, approval and delegation reaches Stroma there as an encrypted message, so the homeserver can delay or block it but can't invent it. There are three levels of proof.
+
+### Level 1: Stroma checks the device (always on)
+
+Before acting, Stroma requires, at the moment of the request:
+- the message came from the device that holds its encryption key (keys forwarded, imported or restored from backup are refused);
+- that device is signed by its user's master key (cross-signing);
+- that master key is the one Stroma trusts for the user, and hasn't changed since.
+
+Nothing to do on your side: the SDK and any Matrix client send messages this way. A device the user didn't sign, or an identity that was reset, is refused until verified again.
+
+The only choice is `identity`, how a user's master key is trusted the first time:
+
+| | How | Protects against the server |
+|---|---|---|
+| `tofu` | The first key seen is pinned. | From the second request on. The very first key comes from the server. |
+| `verified` | The user compares emojis (or scans a QR code) between their Matrix client and the Stroma verification page, served by Stroma over HTTPS, not through Matrix. Or a verified owner **vouches** for them (`member.vouch`): the owner checks the user's key and sends Stroma a signed attestation. | From the start. |
+
+`tofu` is easier to start with; `verified` is the one to use when you don't fully trust your host.
+
+### Level 2: witnesses (optional, on approvals)
+
+```ts
+approval: { by: "manage", witnesses: ["@notary:audit.example"] }
+```
+
+Approvers and witness accounts, ideally on another homeserver, receive the same encrypted request and check it on their own. A forgery would have to fool every one of them. Still pure Matrix, no extra cryptography.
+
+### Level 3: portable proofs (optional, later)
+
+Levels 1 and 2 convince those who were there. Matrix encryption is deliberately deniable: it can't prove authorship to an outsider later. Element can't sign a request with its device key, so portable proofs need a client that does: the Stroma SDK will also sign each request with the device's own signing key, and `s.calls.proof(id)` will export the request, the signatures and the public keys of the moment, checkable offline. Requests from clients that don't sign (Element) stay at levels 1 and 2. This sits behind a replaceable interface: if Matrix adopts client-owned cryptographic identities (MSC4080) or MLS, Stroma will switch to the native signature.
+
+## Concepts
+
+| | |
+|---|---|
+| **Space** | A node in the tree: kind, visibility, members, optional discussion room. |
+| **ID** | `slug~key`, stable across renames and moves; the key alone resolves. |
+| **Model** | Roles, inheritance, visibility and the permission of every action. Default shipped, yours on top. Tested with `stroma test`. |
+| **Action** | Anything a user can do. Built-in (`space.*`, `member.*`, `message.*`…) or from a capability. Same checks, same path, same log, same MCP exposure. |
+| **Capability** | Your actions on the outside world: an HTTP service with a manifest declaring inputs, required permission, optional approval and the account it uses. |
+| **Account** | Credentials a capability uses: per user (OAuth, "my GitHub") or per space (a shared mailbox, inherited). Several instances per space allowed. Never readable back. |
+| **Approval** | `by` a permission or `self`, `when` always or only for agents, optional `witnesses`. Callers who already hold the right aren't asked. |
+| **Delegation** | A grant sent from a user's device to their agent: which actions, where, until when. |
+| **Command room** | A person's direct, encrypted conversation with `@stroma`: requests, approvals, delegations. |
+| **Request** | One call to an action, sent as an encrypted message from a device, checked, executed and recorded in its space. |
+| **Identity** | The master key Stroma trusts for a user: pinned on first use (`tofu`) or verified by emojis, QR or an owner's vouch (`verified`). |
+
+## Interfaces
+
+- **HTTP API**: `/_stroma/v0`: spaces (create, list, search, move, setKind, archive, resolve id), roles, `can`, actions, calls, approvals, delegations, accounts, identities. People authenticate with a Matrix OpenID token, checked with their own homeserver.
+- **Matrix**: any client can launch and approve actions from its command room, and follow them in a space's room. State events use the `me.organyzm.stroma.*` namespace (renamed before publication).
+- **SDK**: `@stroma/sdk` (TypeScript), to serve capabilities and build front ends. It handles device keys and encryption.
+- **Widgets**: the "Tree" widget, and `@stroma/widget-sdk` to write your own.
+- **MCP**: `list_spaces`, `list_actions(space)`, `call(space, action, input)`, `list_approvals`, plus one tool per action the user has delegated and may call.
+
+## How it works
+
+- Stroma is a Matrix **application service** (`@stroma`, exclusive namespace `@stroma_*`): it works with any homeserver that supports them. No fork, no patch, no homeserver module.
+- **Postgres is the source of truth**: the tree, roles and a table of ancestors. Matrix is a projection: `@stroma` writes Stroma's own structure state events and copies `m.space.child` / `m.space.parent` so Element shows the tree; a reconciler corrects any drift. Rooms are created by `@stroma` (so no human holds the creator's unlimited power) or adopted from existing rooms.
+- **One write path**: every action, built-in or capability, goes through the same pipeline: catalog → input schema → kinds → authorization → gate (allow, deny or hold for approval) → executor → log and change feed.
+- Permissions are evaluated from your model on the ancestors table; OpenFGA can evaluate the model instead. Matrix room membership is kept in sync with them, and only `@stroma` can change the structure (power levels).
+- Stroma reads only the messages addressed to it, in command rooms. Encrypted discussions work unchanged; the structure lives in state events, which are never encrypted.
+- Transactions from the homeserver are idempotent: a replayed transaction does nothing twice.
+- Users from other homeservers are designed to hold roles like anyone else, with full Matrix IDs everywhere and their requests checked the same way, without trusting their server.
+
+## Roadmap
+
+| Step | Crate | What |
+|---|---|---|
+| 01 | repository | Workspace, CI, daemon skeleton (`/healthz`, configuration, structured logs). **Done.** |
+| 03 | `stroma-graph`, `stroma-store`, `stroma-actions`, `stroma-matrix`, `stroma-api` | The tree: spaces, stable IDs, kinds, moves with preview, archive, projection onto Matrix, "Tree" widget, HTTP API v0. **First usable deliverable.** |
+| 04 | `stroma-authz` | The model, roles, inheritance, visibility, room membership. |
+| 05 | `stroma-requests` | Command rooms, device checks, identities. |
+| 06 | `stroma-approval` | Suspended actions and human approval. |
+| 07 | `stroma-capabilities` | HTTP capabilities and accounts. |
+| 08-09 | `widgets/sdk`, `sdk` | Widget SDK, TypeScript SDK. |
+| 10 | `stroma-mcp` | MCP server and delegations. |
+
+## Not yet
+
+- Federation and encrypted rooms are designed for (no local assumption anywhere in the code) but not tested yet.
+- Moving a space to another homeserver (a transfer of ownership, not a re-parenting).
+- Exporting a space with its content.
+- Native portable proofs, waiting for MSC4080 or MLS in Matrix.
+- Flows beyond approval.
+
+## Development
+
+```bash
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+python3 ci/check-deps.py     # stroma-graph and stroma-store stay independent
+bash ci/check-ns.sh          # the event namespace is written only in stroma-graph/src/ns.rs
+bash ci/npm-test.sh          # npm test in every package
+```
+
+Layout, dependency direction and the rules every crate follows: [`docs/architecture.md`](docs/architecture.md). Deviations from the original brief: [`docs/ECARTS.md`](docs/ECARTS.md).
+
+## License
+
+- Server (daemon and crates): AGPL-3.0-or-later, see [`LICENSE-AGPL`](LICENSE-AGPL).
+- TypeScript SDK, widget SDK, schemas and protocol definitions: Apache-2.0, see [`LICENSE-APACHE`](LICENSE-APACHE), so your capabilities and apps can use any license.

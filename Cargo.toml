@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Stroma workspace. Crates are AGPL-3.0-or-later; schemas/ and the TypeScript SDKs are Apache-2.0.
+
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.88"
+license = "AGPL-3.0-or-later"
+repository = "https://github.com/organyzm/stroma"
+publish = false
+
+[workspace.dependencies]
+# Internal crates. Dependency direction (checked in CI, see ci/check-deps.py):
+# stroma-graph <- stroma-store <- stroma-actions <- (stroma-matrix, stroma-api) <- stroma-daemon
+stroma-graph = { path = "crates/stroma-graph" }
+stroma-store = { path = "crates/stroma-store" }
+stroma-actions = { path = "crates/stroma-actions" }
+stroma-matrix = { path = "crates/stroma-matrix" }
+stroma-api = { path = "crates/stroma-api" }
+
+# External crates.
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
+http-body-util = "0.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal"] }
+toml = "0.9"
+tower = { version = "0.5", features = ["util"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["fmt", "env-filter", "json"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"
+
+[workspace.lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+
+# Dependencies are built without debug info: keeps the shared debug target small
+# (stroma-00: 0.74 GB instead of 1.4 GB with matrix-sdk-crypto).
+[profile.dev.package."*"]
+debug = false

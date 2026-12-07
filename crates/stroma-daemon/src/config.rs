@@ -1,0 +1,572 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! Daemon configuration (TOML file, secrets from files or environment).
+//!
+//! Federation-ready by design: nothing here assumes the homeserver, the users or
+//! the rooms are local. `homeserver_url` (where to reach the homeserver) and
+//! `server_name` (the domain in Matrix IDs) are both required and never derived
+//! from each other, and there is no default host. People from other servers
+//! are identified by their full Matrix ID; see `stroma-api` for OpenID checks
+//! against each person's own homeserver.
+//!
+//! Secrets (`as_token`, `hs_token`, database URL, OpenFGA token) can be given
+//! inline, as `*_file`, or by environment (`STROMA_AS_TOKEN`,
+//! `STROMA_HS_TOKEN`, `STROMA_DATABASE_URL`, `STROMA_OPENFGA_TOKEN`), in that
+//! order of precedence: environment, then file, then inline. They are never
+//! printed: [`Secret`] hides its value from `Debug`.
+
+use std::{fmt, path::Path, path::PathBuf};
+
+use serde::Deserialize;
+
+/// A value that must never appear in logs or `Debug` output.
+#[derive(Clone, PartialEq, Eq, Deserialize)]
+#[serde(transparent)]
+pub struct Secret(String);
+
+impl Secret {
+    pub fn new(value: impl Into<String>) -> Self {
+        Self(value.into())
+    }
+
+    /// The secret value. Only for the code that sends it (HTTP header, DB driver).
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Debug for Secret {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Secret(***)")
+    }
+}
+
+/// Configuration error, with the offending key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConfigError(pub String);
+
+impl fmt::Display for ConfigError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for ConfigError {}
+
+fn err<T>(msg: impl Into<String>) -> Result<T, ConfigError> {
+    Err(ConfigError(msg.into()))
+}
+
+/// Raw file layout (before secrets are resolved).
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawConfig {
+    #[serde(default)]
+    http: HttpConfig,
+    matrix: RawMatrix,
+    database: RawDatabase,
+    openfga: Option<RawOpenFga>,
+    #[serde(default)]
+    log: LogConfig,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawMatrix {
+    homeserver_url: String,
+    server_name: String,
+    #[serde(default = "default_sender_localpart")]
+    sender_localpart: String,
+    #[serde(default = "default_user_prefix")]
+    user_prefix: String,
+    as_token: Option<Secret>,
+    as_token_file: Option<PathBuf>,
+    hs_token: Option<Secret>,
+    hs_token_file: Option<PathBuf>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawDatabase {
+    url: Option<Secret>,
+    url_file: Option<PathBuf>,
+    #[serde(default = "default_max_connections")]
+    max_connections: u32,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawOpenFga {
+    api_url: String,
+    store_id: String,
+    authorization_model_id: Option<String>,
+    api_token: Option<Secret>,
+    api_token_file: Option<PathBuf>,
+}
+
+/// Resolved, validated configuration.
+#[derive(Debug, Clone)]
+pub struct Config {
+    pub http: HttpConfig,
+    pub matrix: MatrixConfig,
+    pub database: DatabaseConfig,
+    /// Optional: without it, permissions are evaluated from Postgres only.
+    pub openfga: Option<OpenFgaConfig>,
+    pub log: LogConfig,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HttpConfig {
+    /// Address the daemon listens on (application-service transactions and API).
+    #[serde(default = "default_bind")]
+    pub bind: String,
+}
+
+impl Default for HttpConfig {
+    fn default() -> Self {
+        Self {
+            bind: default_bind(),
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct MatrixConfig {
+    /// Client-server API base URL of the homeserver, e.g. `https://matrix.example.org`.
+    pub homeserver_url: String,
+    /// Server name used in Matrix IDs, e.g. `example.org` (may differ from the URL host).
+    pub server_name: String,
+    /// Localpart of the application-service account (`@stroma`).
+    pub sender_localpart: String,
+    /// Prefix of the exclusive user namespace (`@stroma_*`).
+    pub user_prefix: String,
+    /// Token Stroma sends to the homeserver.
+    pub as_token: Secret,
+    /// Token the homeserver sends to Stroma.
+    pub hs_token: Secret,
+}
+
+impl MatrixConfig {
+    /// Full user ID of the application-service account, e.g. `@stroma:example.org`.
+    pub fn sender_user_id(&self) -> String {
+        format!("@{}:{}", self.sender_localpart, self.server_name)
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct DatabaseConfig {
+    pub url: Secret,
+    pub max_connections: u32,
+}
+
+#[derive(Debug, Clone)]
+pub struct OpenFgaConfig {
+    pub api_url: String,
+    pub store_id: String,
+    pub authorization_model_id: Option<String>,
+    pub api_token: Option<Secret>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LogConfig {
+    #[serde(default)]
+    pub format: LogFormat,
+    /// `tracing` filter, e.g. `info,stroma_matrix=debug`.
+    #[serde(default = "default_log_filter")]
+    pub filter: String,
+}
+
+impl Default for LogConfig {
+    fn default() -> Self {
+        Self {
+            format: LogFormat::default(),
+            filter: default_log_filter(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LogFormat {
+    #[default]
+    Json,
+    Pretty,
+}
+
+fn default_bind() -> String {
+    "0.0.0.0:8009".to_owned()
+}
+fn default_sender_localpart() -> String {
+    "stroma".to_owned()
+}
+fn default_user_prefix() -> String {
+    "stroma_".to_owned()
+}
+fn default_max_connections() -> u32 {
+    10
+}
+fn default_log_filter() -> String {
+    "info".to_owned()
+}
+
+/// Source of environment variables (injectable for tests).
+pub trait Env {
+    fn var(&self, name: &str) -> Option<String>;
+}
+
+/// The process environment.
+#[derive(Debug, Clone, Copy)]
+pub struct ProcessEnv;
+
+impl Env for ProcessEnv {
+    fn var(&self, name: &str) -> Option<String> {
+        std::env::var(name).ok().filter(|v| !v.is_empty())
+    }
+}
+
+impl Config {
+    /// Reads and validates the file at `path`, with secrets from the process environment.
+    pub fn load(path: &Path) -> Result<Self, ConfigError> {
+        let text = std::fs::read_to_string(path)
+            .map_err(|e| ConfigError(format!("cannot read {}: {e}", path.display())))?;
+        Self::parse(&text, &ProcessEnv)
+    }
+
+    /// Parses and validates a TOML document.
+    pub fn parse(text: &str, env: &dyn Env) -> Result<Self, ConfigError> {
+        let raw: RawConfig = toml::from_str(text).map_err(|e| ConfigError(e.to_string()))?;
+        let m = raw.matrix;
+        validate_url("matrix.homeserver_url", &m.homeserver_url)?;
+        validate_server_name(&m.server_name)?;
+        validate_localpart("matrix.sender_localpart", &m.sender_localpart)?;
+        validate_localpart("matrix.user_prefix", &m.user_prefix)?;
+        let matrix = MatrixConfig {
+            as_token: secret(
+                env,
+                "STROMA_AS_TOKEN",
+                "matrix.as_token",
+                m.as_token,
+                m.as_token_file,
+            )?
+            .ok_or_else(|| ConfigError("matrix.as_token is required".into()))?,
+            hs_token: secret(
+                env,
+                "STROMA_HS_TOKEN",
+                "matrix.hs_token",
+                m.hs_token,
+                m.hs_token_file,
+            )?
+            .ok_or_else(|| ConfigError("matrix.hs_token is required".into()))?,
+            homeserver_url: m.homeserver_url.trim_end_matches('/').to_owned(),
+            server_name: m.server_name,
+            sender_localpart: m.sender_localpart,
+            user_prefix: m.user_prefix,
+        };
+        let db_url = secret(
+            env,
+            "STROMA_DATABASE_URL",
+            "database.url",
+            raw.database.url,
+            raw.database.url_file,
+        )?
+        .ok_or_else(|| ConfigError("database.url is required".into()))?;
+        if !(db_url.expose().starts_with("postgres://")
+            || db_url.expose().starts_with("postgresql://"))
+        {
+            return err("database.url must be a postgres:// or postgresql:// URL");
+        }
+        if raw.database.max_connections == 0 {
+            return err("database.max_connections must be at least 1");
+        }
+        let openfga = match raw.openfga {
+            None => None,
+            Some(o) => {
+                validate_url("openfga.api_url", &o.api_url)?;
+                if o.store_id.trim().is_empty() {
+                    return err("openfga.store_id must not be empty");
+                }
+                Some(OpenFgaConfig {
+                    api_url: o.api_url.trim_end_matches('/').to_owned(),
+                    store_id: o.store_id,
+                    authorization_model_id: o.authorization_model_id,
+                    api_token: secret(
+                        env,
+                        "STROMA_OPENFGA_TOKEN",
+                        "openfga.api_token",
+                        o.api_token,
+                        o.api_token_file,
+                    )?,
+                })
+            }
+        };
+        if raw.http.bind.trim().is_empty() {
+            return err("http.bind must not be empty");
+        }
+        Ok(Self {
+            http: raw.http,
+            matrix,
+            database: DatabaseConfig {
+                url: db_url,
+                max_connections: raw.database.max_connections,
+            },
+            openfga,
+            log: raw.log,
+        })
+    }
+}
+
+/// Environment, then file, then inline value.
+fn secret(
+    env: &dyn Env,
+    var: &str,
+    key: &str,
+    inline: Option<Secret>,
+    file: Option<PathBuf>,
+) -> Result<Option<Secret>, ConfigError> {
+    if let Some(value) = env.var(var) {
+        return Ok(Some(Secret(value)));
+    }
+    if let Some(path) = file {
+        let value = std::fs::read_to_string(&path)
+            .map_err(|e| ConfigError(format!("{key}_file: cannot read {}: {e}", path.display())))?;
+        let value = value.trim();
+        if value.is_empty() {
+            return err(format!("{key}_file: {} is empty", path.display()));
+        }
+        return Ok(Some(Secret(value.to_owned())));
+    }
+    match inline {
+        Some(s) if s.0.trim().is_empty() => err(format!("{key} must not be empty")),
+        other => Ok(other),
+    }
+}
+
+fn validate_url(key: &str, url: &str) -> Result<(), ConfigError> {
+    let rest = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"));
+    match rest {
+        Some(rest) if !rest.is_empty() && !rest.starts_with('/') => Ok(()),
+        _ => err(format!(
+            "{key} must be an absolute http(s) URL, got {url:?}"
+        )),
+    }
+}
+
+/// Matrix server name: `host[:port]`, host = DNS name, IPv4 or `[IPv6]`.
+fn validate_server_name(name: &str) -> Result<(), ConfigError> {
+    let bad = || {
+        err(format!(
+            "matrix.server_name is not a valid Matrix server name: {name:?}"
+        ))
+    };
+    let (host, port) = if let Some(rest) = name.strip_prefix('[') {
+        let Some((v6, after)) = rest.split_once(']') else {
+            return bad();
+        };
+        if v6.is_empty()
+            || !v6
+                .chars()
+                .all(|c| c.is_ascii_hexdigit() || c == ':' || c == '.')
+        {
+            return bad();
+        }
+        let port = if after.is_empty() {
+            None
+        } else if let Some(port) = after.strip_prefix(':') {
+            Some(port)
+        } else {
+            return bad();
+        };
+        (None, port)
+    } else {
+        match name.rsplit_once(':') {
+            Some((h, p)) => (Some(h), Some(p)),
+            None => (Some(name), None),
+        }
+    };
+    if let Some(host) = host
+        && (host.is_empty()
+            || host.len() > 255
+            || !host
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.'))
+    {
+        return bad();
+    }
+    if let Some(port) = port
+        && (port.is_empty() || port.len() > 5 || !port.chars().all(|c| c.is_ascii_digit()))
+    {
+        return bad();
+    }
+    Ok(())
+}
+
+/// Matrix user localpart characters: `a-z 0-9 . _ = - / +`.
+fn validate_localpart(key: &str, value: &str) -> Result<(), ConfigError> {
+    if value.is_empty()
+        || !value
+            .chars()
+            .all(|c| matches!(c, 'a'..='z' | '0'..='9' | '.' | '_' | '=' | '-' | '/' | '+'))
+    {
+        return err(format!("{key} is not a valid Matrix localpart: {value:?}"));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+
+    use super::*;
+
+    #[derive(Default)]
+    struct FakeEnv(HashMap<&'static str, &'static str>);
+
+    impl Env for FakeEnv {
+        fn var(&self, name: &str) -> Option<String> {
+            self.0.get(name).map(|v| (*v).to_owned())
+        }
+    }
+
+    const MINIMAL: &str = r#"
+        [matrix]
+        homeserver_url = "https://matrix.example.org/"
+        server_name = "example.org"
+        as_token = "as-secret-value"
+        hs_token = "hs-secret-value"
+
+        [database]
+        url = "postgres://stroma@db/stroma"
+    "#;
+
+    fn parse(text: &str) -> Result<Config, ConfigError> {
+        Config::parse(text, &FakeEnv::default())
+    }
+
+    #[test]
+    fn minimal_config_parses_with_defaults() {
+        let c = parse(MINIMAL).unwrap();
+        assert_eq!(c.matrix.homeserver_url, "https://matrix.example.org");
+        assert_eq!(c.matrix.sender_user_id(), "@stroma:example.org");
+        assert_eq!(c.matrix.user_prefix, "stroma_");
+        assert_eq!(c.log.format, LogFormat::Json);
+        assert!(c.openfga.is_none());
+    }
+
+    #[test]
+    fn example_file_in_deploy_is_valid() {
+        let text = include_str!("../../../deploy/stroma.example.toml");
+        let env = FakeEnv(HashMap::from([
+            ("STROMA_AS_TOKEN", "a"),
+            ("STROMA_HS_TOKEN", "h"),
+            ("STROMA_DATABASE_URL", "postgres://stroma@db/stroma"),
+        ]));
+        let c = Config::parse(text, &env).unwrap();
+        assert!(c.openfga.is_some());
+    }
+
+    #[test]
+    fn server_name_is_required_and_has_no_default() {
+        let text = MINIMAL.replace("server_name = \"example.org\"", "");
+        assert!(parse(&text).is_err());
+    }
+
+    #[test]
+    fn server_name_is_not_derived_from_homeserver_url() {
+        // Delegated setups: the homeserver runs on another host than the server name.
+        let text = MINIMAL.replace(
+            "https://matrix.example.org/",
+            "https://hs.provider.net:8448",
+        );
+        let c = parse(&text).unwrap();
+        assert_eq!(c.matrix.server_name, "example.org");
+        assert_eq!(c.matrix.sender_user_id(), "@stroma:example.org");
+    }
+
+    #[test]
+    fn nothing_defaults_to_a_local_server() {
+        let c = parse(MINIMAL).unwrap();
+        let dump = format!("{c:?}");
+        for local in ["localhost", "127.0.0.1", "::1"] {
+            assert!(
+                !dump.contains(local),
+                "config assumes a local server: {local}"
+            );
+        }
+    }
+
+    #[test]
+    fn server_names_follow_the_matrix_grammar() {
+        for ok in [
+            "example.org",
+            "example.org:8448",
+            "1.2.3.4",
+            "[1234:5678::abcd]",
+            "[::1]:8448",
+        ] {
+            assert!(validate_server_name(ok).is_ok(), "{ok}");
+        }
+        for bad in [
+            "",
+            "exa mple.org",
+            "example.org:",
+            "example.org:http",
+            "[::1",
+            "@a:b",
+            "https://example.org",
+        ] {
+            assert!(validate_server_name(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn tokens_are_required() {
+        let text = MINIMAL.replace("as_token = \"as-secret-value\"", "");
+        assert!(parse(&text).is_err());
+    }
+
+    #[test]
+    fn environment_overrides_inline_secrets() {
+        let env = FakeEnv(HashMap::from([("STROMA_HS_TOKEN", "from-env")]));
+        let c = Config::parse(MINIMAL, &env).unwrap();
+        assert_eq!(c.matrix.hs_token.expose(), "from-env");
+        assert_eq!(c.matrix.as_token.expose(), "as-secret-value");
+    }
+
+    #[test]
+    fn secrets_never_appear_in_debug_output() {
+        let c = parse(MINIMAL).unwrap();
+        let dump = format!("{c:?}");
+        assert!(!dump.contains("as-secret-value"));
+        assert!(!dump.contains("hs-secret-value"));
+        assert!(!dump.contains("postgres://"));
+        assert!(dump.contains("Secret(***)"));
+    }
+
+    #[test]
+    fn unknown_keys_are_rejected() {
+        let text = format!("{MINIMAL}\n[surprise]\nkey = 1\n");
+        assert!(parse(&text).is_err());
+    }
+
+    #[test]
+    fn database_url_must_be_postgres() {
+        let text = MINIMAL.replace("postgres://stroma@db/stroma", "mysql://db/stroma");
+        assert!(parse(&text).is_err());
+    }
+
+    #[test]
+    fn openfga_is_optional_and_validated() {
+        let with = format!(
+            "{MINIMAL}\n[openfga]\napi_url = \"https://fga.example.org\"\nstore_id = \"01ABC\"\n"
+        );
+        let c = parse(&with).unwrap();
+        let fga = c.openfga.unwrap();
+        assert_eq!(fga.store_id, "01ABC");
+        assert!(fga.api_token.is_none());
+        let bad = format!("{MINIMAL}\n[openfga]\napi_url = \"fga\"\nstore_id = \"01ABC\"\n");
+        assert!(parse(&bad).is_err());
+    }
+}
