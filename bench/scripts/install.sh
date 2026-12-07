@@ -89,8 +89,8 @@ export OPENFGA_STORE_ID
 $R "$B/config/stroma.toml.in" "$RUN/stroma/stroma.toml" 640 0 10001
 
 dc up -d --remove-orphans
-# A changed configuration needs a restart (up -d only recreates changed services).
-dc restart stroma synapse >/dev/null
+# A changed configuration needs a restart (up -d only recreates changed services; files are replaced, not edited).
+dc restart synapse mas element stroma >/dev/null
 
 # Ready: through Traefik, as a client would see it.
 wait_url() { for _ in $(seq 90); do curl -fsS -o /dev/null "$1" 2>/dev/null && return 0; sleep 2; done; echo "not ready: $1" >&2; return 1; }

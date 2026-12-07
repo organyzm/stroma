@@ -39,6 +39,11 @@ account:
   displayname_change_allowed: true
   password_change_allowed: true
   account_deactivation_allowed: false
+# The series signs five accounts in from the same address within seconds.
+rate_limiting:
+  login:
+    per_ip: {burst: 60, per_second: 1}
+    per_account: {burst: 20, per_second: 1}
 matrix:
   kind: synapse
   homeserver: ${STROMA_BENCH_DOMAIN}
