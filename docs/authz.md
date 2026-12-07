@@ -35,6 +35,10 @@ removed, not even by herself; leaving its rooms removes no role); nobody grants 
 a delegation never exceeds the rights of who delegates (`Model::delegation_allowed`); an agent never approves;
 every request is journaled (`action_calls`).
 
+**Device-only actions** (`device:` in the model, additive like the rest; `prefix.*` patterns): they run only for
+an actor checked from a device (an encrypted request, rule R3, `requests.md`); the Gate denies them to callers the
+homeserver alone vouches for. The Authorizer does not look at the proof. `stroma/default`: `[member.vouch]`.
+
 **Who owns a root**: the person who creates it (or adopts it, or moves a node to the top level) becomes its
 owner when it has none (outbox subscriber `owners`, also run before each decision).
 

@@ -139,9 +139,11 @@ services:
     command: ["--config", "/config/stroma.toml"]
     volumes:
       - ${STROMA_BENCH_HOME}/run/stroma:/config:ro
+      # Crypto store of Stroma's device (stroma-requests).
+      - ${STROMA_BENCH_HOME}/data/stroma:/data
     ports: ["127.0.0.1:${STROMA_DAEMON_LOCAL_PORT:-28109}:8009"]
     depends_on: {postgres: {condition: service_healthy}}
-    mem_limit: 256m
+    mem_limit: 384m
     networks: [bench, traefik]
     labels:
       - traefik.enable=true

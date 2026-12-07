@@ -8,6 +8,8 @@ set -euo pipefail
 . "$(dirname "$0")/common.sh"
 umask 077
 mkdir -p "$RUN"/synapse "$RUN"/mas "$RUN"/element "$RUN"/stroma "$H"/data/postgres "$H"/data/synapse "$H"/state
+# Crypto store of Stroma's device (stroma-requests), written by the daemon (uid 10001).
+install -d -m 700 -o 10001 -g 10001 "$H/data/stroma"
 install -d -m 700 "$SEC"
 chmod 711 "$H" "$RUN"
 # postgres:alpine runs as uid 70
@@ -23,6 +25,9 @@ gen MAS_ENCRYPTION_SECRET "$(openssl rand -hex 32)"
 gen OPENFGA_KEY "$(openssl rand -hex 32)"
 gen STROMA_AS_TOKEN "$(openssl rand -hex 32)"
 gen STROMA_HS_TOKEN "$(openssl rand -hex 32)"
+# stroma-requests: sign-in code of the verification page, passphrase of the device's crypto store.
+gen STROMA_VERIFY_CODE "$(openssl rand -base64 24 | tr -dc 'A-Za-z0-9' | cut -c1-20)"
+gen STROMA_REQUESTS_PASSPHRASE "$(openssl rand -hex 32)"
 for a in $ACCOUNTS; do
   u=${a%%:*}; gen "PASSWORD_${u^^}" "$(openssl rand -base64 24 | tr -dc 'A-Za-z0-9' | cut -c1-20)"
 done
@@ -56,6 +61,8 @@ secret_file as_token "$STROMA_AS_TOKEN"
 secret_file hs_token "$STROMA_HS_TOKEN"
 secret_file database_url "postgres://bench:$POSTGRES_PASSWORD@postgres:5432/stroma"
 secret_file openfga_token "$OPENFGA_KEY"
+secret_file verify_code "$STROMA_VERIFY_CODE"
+secret_file requests_passphrase "$STROMA_REQUESTS_PASSPHRASE"
 
 # The daemon's image, built here from the copied repository (never on a developer machine).
 SHA=$(cat "$SRC/.source-sha" 2>/dev/null || echo unknown)
@@ -119,6 +126,8 @@ done
   echo "Stroma test bench ($(date -u +%F), source $SHA)"
   echo "Element: https://element.$STROMA_BENCH_DOMAIN  (homeserver https://matrix.$STROMA_BENCH_DOMAIN)"
   echo "Stroma account: @stroma:$STROMA_BENCH_DOMAIN  (commands in a direct message: !help; API https://stroma.$STROMA_BENCH_DOMAIN/_stroma/v0)"
+  echo "Stroma's device: @stroma_device:$STROMA_BENCH_DOMAIN  (encrypted command rooms, !secure in the direct message)"
+  echo "Verification page: https://stroma.$STROMA_BENCH_DOMAIN/_stroma/verify  user: stroma  code: $STROMA_VERIFY_CODE"
   for a in $ACCOUNTS; do
     IFS=: read -r u name role <<<"$a"; var="PASSWORD_${u^^}"
     printf '%-6s @%s:%s  role: %-7s password: %s\n' "$name" "$u" "$STROMA_BENCH_DOMAIN" "$role" "${!var}"

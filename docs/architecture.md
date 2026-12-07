@@ -25,7 +25,10 @@ crates/
   stroma-api/      routes/{nodes,tree,actions,preview,kinds}.rs, auth/openid.rs, openapi.rs
   stroma-daemon/   main.rs, config.rs, wiring.rs (chooses implementations), workers.rs, health.rs
   stroma-cli/      the `stroma` command
-  stroma-requests/ (05)  stroma-approval/ (06)
+  stroma-requests/ trust.rs (rule R3), request.rs (lifecycle, names, journal lines), store.rs (rooms,
+                   request_log, identities), gate.rs (device-only actions), vouch.rs (member.vouch),
+                   device.rs (MSC4190 device, loopback proxy), client.rs (matrix-sdk device), verify.rs (page)
+  stroma-approval/ (06)
   stroma-capabilities/ (07)  stroma-mcp/ (10)
 kinds/           simple.yaml, organyzm.yaml
 schemas/         state events, actions, API (Apache-2.0)
@@ -42,13 +45,13 @@ write path), `stroma-matrix` (application service, projection, reconciliation, a
 power-level Authorizer, since replaced), `stroma-api` (`/_stroma/v0`, OpenID sign-in, the Tree widget),
 `stroma-daemon` (configuration, wiring, workers, health) and `stroma-cli` (`stroma register`, API commands).
 Done (stroma-04): `stroma-authz`, the model and its two outputs (OpenFGA tuples, room membership), see
-`authz.md`. Crates marked with a number are created by that chantier, not before. See also `events.md` and
+`authz.md`. Done (stroma-05): `stroma-requests`, requests from devices, see `requests.md`. Crates marked with a number are created by that chantier, not before. See also `events.md` and
 `api.md`.
 
 ## Dependency direction
 
 ```
-stroma-graph  <-  stroma-store  <-  stroma-actions  <-  (stroma-matrix, stroma-api)  <-  stroma-authz  <-  stroma-daemon  <-  stroma-cli
+stroma-graph  <-  stroma-store  <-  stroma-actions  <-  (stroma-matrix, stroma-api)  <-  (stroma-authz, stroma-requests)  <-  stroma-daemon  <-  stroma-cli
 ```
 
 - `stroma-graph` depends on **no** other `stroma-*` crate: pure domain, no I/O.
@@ -57,6 +60,8 @@ stroma-graph  <-  stroma-store  <-  stroma-actions  <-  (stroma-matrix, stroma-a
   chooses implementations (`wiring.rs`).
 - `stroma-authz` sits above `stroma-matrix` (one of its outputs is room membership); the Matrix side and the
   API reach it through the `Access` port of `stroma-actions` (who sees what, who belongs in a room, why).
+- `stroma-requests` sits beside `stroma-authz` (layer 4, neither depends on the other): a new entry of the write
+  path; the device-only actions come from the model through the daemon.
 - `stroma-cli` is on top: `stroma authz compare` reads the daemon's configuration.
 
 Checked by `ci/check-deps.py` (from `cargo metadata`) on every push. A new crate adds itself to
@@ -137,8 +142,10 @@ a Gate answering Hold; a flow orchestrates, it never makes a decision.
 
 All entries build a `CallRequest` with an actor they verified and call `Pipeline::call` / `Pipeline::preview`:
 commands in a direct message (sender as given by the homeserver), `/_stroma/v0` (session from an OpenID token
-checked against the person's homeserver), the Tree widget (through the API) and `stroma` (the CLI, through the
-API). The daemon wires them in `wiring.rs`: `PgStore` for the store and the feed, `StaticKinds` from
+checked against the person's homeserver), the Tree widget (through the API), `stroma` (the CLI, through the
+API) and, since stroma-05, **requests in the encrypted command rooms** (the actor checked from the person's
+device by rule R3: `Actor.proof = Device { device, identity }`; the others carry `Proof::Server`). The Gate
+(`DeviceGate` around `OpenGate`) keeps the model's `device:` actions for device-checked actors. The daemon wires them in `wiring.rs`: `PgStore` for the store and the feed, `StaticKinds` from
 `graph.kinds` (or the model's kinds), `HttpMatrix`, the model of stroma-authz (Authorizer, Access, impacts,
 `role.*` executor, tuples and rooms workers), `OpenGate`.
 
@@ -153,7 +160,8 @@ API). The daemon wires them in `wiring.rs`: `PgStore` for the store and the feed
 - **Encryption-ready, not tested**: `@stroma` has no device in the rooms of spaces; nothing
   depends on reading the messages of a space's room; rooms can be encrypted per kind
   (`encrypted`); a capability reading messages (`reads: messages`) is refused by default in an
-  encrypted room. Only the command room (person ↔ Stroma) is encrypted for Stroma.
+  encrypted room. Only the command room (person ↔ Stroma's device `@stroma_device`) is encrypted for Stroma
+  (stroma-requests, tested on the bench: it is the core of rule R3).
 - **Idempotence**: application-service transactions are replayed by the homeserver (same `txnId`,
   same events). Stroma answers 200 only once the transaction is recorded in Postgres (`appservice_txn`
   keyed by `txnId`, `appservice_event` keyed by event ID, one SQL transaction), never after a slow

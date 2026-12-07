@@ -126,6 +126,31 @@ async fn serve(config: Config) -> std::io::Result<()> {
         Some(matrix.clone()),
     ));
     tracing::info!(model = %authz.model().name, openfga = authz.fga().is_some(), "authorization model loaded");
+    let requests = config.requests.as_ref().map(|r| {
+        (
+            wiring::RequestsWiring {
+                handle: stroma_requests::DeviceHandle::new(),
+                store: Arc::new(stroma_requests::PgRequestStore::new(db.clone()))
+                    as Arc<dyn stroma_requests::RequestStore>,
+                mode: r.identity,
+                verify_code: r.verify_code.expose().to_owned(),
+            },
+            stroma_requests::DeviceSettings {
+                homeserver_url: config.matrix.homeserver_url.clone(),
+                user_id: format!("@{}:{}", r.device_localpart, config.matrix.server_name),
+                display_name: r.display_name.clone(),
+                as_token: config.matrix.as_token.expose().to_owned(),
+                store_path: r.store_path.clone(),
+                store_passphrase: r.store_passphrase.as_ref().map(|s| s.expose().to_owned()),
+                room_name: r.room_name.clone(),
+                verify_url: config
+                    .api
+                    .public_url
+                    .as_ref()
+                    .map(|u| format!("{u}/_stroma/verify")),
+            },
+        )
+    });
     let components = wiring::Components {
         store: store.clone(),
         feed: store,
@@ -138,9 +163,19 @@ async fn serve(config: Config) -> std::io::Result<()> {
         public_url: config.api.public_url.clone(),
         session_ttl: Duration::from_secs(config.api.session_ttl_secs),
         authz: authz.clone(),
+        requests: requests.as_ref().map(|(w, _)| w.clone()),
     };
     let assembled = wiring::assemble(&components, wiring::authorizer(&components))
         .map_err(std::io::Error::other)?;
+    let device_task = match (requests, assembled.processor.clone()) {
+        (Some((w, settings)), Some(processor)) => {
+            tracing::info!(device = %settings.user_id, identity = w.mode.as_str(), "requests from devices enabled");
+            Some(tokio::spawn(stroma_requests::run(
+                settings, w.handle, processor, w.store,
+            )))
+        }
+        _ => None,
+    };
     let wake = Arc::new(Notify::new());
     let reconcile_every = Duration::from_secs(config.graph.reconcile_interval_secs);
     let authz_config = config.authz.clone();
@@ -163,7 +198,7 @@ async fn serve(config: Config) -> std::io::Result<()> {
     )
     .with_graceful_shutdown(shutdown_signal())
     .await?;
-    for t in tasks {
+    for t in tasks.into_iter().chain(device_task) {
         t.abort();
     }
     tracing::info!("stopped");

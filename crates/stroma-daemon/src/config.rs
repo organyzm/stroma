@@ -74,7 +74,80 @@ struct RawConfig {
     #[serde(default)]
     authz: AuthzConfig,
     #[serde(default)]
+    requests: RawRequests,
+    #[serde(default)]
     log: LogConfig,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawRequests {
+    #[serde(default)]
+    enabled: bool,
+    #[serde(default = "default_device_localpart")]
+    device_localpart: String,
+    #[serde(default = "default_device_name")]
+    display_name: String,
+    #[serde(default = "default_requests_store")]
+    store_path: PathBuf,
+    store_passphrase: Option<Secret>,
+    store_passphrase_file: Option<PathBuf>,
+    #[serde(default = "default_identity")]
+    identity: String,
+    verify_code: Option<Secret>,
+    verify_code_file: Option<PathBuf>,
+    #[serde(default = "default_room_name")]
+    room_name: String,
+}
+
+impl Default for RawRequests {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            device_localpart: default_device_localpart(),
+            display_name: default_device_name(),
+            store_path: default_requests_store(),
+            store_passphrase: None,
+            store_passphrase_file: None,
+            identity: default_identity(),
+            verify_code: None,
+            verify_code_file: None,
+            room_name: default_room_name(),
+        }
+    }
+}
+
+fn default_device_localpart() -> String {
+    "stroma_device".into()
+}
+fn default_device_name() -> String {
+    "Stroma".into()
+}
+fn default_requests_store() -> PathBuf {
+    PathBuf::from("/var/lib/stroma/requests")
+}
+fn default_identity() -> String {
+    "verified".into()
+}
+fn default_room_name() -> String {
+    "Stroma (secure)".into()
+}
+
+/// Requests from devices (stroma-requests): the encrypted command rooms with
+/// Stroma's device, rule R3, the verification page.
+#[derive(Debug, Clone)]
+pub struct RequestsConfig {
+    /// `@<device_localpart>:<server_name>`, in the exclusive namespace.
+    pub device_localpart: String,
+    pub display_name: String,
+    /// Crypto store (SQLite) and device ID of Stroma's device: keep it.
+    pub store_path: PathBuf,
+    pub store_passphrase: Option<Secret>,
+    /// `verified` (default) or `tofu`.
+    pub identity: stroma_requests::IdentityMode,
+    /// Sign-in code of `/_stroma/verify` (or `STROMA_VERIFY_CODE`).
+    pub verify_code: Secret,
+    pub room_name: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -123,6 +196,8 @@ pub struct Config {
     pub openid: OpenIdConfig,
     pub graph: GraphConfig,
     pub authz: AuthzConfig,
+    /// `None`: requests from devices are not enabled (`[requests] enabled`).
+    pub requests: Option<RequestsConfig>,
     pub log: LogConfig,
 }
 
@@ -481,6 +556,50 @@ impl Config {
         if raw.authz.compare_hour_utc > 23 {
             return err("authz.compare_hour_utc must be 0 to 23");
         }
+        let r = raw.requests;
+        let requests = if r.enabled {
+            validate_localpart("requests.device_localpart", &r.device_localpart)?;
+            if !r.device_localpart.starts_with(&matrix.user_prefix)
+                || r.device_localpart == matrix.sender_localpart
+            {
+                return err(format!(
+                    "requests.device_localpart must be in the namespace (start with {:?}) and differ from the sender",
+                    matrix.user_prefix
+                ));
+            }
+            let identity = stroma_requests::IdentityMode::parse(&r.identity)
+                .ok_or_else(|| ConfigError("requests.identity must be verified or tofu".into()))?;
+            let verify_code = secret(
+                env,
+                "STROMA_VERIFY_CODE",
+                "requests.verify_code",
+                r.verify_code,
+                r.verify_code_file,
+            )?
+            .ok_or_else(|| {
+                ConfigError("requests.verify_code is required when requests are enabled".into())
+            })?;
+            if verify_code.expose().len() < 12 {
+                return err("requests.verify_code must be at least 12 characters");
+            }
+            Some(RequestsConfig {
+                device_localpart: r.device_localpart,
+                display_name: r.display_name,
+                store_path: r.store_path,
+                store_passphrase: secret(
+                    env,
+                    "STROMA_REQUESTS_STORE_PASSPHRASE",
+                    "requests.store_passphrase",
+                    r.store_passphrase,
+                    r.store_passphrase_file,
+                )?,
+                identity,
+                verify_code,
+                room_name: r.room_name,
+            })
+        } else {
+            None
+        };
         Ok(Self {
             http: raw.http,
             matrix,
@@ -493,6 +612,7 @@ impl Config {
             openid: raw.openid,
             graph: raw.graph,
             authz: raw.authz,
+            requests,
             log: raw.log,
         })
     }
@@ -647,6 +767,34 @@ mod tests {
         ]));
         let c = Config::parse(text, &env).unwrap();
         assert!(c.openfga.is_some());
+    }
+
+    #[test]
+    fn requests_section() {
+        assert!(parse(MINIMAL).unwrap().requests.is_none());
+        let on = format!(
+            "{MINIMAL}\n[requests]\nenabled = true\nverify_code = \"a-long-enough-code\"\n"
+        );
+        let r = parse(&on).unwrap().requests.unwrap();
+        assert_eq!(r.device_localpart, "stroma_device");
+        assert_eq!(r.identity, stroma_requests::IdentityMode::Verified);
+        assert!(!format!("{r:?}").contains("a-long-enough-code"));
+        // The code is required, long enough; the device is in the namespace, not the sender.
+        assert!(parse(&format!("{MINIMAL}\n[requests]\nenabled = true\n")).is_err());
+        assert!(
+            parse(&format!(
+                "{MINIMAL}\n[requests]\nenabled = true\nverify_code = \"short\"\n"
+            ))
+            .is_err()
+        );
+        assert!(parse(&format!("{on}device_localpart = \"device\"\n")).is_err());
+        assert!(parse(&format!("{on}device_localpart = \"stroma\"\n")).is_err());
+        assert!(parse(&format!("{on}identity = \"maybe\"\n")).is_err());
+        let tofu = parse(&format!("{on}identity = \"tofu\"\n")).unwrap();
+        assert_eq!(
+            tofu.requests.unwrap().identity,
+            stroma_requests::IdentityMode::Tofu
+        );
     }
 
     #[test]

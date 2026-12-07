@@ -1,0 +1,9 @@
+{
+  "name": "stroma-bench-requests-client",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-or-later",
+  "dependencies": {
+    "matrix-js-sdk": "45.2.0"
+  }
+}

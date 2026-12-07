@@ -28,6 +28,15 @@ public_url = "https://stroma.${STROMA_BENCH_DOMAIN}"
 [openid.servers]
 "${STROMA_BENCH_DOMAIN}" = "http://${STROMA_BENCH_NAME}-synapse:8008"
 
+# Requests from devices (stroma-requests): Stroma's device @stroma_device (MSC4190), encrypted command
+# rooms, rule R3, the verification page (code in a secret file).
+[requests]
+enabled = true
+store_path = "/data/requests"
+store_passphrase_file = "/config/requests_passphrase"
+verify_code_file = "/config/verify_code"
+identity = "verified"
+
 [graph]
 kinds = "organyzm"
 reconcile_interval_secs = 300

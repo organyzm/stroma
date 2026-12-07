@@ -110,6 +110,11 @@ struct RawModel {
     /// Raw OpenFGA type definitions added to the compiled model (JSON form).
     #[serde(default)]
     openfga_types: Vec<serde_json::Value>,
+    /// Actions that only run from a checked device (stroma-requests): an
+    /// encrypted request in the person's command room, rule R3. Patterns
+    /// `role.*` allowed.
+    #[serde(default)]
+    device: Vec<String>,
 }
 
 /// A model, merged with what it extends and validated.
@@ -123,6 +128,22 @@ pub struct Model {
     pub actions: BTreeMap<String, BTreeMap<String, String>>,
     pub kinds: Option<KindSet>,
     pub openfga_types: Vec<serde_json::Value>,
+    /// Actions that need a request from a checked device (`device:`); a
+    /// model adds to the list it extends, never removes.
+    pub device: Vec<String>,
+}
+
+impl Model {
+    /// Whether `action` must come from a checked device (exact name or
+    /// `prefix.*`).
+    pub fn needs_device(&self, action: &str) -> bool {
+        self.device.iter().any(|p| match p.strip_suffix(".*") {
+            Some(prefix) => action
+                .strip_prefix(prefix)
+                .is_some_and(|r| r.starts_with('.')),
+            None => p == action,
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -180,6 +201,7 @@ impl Model {
                 actions: BTreeMap::new(),
                 kinds: None,
                 openfga_types: Vec::new(),
+                device: Vec::new(),
             },
         };
         m.name = name.clone();
@@ -219,6 +241,11 @@ impl Model {
             m.kinds = kinds;
         }
         m.openfga_types.extend(raw.openfga_types);
+        for a in raw.device {
+            if !m.device.contains(&a) {
+                m.device.push(a);
+            }
+        }
         m.validate()?;
         Ok(m)
     }
@@ -283,6 +310,16 @@ impl Model {
                 if !self.permissions.contains_key(p) {
                     return err(format!("action {a} ({role}) asks unknown permission {p}"));
                 }
+            }
+        }
+        for a in &self.device {
+            let name = a.strip_suffix(".*").unwrap_or(a);
+            let ok = !name.is_empty()
+                && name
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_');
+            if !ok {
+                return err(format!("device: bad action name or pattern {a:?}"));
             }
         }
         for t in &self.openfga_types {
@@ -460,5 +497,25 @@ mod tests {
         )
         .unwrap();
         assert!(m.kinds.is_some());
+    }
+
+    #[test]
+    fn device_actions_are_added_never_removed() {
+        let d = Model::default_model();
+        assert!(d.needs_device("member.vouch"));
+        assert!(!d.needs_device("space.create"));
+        assert!(!d.needs_device("role.grant"));
+        let m = Model::from_yaml(
+            "name: x\nextends: stroma/default\ndevice: [role.*, space.set_visibility]\n",
+        )
+        .unwrap();
+        assert!(m.needs_device("member.vouch"));
+        assert!(m.needs_device("role.grant") && m.needs_device("role.revoke"));
+        assert!(!m.needs_device("roles.grant") && !m.needs_device("role"));
+        assert!(m.needs_device("space.set_visibility"));
+        assert!(
+            Model::from_yaml("name: x\nextends: stroma/default\ndevice: [\"role grant\"]\n")
+                .is_err()
+        );
     }
 }

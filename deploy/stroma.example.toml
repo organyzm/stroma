@@ -58,6 +58,25 @@ compare_fix = true
 # Once, at start-up: the v0 power levels of existing rooms become roles.
 import_v0_levels = true
 
+# Requests the homeserver cannot forge (stroma-requests, docs/requests.md): Stroma's device in each person's
+# encrypted command room, rule R3, the verification page /_stroma/verify. Needs MSC4190 on the homeserver
+# (registration flag io.element.msc4190, written by `stroma register`; recent Synapse, the bench runs 1.164).
+[requests]
+enabled = false
+# The device's account, in the exclusive namespace (starts with matrix.user_prefix).
+device_localpart = "stroma_device"
+display_name = "Stroma"
+# Crypto store (SQLite) and device ID: keep this directory, back it up; losing it means a new device and a
+# new identity that every person verifies again.
+store_path = "/var/lib/stroma/requests"
+# store_passphrase_file = "/run/secrets/stroma_requests_passphrase"   # or STROMA_REQUESTS_STORE_PASSPHRASE
+# How a person's master key is trusted the first time: "verified" (emojis on the verification page, or the vouch
+# of a verified owner) or "tofu" (pinned on first use).
+identity = "verified"
+# Sign-in code of the verification page (HTTP Basic, user "stroma"), at least 12 characters; or STROMA_VERIFY_CODE.
+# verify_code_file = "/run/secrets/stroma_verify_code"
+room_name = "Stroma (secure)"
+
 [log]
 # "json" (default) or "pretty". STROMA_LOG overrides the filter.
 format = "json"

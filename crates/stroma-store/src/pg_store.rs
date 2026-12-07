@@ -139,7 +139,7 @@ impl PgTx {
         bind: Option<&str>,
     ) -> Result<Vec<Node>, StoreError> {
         let sql = format!("{NODE_COLS} WHERE {filter} ORDER BY n.created_at, n.key");
-        let mut q = sqlx::query(&sql);
+        let mut q = sqlx::query(sqlx::AssertSqlSafe(sql));
         if let Some(b) = bind {
             q = q.bind(b);
         }
@@ -459,8 +459,9 @@ impl GraphTx for PgTx {
 
     async fn journal(&mut self, entry: &JournalEntry) -> Result<(), StoreError> {
         sqlx::query(
-            "INSERT INTO action_calls (call_id, action, actor, actor_kind, input, status, reason, output, at_ms)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+            "INSERT INTO action_calls (call_id, action, actor, actor_kind, input, status, reason, output, at_ms,
+               actor_proof)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
              ON CONFLICT (call_id) DO UPDATE SET status = EXCLUDED.status, reason = EXCLUDED.reason,
                output = EXCLUDED.output, updated_at = now()",
         )
@@ -473,6 +474,11 @@ impl GraphTx for PgTx {
         .bind(entry.reason.as_deref())
         .bind(entry.output.as_ref())
         .bind(entry.at_ms)
+        .bind(if entry.actor.proof.is_server() {
+            None
+        } else {
+            serde_json::to_value(&entry.actor.proof).ok()
+        })
         .execute(self.conn())
         .await
         .map_err(db_err)?;

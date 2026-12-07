@@ -13,9 +13,15 @@
 //!   tree: that room is reconciled at once.
 //! - Any `EVENT_NS.*` event not sent by @stroma is ignored (spike stroma-00:
 //!   only @stroma's word counts, never a display name).
+//! - With requests from devices enabled (stroma-requests, [`SecureRooms`]), a
+//!   new command room also opens the person's encrypted command room with
+//!   Stroma's device, and `!secure` opens it again. The events of that room
+//!   (Stroma's device is in the exclusive namespace) are not handled here.
 
+use std::fmt;
 use std::sync::Arc;
 
+use async_trait::async_trait;
 use serde_json::{Value, json};
 use stroma_actions::Pipeline;
 use stroma_graph::{Actor, RoomId, UserId};
@@ -27,11 +33,21 @@ use crate::events::{
 use crate::projection::{membership, reconcile};
 use crate::{MatrixCtx, SyncError, dm_commands};
 
+/// The encrypted command rooms of stroma-requests, as the unencrypted side
+/// sees them: open one for a person (or give back the one they have).
+#[async_trait]
+pub trait SecureRooms: Send + Sync + fmt::Debug {
+    /// The room ID of the person's encrypted command room (created and the
+    /// person invited when they have none).
+    async fn open_for(&self, user: &UserId) -> Result<String, String>;
+}
+
 /// Handles inbound events.
 #[derive(Debug, Clone)]
 pub struct Inbound {
     ctx: MatrixCtx,
     pipeline: Arc<Pipeline>,
+    secure: Option<Arc<dyn SecureRooms>>,
 }
 
 fn text<'a>(ev: &'a Value, key: &str) -> &'a str {
@@ -40,7 +56,23 @@ fn text<'a>(ev: &'a Value, key: &str) -> &'a str {
 
 impl Inbound {
     pub fn new(ctx: MatrixCtx, pipeline: Arc<Pipeline>) -> Self {
-        Self { ctx, pipeline }
+        Self {
+            ctx,
+            pipeline,
+            secure: None,
+        }
+    }
+
+    /// Requests from devices are enabled: command rooms point to the
+    /// encrypted ones.
+    pub fn with_secure_rooms(mut self, secure: Arc<dyn SecureRooms>) -> Self {
+        self.secure = Some(secure);
+        self
+    }
+
+    async fn open_secure(&self, user: &UserId) -> Option<Result<String, String>> {
+        let secure = self.secure.as_ref()?;
+        Some(secure.open_for(user).await)
     }
 
     /// A command message: handled at most once (the worker marks it done
@@ -176,10 +208,23 @@ impl Inbound {
                     .await;
             }
         }
-        let welcome = json!({ "msgtype": "m.notice",
-            "body": "Hello, I am Stroma. Send !help for the commands, !tree for the tree.",
-            "format": "org.matrix.custom.html",
-            "formatted_body": "Hello, I am Stroma. Send <code>!help</code> for the commands, <code>!tree</code> for the tree." });
+        let mut body =
+            String::from("Hello, I am Stroma. Send !help for the commands, !tree for the tree.");
+        let mut html = String::from(
+            "Hello, I am Stroma. Send <code>!help</code> for the commands, <code>!tree</code> for the tree.",
+        );
+        match self.open_secure(&user).await {
+            None => {}
+            Some(Ok(_)) => {
+                body.push_str(" I also invited you to your encrypted command room (\"Stroma (secure)\"): requests sent there are checked from your device, so the server cannot forge them. Verify Stroma there first (emojis, on the Stroma verification page).");
+                html.push_str(" I also invited you to your <b>encrypted command room</b> (“Stroma (secure)”): requests sent there are checked from your device, so the server cannot forge them. Verify Stroma there first (emojis, on the Stroma verification page).");
+            }
+            Some(Err(e)) => {
+                tracing::warn!(user = %user, error = %e, "cannot open the encrypted command room");
+            }
+        }
+        let welcome = json!({ "msgtype": "m.notice", "body": body,
+            "format": "org.matrix.custom.html", "formatted_body": html });
         self.ctx
             .matrix
             .send(room, "m.room.message", &welcome)
@@ -204,7 +249,20 @@ impl Inbound {
             return Ok("ignored: not a command");
         };
         tracing::info!(room = %room, sender, command = body.split_whitespace().next().unwrap_or(""), "command");
-        let reply = dm_commands::run(&self.ctx, &self.pipeline, &Actor::person(user), cmd).await?;
+        let reply = match (cmd, self.secure.is_some()) {
+            (dm_commands::Command::Secure, true) => match self.open_secure(&user).await {
+                Some(Ok(r)) => dm_commands::Reply::text(format!(
+                    "Your encrypted command room with Stroma: https://matrix.to/#/{r} (you are invited). Requests sent there are checked from your device."
+                )),
+                Some(Err(e)) => dm_commands::Reply::text(format!(
+                    "⛔ cannot open your encrypted command room: {e}"
+                )),
+                None => unreachable!(),
+            },
+            (cmd, _) => {
+                dm_commands::run(&self.ctx, &self.pipeline, &Actor::person(user), cmd).await?
+            }
+        };
         self.ctx
             .matrix
             .send(room, "m.room.message", &reply.content())

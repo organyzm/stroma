@@ -121,12 +121,67 @@ impl ActorKind {
     }
 }
 
+/// How Stroma trusts the master key of the person behind a checked device
+/// (stroma-requests): pinned on first use, or verified (emojis or QR on the
+/// verification page, or the vouch of a verified owner).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IdentityTrust {
+    Tofu,
+    Verified,
+}
+
+impl IdentityTrust {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Tofu => "tofu",
+            Self::Verified => "verified",
+        }
+    }
+}
+
+/// What the entry checked about where a call comes from.
+///
+/// `Server`: the homeserver said so (the sender of an unencrypted command, a
+/// session opened with an OpenID token). `Device`: an end-to-end encrypted
+/// request from the person's own device, checked by rule R3 (stroma-requests):
+/// the homeserver cannot forge it. The Authorizer does not look at it; a Gate
+/// may require it for some actions (the model's `device` list).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(tag = "via", rename_all = "snake_case")]
+pub enum Proof {
+    #[default]
+    Server,
+    Device {
+        /// The device ID of the sender (a device of `Actor::user`).
+        device: String,
+        identity: IdentityTrust,
+    },
+}
+
+impl Proof {
+    pub fn is_server(&self) -> bool {
+        matches!(self, Self::Server)
+    }
+
+    /// The identity trust of a device-checked call.
+    pub fn identity(&self) -> Option<IdentityTrust> {
+        match self {
+            Self::Server => None,
+            Self::Device { identity, .. } => Some(*identity),
+        }
+    }
+}
+
 /// The caller of an action, as checked by the entry it came through.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Actor {
     pub user: UserId,
     #[serde(default)]
     pub kind: ActorKind,
+    /// Absent in the journal for server-trusted calls (the default).
+    #[serde(default, skip_serializing_if = "Proof::is_server")]
+    pub proof: Proof,
 }
 
 impl Actor {
@@ -134,6 +189,7 @@ impl Actor {
         Self {
             user,
             kind: ActorKind::Person,
+            proof: Proof::Server,
         }
     }
 
@@ -141,11 +197,26 @@ impl Actor {
         Self {
             user,
             kind: ActorKind::Agent,
+            proof: Proof::Server,
         }
+    }
+
+    /// The same caller, checked from one of their devices.
+    pub fn from_device(mut self, device: impl Into<String>, identity: IdentityTrust) -> Self {
+        self.proof = Proof::Device {
+            device: device.into(),
+            identity,
+        };
+        self
     }
 
     pub fn is_agent(&self) -> bool {
         self.kind == ActorKind::Agent
+    }
+
+    /// Checked from a device of the person (rule R3), not only by the server.
+    pub fn is_device_checked(&self) -> bool {
+        !self.proof.is_server()
     }
 }
 
@@ -193,5 +264,23 @@ mod tests {
         assert_eq!(a.kind, ActorKind::Person);
         assert!(!a.is_agent());
         assert!(Actor::agent(a.user.clone()).is_agent());
+        assert!(!a.is_device_checked());
+        // Server-trusted calls are journaled as before (no `proof` member).
+        assert!(!serde_json::to_string(&a).unwrap().contains("proof"));
+    }
+
+    #[test]
+    fn device_proof_round_trips() {
+        let a = Actor::person(UserId::parse("@alice:acme.example").unwrap())
+            .from_device("ABCDEFGH", IdentityTrust::Verified);
+        let text = serde_json::to_string(&a).unwrap();
+        assert!(
+            text.contains(r#""proof":{"via":"device","device":"ABCDEFGH","identity":"verified"}"#),
+            "{text}"
+        );
+        let back: Actor = serde_json::from_str(&text).unwrap();
+        assert_eq!(back, a);
+        assert!(back.is_device_checked());
+        assert_eq!(back.proof.identity(), Some(IdentityTrust::Verified));
     }
 }

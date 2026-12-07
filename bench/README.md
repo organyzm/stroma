@@ -23,7 +23,7 @@ Every command holds the bench lock shared with the Organyzm build bench (one ben
   daemon's image there, write the registration with `stroma register`, start the stack, create the
   accounts, then run the BENCH series.
 - `bench/run.sh`: the BENCH series only; `bench/run.sh --series graph` the GRAPH series, `--series authz` the
-  AUTHZ and ROOMS series, `--series all` all of them.
+  AUTHZ and ROOMS series, `--series requests` the REQUESTS series, `--series all` all of them.
 - `bench/reset.sh`: erase the bench's data (rooms, events, Stroma's inbox) and install it again;
   the accounts and passwords stay the same.
 - `bench/journal.sh [lines]`: the daemon's structured journal (one line per transaction and per
@@ -81,6 +81,25 @@ by @stroma; **M6** Alice invites Dan by hand, @stroma withdraws it (no role). Re
 The daemon compares the OpenFGA tuples with Postgres every night (`[authz] compare_hour_utc`, default 02:00 UTC);
 `bench/systemd/stroma-bench-authz-compare.{service,timer}` is a proposed host timer doing the same from outside
 (not installed).
+
+## REQUESTS series (`series/requests.py` and `series/requests-client.mjs`, stroma-05)
+
+The encrypted part runs in a `node:24-bookworm-slim` container (host network) with matrix-js-sdk 45.2.0 and its Rust
+crypto, the code Element Web runs; it is installed once into `<home>/state/requests-client` (root only), where the
+recovery keys of the test accounts' identities are kept between runs (never in the repository). Bob owns the run's
+tree (Req > Website); Carla and Eve have no role there. **Q1** `!secure` gives the encrypted command room, created by
+`@stroma_device` (MSC4190), rotation after every message; **Q2** Bob's device cross-signed; **Q3-Q4** Bob verifies
+Stroma by emojis, confirmed on `/_stroma/verify` (HTTPS), Stroma then holds his identity as verified; **Q5** a request
+from his verified device runs (by space name); **Q6** the same request ID twice runs once; **Q7** a device he did not
+sign is refused; **Q8** a key Stroma only got by import is refused; **Q9-Q10** Eve confirming through Matrix only stays
+unverified and refused, "They don't match" cancels; **Q11** Bob vouches for Carla (a wrong key refused); **Q12** Carla,
+verified, without a role: refused by the model with the reason; **Q13** Carla's identity reset: refused; **Q14** `!vouch`
+in the unencrypted direct message denied (device-only); **Q15** journal lines in the spaces' rooms without the input;
+**Q16** the device proof and the request log in Postgres; **Q17** the page asks for its code. Carla's identity is
+reset every run, through the Synapse admin API with the MAS shared secret (`_allow_cross_signing_replacement_without_uia`).
+Result in `<home>/state/requests-last.json`; the last line is `RESUME REQUESTS: n/m ok`.
+
+For people testing by hand: the verification page and its code are in `<home>/secrets/test-accounts.txt`.
 
 ## Names on the shared network
 

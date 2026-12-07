@@ -53,3 +53,17 @@ space's own view (see ECARTS): the widget is reached from rooms and from the com
 `@stroma` reads messages only in **command rooms** (a direct message a person opened with it, `is_direct`), and
 only those starting with `!`. It answers with `m.notice` (HTML body, matrix.to links). Nothing in Stroma reads
 the messages of a space's rooms.
+
+**Encrypted command rooms** (stroma-requests, `requests.md`): Stroma's device `@stroma_device` reads every
+encrypted `m.room.message` of the person the room belongs to. Members of the content (Stroma's own, not types,
+so any client shows the text `body`):
+
+| Member | Sent by | Content |
+|---|---|---|
+| `EVENT_NS.request.v1` | the person | `{ id, action, input }`: a structured request (`id` makes it idempotent) |
+| `EVENT_NS.vouch.v1` | an owner | `{ node, user_id, master_key, id? }`: an attestation (`member.vouch`) |
+| `EVENT_NS.response.v1` | `@stroma_device` | `{ request_id, status, code?, reason?, call_id?, node?, output?, replay? }` |
+| `EVENT_NS.call.v1` | `@stroma`, in the room of the space concerned | `{ v, action, user, device, status, code, call_id, via }` (never the input) |
+
+`status`: `done`, `held`, `failed` (the call was refused by the model, denied, invalid…), `refused` (rule R3),
+`read`. Approvals are replies, never reactions (reactions are not encrypted).

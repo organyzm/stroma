@@ -28,7 +28,7 @@ pub mod ports;
 pub mod preview;
 pub mod rules;
 
-pub use actor::{Actor, ActorKind, UserId};
+pub use actor::{Actor, ActorKind, IdentityTrust, Proof, UserId};
 pub use change::{CHANGE_FORMAT_VERSION, Change, ChangeEvent};
 pub use ids::{IdError, NodeId, NodeKey, NodeRef, Resolved, Slug, SlugMatch};
 pub use kinds::{HydratePolicy, KindDef, KindSet, KindsError, RoomType};

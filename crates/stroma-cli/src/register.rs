@@ -141,6 +141,8 @@ impl Registration {
              sender_localpart: {sender}\n\
              rate_limited: false\n\
              receive_ephemeral: false\n\
+             # MSC4190: Stroma creates its own device (stroma-requests) without logging in.\n\
+             io.element.msc4190: true\n\
              namespaces:\n  \
                users:\n    \
                  - exclusive: true\n      \
@@ -221,6 +223,7 @@ mod tests {
         assert!(yaml.contains("sender_localpart: \"stroma\"\n"));
         assert!(yaml.contains("url: \"http://stroma:8009\"\n"));
         assert!(!yaml.contains("exclusive: false"));
+        assert!(yaml.contains("io.element.msc4190: true\n"));
     }
 
     #[test]

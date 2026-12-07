@@ -28,7 +28,7 @@ pub async fn fresh_store() -> Option<PgStore> {
         .await
         .expect("connect");
     let db = format!("stroma_t_{}", uuid::Uuid::new_v4().simple());
-    sqlx::query(&format!("CREATE DATABASE {db}"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {db}")))
         .execute(&pool)
         .await
         .expect("create database");

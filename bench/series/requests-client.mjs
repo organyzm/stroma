@@ -1,0 +1,288 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// REQUESTS series, encrypted part (stroma-05): a Matrix client with end-to-end encryption (matrix-js-sdk with
+// its Rust crypto, the code Element Web runs) acting as Bob, Carla and Eve against the bench. Started by
+// requests.py in a node container (host network); prints one JSON line per check, then {"facts": …}.
+// Inputs (environment): DOMAIN, RUN, VERIFY_CODE, PASSWORD_BOB/CARLA/EVE, PLAN (JSON from requests.py: rooms,
+// nodes), STATE (directory kept between runs, root only: the recovery keys of the test accounts' identities).
+import * as fs from "node:fs";
+import * as sdk from "matrix-js-sdk";
+import { CryptoEvent, VerificationPhase, VerifierEvent } from "matrix-js-sdk/lib/crypto-api/index.js";
+import { decodeRecoveryKey } from "matrix-js-sdk/lib/crypto-api/recovery-key.js";
+import { logger } from "matrix-js-sdk/lib/logger.js";
+
+logger.setLevel("silent");
+for (const k of ["debug", "info", "log", "warn"]) console[k] = () => {};
+const out = (o) => process.stdout.write(JSON.stringify(o) + "\n");
+const DOMAIN = process.env.DOMAIN;
+const HS = "https://matrix." + DOMAIN;
+const PAGE = "https://stroma." + DOMAIN + "/_stroma/verify";
+const RUN = process.env.RUN;
+const PLAN = JSON.parse(process.env.PLAN);
+const NS = PLAN.ns;
+const DEVICE = "@stroma_device:" + DOMAIN;
+const KEYS = (process.env.STATE || "/state") + "/identities.json";
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const facts = {};
+
+function check(code, label, ok, detail) {
+  out({ code, label, ok: !!ok, detail: ok ? "" : JSON.stringify(detail ?? null).slice(0, 400) });
+  return !!ok;
+}
+async function until(fn, what, ms = 60000, step = 500) {
+  for (let t = 0; t < ms; t += step) {
+    const v = await fn();
+    if (v) return v;
+    await sleep(step);
+  }
+  throw new Error("timeout: " + what);
+}
+function loadKeys() {
+  try { return JSON.parse(fs.readFileSync(KEYS, "utf8")); } catch { return {}; }
+}
+function saveKeys(k) {
+  fs.writeFileSync(KEYS, JSON.stringify(k, null, 1), { mode: 0o600 });
+}
+async function page(path, method = "GET", body) {
+  const auth = "Basic " + Buffer.from("stroma:" + process.env.VERIFY_CODE).toString("base64");
+  const r = await fetch(PAGE + path, { method, headers: { authorization: auth, accept: "application/json",
+    ...(body ? { "content-type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  const text = await r.text();
+  let json = null;
+  try { json = JSON.parse(text); } catch {}
+  return { status: r.status, json, text };
+}
+
+const clients = [];
+async function login(user, label) {
+  const r = await fetch(HS + "/_matrix/client/v3/login", { method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ type: "m.login.password", identifier: { type: "m.id.user", user },
+      password: process.env["PASSWORD_" + user.toUpperCase()], initial_device_display_name: "stroma requests series " + label }) });
+  const j = await r.json();
+  if (!j.access_token) throw new Error("login " + user + ": " + JSON.stringify(j));
+  const keys = loadKeys();
+  const c = sdk.createClient({ baseUrl: HS, userId: j.user_id, accessToken: j.access_token, deviceId: j.device_id,
+    cryptoCallbacks: { getSecretStorageKey: async ({ keys: ks }) => {
+      const saved = loadKeys()[user];
+      if (!saved) return null;
+      const id = Object.keys(ks).find((k) => k === saved.keyId) ?? Object.keys(ks)[0];
+      return [id, decodeRecoveryKey(saved.recoveryKey)];
+    } } });
+  await c.initRustCrypto({ useIndexedDB: false });
+  const ready = new Promise((res) => c.on(sdk.ClientEvent.Sync, (s) => s === "PREPARED" && res()));
+  await c.startClient({ initialSyncLimit: 10 });
+  await ready;
+  c._label = label;
+  clients.push(c);
+  return c;
+}
+
+// The identity of a test account: created once (recovery key kept in STATE), loaded from secret storage on
+// every new device after that; reset = a new identity (the bench allowed it beforehand through the admin API).
+async function identity(c, user, { reset = false } = {}) {
+  const crypto = c.getCrypto();
+  const keys = loadKeys();
+  const hasServerKeys = await crypto.userHasCrossSigningKeys(c.getUserId(), true);
+  if (reset || !keys[user] || !hasServerKeys) {
+    await crypto.bootstrapCrossSigning({ setupNewCrossSigning: true,
+      authUploadDeviceSigningKeys: async (makeRequest) => { await makeRequest(null); } });
+    let generated;
+    await crypto.bootstrapSecretStorage({ setupNewSecretStorage: true,
+      createSecretStorageKey: async () => (generated = await crypto.createRecoveryKeyFromPassphrase()) });
+    const keyId = await c.secretStorage.getDefaultKeyId();
+    keys[user] = { keyId, recoveryKey: generated.encodedPrivateKey, at: new Date().toISOString() };
+    saveKeys(keys);
+  } else {
+    await crypto.bootstrapCrossSigning({ authUploadDeviceSigningKeys: async (makeRequest) => { await makeRequest(null); } });
+  }
+  const status = await crypto.getCrossSigningStatus();
+  const mk = (await crypto.getCrossSigningKeyId()) ?? null;
+  return { ready: status.publicKeysOnDevice && status.privateKeysCachedLocally.selfSigningKey, masterKey: mk };
+}
+
+async function join(c, roomId) {
+  await until(async () => { try { await c.joinRoom(roomId); return true; } catch { return false; } }, "join " + roomId, 30000, 1000);
+  await until(() => c.getRoom(roomId)?.hasEncryptionStateEvent(), "encryption state " + roomId, 30000);
+}
+
+// Waits for Stroma's answer to a request (by request ID: the event ID, or the structured ID).
+async function answer(c, roomId, requestId, ms = 60000) {
+  return until(async () => {
+    const room = c.getRoom(roomId);
+    if (!room) return null;
+    for (const ev of room.getLiveTimeline().getEvents()) {
+      if (ev.getSender() !== DEVICE) continue;
+      await c.decryptEventIfNeeded(ev);
+      const r = ev.getContent()?.[NS + ".response.v1"];
+      if (r && r.request_id === requestId && !r.replay) return r;
+    }
+    return null;
+  }, "answer to " + requestId, ms);
+}
+async function answers(c, roomId, requestId) {
+  const room = c.getRoom(roomId);
+  const all = [];
+  for (const ev of room.getLiveTimeline().getEvents()) {
+    if (ev.getSender() !== DEVICE) continue;
+    await c.decryptEventIfNeeded(ev);
+    const r = ev.getContent()?.[NS + ".response.v1"];
+    if (r && r.request_id === requestId) all.push(r);
+  }
+  return all;
+}
+async function ask(c, roomId, text, readerClient) {
+  const { event_id } = await c.sendMessage(roomId, { msgtype: "m.text", body: text });
+  return { event_id, answer: await answer(readerClient ?? c, roomId, event_id) };
+}
+async function structured(c, roomId, key, body, text) {
+  const { event_id } = await c.sendMessage(roomId, { msgtype: "m.text", body: text, [NS + key]: body });
+  return event_id;
+}
+
+// SAS started by the person (as Element does), Stroma's emojis read on the verification page.
+async function sas(c, roomId, { confirmOnPage = true, mismatchOnPage = false, waitMs = 0 } = {}) {
+  const crypto = c.getCrypto();
+  const req = await crypto.requestVerificationDM(DEVICE, roomId);
+  await until(() => req.phase === VerificationPhase.Ready, "verification ready", 60000);
+  const verifier = await req.startVerification("m.sas.v1");
+  const shown = new Promise((r) => verifier.once(VerifierEvent.ShowSas, r));
+  const done = verifier.verify().then(() => "ok", (e) => "cancelled: " + (e?.message ?? e));
+  const s = await shown;
+  const mine = s.sas.emoji.map((e) => e[0]).join("");
+  const flow = await until(async () => {
+    const r = await page("/flows");
+    return (r.json?.flows ?? []).find((f) => f.user === c.getUserId() && f.id === req.transactionId && f.state === "emojis");
+  }, "emojis on the page", 60000, 1000);
+  const theirs = flow.emojis.map((e) => e[0]).join("");
+  const html = (await page("")).text;
+  const res = { mine, theirs, same: mine === theirs, onPage: html.includes(flow.emojis[0][0]) };
+  if (mismatchOnPage) {
+    await s.confirm().catch(() => {});
+    if (waitMs) await sleep(waitMs);
+    res.page = await page("/flows/" + encodeURIComponent(flow.id) + "/mismatch", "POST");
+  } else if (confirmOnPage && res.same) {
+    res.page = await page("/flows/" + encodeURIComponent(flow.id) + "/confirm", "POST");
+    await s.confirm();
+  } else {
+    await s.confirm();
+    if (waitMs) await sleep(waitMs);
+  }
+  res.result = await Promise.race([done, sleep(30000).then(() => "pending")]);
+  res.flow = flow.id;
+  return res;
+}
+
+async function stromaSees(user) {
+  return (await page("/identity?user=" + encodeURIComponent(user))).json ?? {};
+}
+
+const R = PLAN.rooms; // secure room per person
+const websiteName = PLAN.website_name;
+try {
+  // ---- Bob: owner of the run's tree; verified by emojis on the page.
+  const bob = await login("bob", "B1");
+  const bobId = await identity(bob, "bob");
+  check("Q2", "Bob's device B1 is cross-signed by his identity (kept between runs in the bench state)", bobId.ready, bobId);
+  await join(bob, R.bob);
+  const s = await sas(bob, R.bob);
+  check("Q3", "Bob verifies Stroma by emojis: Stroma's emojis appear on /_stroma/verify (HTTPS), equal to Bob's, confirmed there",
+    s.same && s.onPage && s.page?.status === 200 && s.result === "ok", s);
+  const seen = await stromaSees(bob.getUserId());
+  check("Q4", "after the emojis, Stroma's device holds Bob's identity as verified (signed with its user-signing key)",
+    seen.verified === true && seen.record?.how === "sas", seen);
+
+  const created = await ask(bob, R.bob, 'create project Homepage ' + RUN + ' under "' + websiteName + '"');
+  facts.homepage = created.answer?.node; facts.homepage_call = created.answer?.call_id;
+  check("Q5", "a request from Bob's verified device is executed (create project … under \"Website\", by name)",
+    created.answer?.status === "done" && /~/.test(created.answer?.node ?? "") && created.answer?.call_id, created.answer);
+
+  const id = "idem-" + RUN;
+  const body = { id, action: "space.create", input: { name: "Idem " + RUN, kind: "project", parent: PLAN.website } };
+  await structured(bob, R.bob, ".request.v1", body, "space.create Idem " + RUN);
+  const first = await answer(bob, R.bob, id);
+  await structured(bob, R.bob, ".request.v1", body, "space.create Idem " + RUN + " (again)");
+  const second = await until(async () => (await answers(bob, R.bob, id)).find((a) => a.replay), "replayed answer", 60000);
+  facts.idem_call = first?.call_id;
+  check("Q6", "idempotence: the same request ID twice runs once; the second answer is the first one, marked replay",
+    first?.status === "done" && second?.replay === true && second?.call_id === first?.call_id, { first, second });
+
+  // ---- Bob's new device, not signed by his identity.
+  const b2 = await login("bob", "B2");
+  await until(() => b2.getRoom(R.bob)?.hasEncryptionStateEvent(), "B2 sees the room", 30000);
+  const unsigned = await ask(b2, R.bob, "create project Unsigned " + RUN + ' under "' + websiteName + '"', bob);
+  check("Q7", "the same request from a new device Bob did not verify is refused (device_unsigned)",
+    unsigned.answer?.status === "refused" && unsigned.answer?.code === "device_unsigned", unsigned.answer);
+
+  // ---- Bob's device B3: signed by his identity, but its key reaches Stroma only by an import.
+  const b3 = await login("bob", "B3");
+  await bob.getCrypto().crossSignDevice(b3.getDeviceId());
+  await until(async () => (await bob.getCrypto().getDeviceVerificationStatus(bob.getUserId(), b3.getDeviceId()))?.crossSigningVerified,
+    "B3 cross-signed", 30000);
+  b3.getCrypto().globalBlacklistUnverifiedDevices = true; // B3 does not trust Stroma's device: its key is withheld
+  await until(() => b3.getRoom(R.bob)?.hasEncryptionStateEvent(), "B3 sees the room", 30000);
+  await sleep(3000);
+  const { event_id: importedEv } = await b3.sendMessage(R.bob, { msgtype: "m.text", body: "create project Imported " + RUN + ' under "' + websiteName + '"' });
+  await sleep(4000);
+  const exported = JSON.parse(await b3.getCrypto().exportRoomKeysAsJson()).filter((k) => k.room_id === R.bob);
+  const imp = await page("/room-keys", "POST", exported);
+  const imported = await answer(bob, R.bob, importedEv, 120000);
+  check("Q8", "a request whose key Stroma only got by import (signed device, key withheld, then imported on the page) is refused (key_imported)",
+    imp.status === 200 && imported?.status === "refused" && imported?.code === "key_imported", { imp: imp.json, imported });
+
+  // ---- Eve: never verified by a human on the page.
+  const eve = await login("eve", "E1");
+  await identity(eve, "eve");
+  await join(eve, R.eve);
+  const before = await ask(eve, R.eve, "create organization Eve " + RUN);
+  const es = await sas(eve, R.eve, { confirmOnPage: false, waitMs: 8000 });
+  await eve.sendMessage(R.eve, { msgtype: "m.text", body: "they match, ok" });
+  await sleep(3000);
+  const after = await ask(eve, R.eve, "create organization Eve " + RUN);
+  const eveSeen = await stromaSees(eve.getUserId());
+  check("Q9", "Eve confirms the emojis on her side and says so through Matrix: nothing on the page, identity not verified, request refused",
+    before.answer?.code === "identity_unverified" && es.result !== "ok" && after.answer?.code === "identity_unverified" && eveSeen.verified === false,
+    { before: before.answer, es, after: after.answer, eveSeen });
+  const mismatch = await page("/flows/" + encodeURIComponent(es.flow) + "/mismatch", "POST");
+  check("Q10", "the page's \"They don't match\" cancels the verification", mismatch.status === 200 || mismatch.status === 409, mismatch);
+
+  // ---- Carla: vouched for by Bob, then refused by the model (no role), then her identity is reset.
+  const carla = await login("carla", "C1");
+  const carlaId = await identity(carla, "carla");
+  await join(carla, R.carla);
+  const beforeVouch = await ask(carla, R.carla, "tree");
+  // Bob checked Carla's key out of band (here: the key her own client shows).
+  const mk = carlaId.masterKey;
+  const wrong = await structured(bob, R.bob, ".vouch.v1", { node: PLAN.root, user_id: carla.getUserId(), master_key: "A".repeat(43) }, "vouch (wrong key)");
+  const wrongA = await answer(bob, R.bob, wrong);
+  const vouch = await structured(bob, R.bob, ".vouch.v1", { node: PLAN.root, user_id: carla.getUserId(), master_key: mk }, "vouch for Carla");
+  const vouchA = await answer(bob, R.bob, vouch);
+  const carlaSeen = await stromaSees(carla.getUserId());
+  facts.vouch_call = vouchA?.call_id; facts.carla_master_key = mk;
+  check("Q11", "attestation: Bob (verified, owner) vouches for Carla's master key; a wrong key is refused; Stroma then holds Carla as verified",
+    ["identity_unverified", "identity_changed"].includes(beforeVouch.answer?.code) && wrongA?.status === "failed"
+      && vouchA?.status === "done" && carlaSeen.verified === true && carlaSeen.record?.how === "vouch"
+      && carlaSeen.record?.by === bob.getUserId(),
+    { beforeVouch: beforeVouch.answer, wrongA, vouchA, carlaSeen, carlaId });
+  const noRight = await ask(carla, R.carla, "create project Carla " + RUN + " under " + PLAN.website);
+  facts.no_right_call = noRight.answer?.call_id;
+  check("Q12", "Carla, verified but without a role there, is refused by the model, with the reason",
+    noRight.answer?.status === "failed" && noRight.answer?.code === "refused_by_model" && (noRight.answer?.reason ?? "").length > 10,
+    noRight.answer);
+
+  await identity(carla, "carla", { reset: true });
+  await sleep(2000);
+  const reset = await ask(carla, R.carla, "create project Reset " + RUN + " under " + PLAN.website);
+  check("Q13", "Carla's identity reset: her next request is refused (identity_changed)",
+    reset.answer?.status === "refused" && reset.answer?.code === "identity_changed", reset.answer);
+
+  facts.bob = bob.getUserId();
+  out({ facts });
+} catch (e) {
+  out({ code: "Q99", label: "the encrypted client ran to the end", ok: false, detail: String(e?.stack ?? e).slice(0, 600) });
+  out({ facts });
+} finally {
+  for (const c of clients) {
+    try { await c.logout(true); } catch {}
+    try { c.stopClient(); } catch {}
+  }
+  process.exit(0);
+}

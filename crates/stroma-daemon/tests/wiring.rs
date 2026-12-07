@@ -72,6 +72,7 @@ fn components() -> (Components, MemStore) {
         public_url: None,
         session_ttl: Duration::from_secs(60),
         authz,
+        requests: None,
     };
     (c, store)
 }
@@ -287,4 +288,52 @@ async fn the_api_reads_previews_and_refuses() {
         (s, b["code"].as_str()),
         (StatusCode::UNAUTHORIZED, Some("openid"))
     );
+}
+
+#[tokio::test]
+async fn requests_wire_a_device_gate_the_vouch_and_the_verification_page() {
+    let (mut c, store) = components();
+    // Without stroma-requests: no vouch in the catalog, the Gate still keeps
+    // the model's device actions for device-checked callers.
+    let plain = wiring::assemble(&c, wiring::authorizer(&c)).unwrap();
+    assert!(plain.pipeline.catalog().get("member.vouch").is_none());
+    assert!(plain.processor.is_none());
+    c.requests = Some(wiring::RequestsWiring {
+        handle: stroma_requests::DeviceHandle::new(),
+        store: Arc::new(stroma_requests::MemRequestStore::default()),
+        mode: stroma_requests::IdentityMode::Verified,
+        verify_code: "a-long-verify-code".into(),
+    });
+    let a = wiring::assemble(&c, wiring::authorizer(&c)).unwrap();
+    assert!(a.pipeline.catalog().get("member.vouch").is_some());
+    assert!(a.processor.is_some());
+    let token = login(&a.api, "alice").await;
+    let (s, b) = send(
+        &a.api,
+        "POST",
+        "/_stroma/v0/actions/space.create",
+        Some(&token),
+        json!({"name": "Acme", "kind": "organization"}),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    let acme = b["node"].as_str().unwrap().to_owned();
+    // The owner of Acme, through the API (the server's word only): denied.
+    let (s, b) = send(
+        &a.api,
+        "POST",
+        "/_stroma/v0/actions/member.vouch",
+        Some(&token),
+        json!({"node": acme, "user": "@carla:example.org", "master_key": "A".repeat(43)}),
+    )
+    .await;
+    assert_ne!(s, StatusCode::OK, "{b}");
+    assert!(
+        b.to_string().contains("only runs from a checked device"),
+        "{b}"
+    );
+    assert!(store.nodes().len() == 1);
+    // The verification page is served, behind its code.
+    let (s, _) = send(&a.api, "GET", "/_stroma/verify", None, Value::Null).await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
 }

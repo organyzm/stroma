@@ -19,9 +19,17 @@
 //! | `!adopt <room> <kind> [under <node>]` | space.adopt (room and its children) |
 //! | `!grant <node> <@user:server> <role>`, `!revoke <node> <@user:server>` | role.grant, role.revoke (stroma-authz) |
 //! | `!visibility <node> private\|internal\|public` | space.set_visibility (stroma-authz) |
+//! | `!vouch <node> <@user:server> <master key>` | member.vouch (stroma-requests) |
 //! | `!tree [node]`, `!help` | read only |
+//! | `!secure` | opens the person's encrypted command room with Stroma's device |
 //!
-//! French keywords are accepted too (`sous`, `racine`, `depuis`).
+//! French keywords are accepted too (`sous`, `racine`, `depuis`); `!create` is `!new`.
+//!
+//! Where a command comes from decides how far it is trusted: here (an
+//! unencrypted direct message with @stroma, D13) the homeserver vouches for the
+//! sender ([`Proof::Server`](stroma_graph::Proof)); the same commands sent in
+//! the encrypted command room (stroma-requests) are checked from the person's
+//! device (rule R3). Actions listed in the model's `device:` need the latter.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -36,7 +44,7 @@ use stroma_graph::{Actor, KindName, Node, NodeKey, NodeRef, UserId};
 use crate::{MatrixCtx, SyncError, adopt, describe_failure};
 
 /// Aliases and the action each one runs.
-pub const ALIASES: [(&str, &str); 10] = [
+pub const ALIASES: [(&str, &str); 11] = [
     ("new", SPACE_CREATE),
     ("move", SPACE_MOVE),
     ("open", SPACE_HYDRATE),
@@ -48,6 +56,8 @@ pub const ALIASES: [(&str, &str); 10] = [
     ("grant", "role.grant"),
     ("revoke", "role.revoke"),
     ("visibility", "space.set_visibility"),
+    // Action of stroma-requests.
+    ("vouch", "member.vouch"),
 ];
 
 /// A parsed command.
@@ -64,6 +74,8 @@ pub enum Command {
         kind: String,
         under: Option<String>,
     },
+    /// Open (again) the encrypted command room with Stroma's device.
+    Secure,
     /// Not understood: the message explains why.
     Bad(String),
 }
@@ -130,7 +142,8 @@ pub fn parse(body: &str, catalog: &Catalog) -> Option<Command> {
     let cmd = match head.as_str() {
         "help" | "aide" => Command::Help,
         "tree" | "arbre" => Command::Tree(args.first().cloned()),
-        "new" | "nouveau" => {
+        "secure" | "securise" | "sécurisé" => Command::Secure,
+        "new" | "nouveau" | "create" | "creer" | "créer" => {
             if let Err(e) = need(2, "!new <kind> <name> [under <node>]") {
                 return Some(e);
             }
@@ -228,6 +241,15 @@ pub fn parse(body: &str, catalog: &Catalog) -> Option<Command> {
                 input: json!({ "node": args[0], "visibility": args[1].to_lowercase() }),
             }
         }
+        "vouch" | "attester" => {
+            if let Err(e) = need(3, "!vouch <node> <@user:server> <master key>") {
+                return Some(e);
+            }
+            Command::Call {
+                action: "member.vouch".into(),
+                input: json!({ "node": args[0], "user": args[1], "master_key": args[2] }),
+            }
+        }
         "adopt" | "adopter" => {
             if let Err(e) = need(2, "!adopt <room> <kind> [under <node>]") {
                 return Some(e);
@@ -278,7 +300,7 @@ pub struct Reply {
 }
 
 impl Reply {
-    fn text(s: impl Into<String>) -> Self {
+    pub fn text(s: impl Into<String>) -> Self {
         let body = s.into();
         Self {
             html: escape(&body),
@@ -348,8 +370,8 @@ pub fn help(catalog: &Catalog) -> Reply {
             escape(&d.summary)
         ));
     }
-    body.push_str("!tree [node] — the tree; !adopt <room> <kind> [under <node>] — bring an existing room in\n");
-    html.push_str("<li><code>!tree [node]</code> — the tree</li><li><code>!adopt &lt;room&gt; &lt;kind&gt; [under &lt;node&gt;]</code> — bring an existing room (and its children) in</li></ul>");
+    body.push_str("!tree [node] — the tree; !adopt <room> <kind> [under <node>] — bring an existing room in; !secure — your encrypted command room\n");
+    html.push_str("<li><code>!tree [node]</code> — the tree</li><li><code>!adopt &lt;room&gt; &lt;kind&gt; [under &lt;node&gt;]</code> — bring an existing room (and its children) in</li><li><code>!secure</code> — your encrypted command room with Stroma, where requests are checked from your device</li></ul>");
     Reply { body, html }
 }
 
@@ -363,6 +385,9 @@ pub async fn run(
     Ok(match cmd {
         Command::Help => help(pipeline.catalog()),
         Command::Bad(why) => Reply::text(why),
+        Command::Secure => {
+            Reply::text("Requests checked from your device are not enabled on this Stroma.")
+        }
         Command::Tree(root) => {
             let root = match root.as_deref().map(NodeRef::parse) {
                 None => None,
@@ -597,6 +622,21 @@ mod tests {
                 input: json!({"node": "k3x9z2"})
             })
         );
+        assert_eq!(
+            parse(r#"!create project Homepage under "Website""#, &c),
+            Some(Command::Call {
+                action: "space.create".into(),
+                input: json!({"kind": "project", "name": "Homepage", "parent": "Website"})
+            })
+        );
+        assert_eq!(
+            parse("!vouch acme~ab12cd @carla:other.example b64key", &c),
+            Some(Command::Call {
+                action: "member.vouch".into(),
+                input: json!({"node": "acme~ab12cd", "user": "@carla:other.example", "master_key": "b64key"})
+            })
+        );
+        assert_eq!(parse("!secure", &c), Some(Command::Secure));
         assert_eq!(parse("hello", &c), None);
         assert!(matches!(parse("!frobnicate", &c), Some(Command::Bad(_))));
     }

@@ -70,3 +70,11 @@ actions:
   capability.enable: {node: manage}
   account.set: {node: manage}
   delegate: {node: delegate}
+
+# Actions that only run from a checked device: an end-to-end encrypted request in the person's
+# command room with Stroma, checked by rule R3 (stroma-requests), never a command the homeserver
+# alone vouches for (an unencrypted direct message, an API session). A model may add actions or
+# patterns (`role.*`). A vouch must come from a verified identity (checked by its executor).
+# Recommended once every client of yours sends requests from a device (the SDK, 09):
+#   device: [role.*, space.set_visibility, member.*]
+device: [member.vouch]

@@ -7,6 +7,9 @@ as_token: "CHANGE-ME-as-token"
 hs_token: "CHANGE-ME-hs-token"
 sender_localpart: stroma
 rate_limited: false
+receive_ephemeral: false
+# MSC4190: Stroma creates its own device (stroma-requests) without logging in.
+io.element.msc4190: true
 namespaces:
   users:
     - exclusive: true

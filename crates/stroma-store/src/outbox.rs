@@ -88,7 +88,7 @@ impl PgStore {
     async fn set_cursor(&self, subscriber: &str, expr: &str, seq: i64) -> Result<(), StoreError> {
         let sql =
             format!("UPDATE subscribers SET cursor = {expr}, updated_at = now() WHERE name = $1");
-        let done = sqlx::query(&sql)
+        let done = sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(subscriber)
             .bind(seq)
             .execute(self.pool())

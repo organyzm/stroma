@@ -6,7 +6,8 @@
 > (kinds, stable IDs, moves with preview, archive), stored in Postgres and mirrored as Matrix spaces,
 > with commands to `@stroma` in a direct message, the "Tree" widget and the HTTP API `/_stroma/v0`.
 > Permissions come from the model (`stroma/default`, roles inherited down the tree, OpenFGA optional) and
-> room membership follows roles. This README describes the target; see [Roadmap](#roadmap).
+> room membership follows roles. Requests sent from a person's device in their encrypted command room are checked
+> by Stroma before they run (rule R3, verification by emojis on `/_stroma/verify`). This README describes the target; see [Roadmap](#roadmap).
 
 Matrix gives you accounts, sign-in, discussion rooms, end-to-end encryption and federation. Stroma adds what an organisation needs on top:
 
@@ -119,8 +120,12 @@ server_name = "acme.example"                     # the domain in Matrix IDs
 # Postgres holds the tree, roles and history; or STROMA_DATABASE_URL
 url_file = "/run/secrets/stroma_database_url"
 
+[requests]       # requests from devices: Stroma's device in each person's encrypted command room
+enabled = true
+identity = "verified"                            # or "tofu"
+verify_code_file = "/run/secrets/stroma_verify_code"
+
 # planned:
-# [model]        path = "./stroma.model.yaml", identity = "verified"   ("tofu" or "verified")
 # [[capabilities]] url = "https://caps.acme.example"
 ```
 
@@ -346,7 +351,7 @@ Levels 1 and 2 convince those who were there. Matrix encryption is deliberately 
 | 01 | repository | Workspace, CI, daemon skeleton (`/healthz`, configuration, structured logs). **Done.** |
 | 03 | `stroma-graph`, `stroma-store`, `stroma-actions`, `stroma-matrix`, `stroma-api` | The tree: spaces, stable IDs, kinds, moves with preview, archive, projection onto Matrix, "Tree" widget, HTTP API v0. **Done: first usable deliverable** ([install](deploy/README.md), [events](docs/events.md), [API](docs/api.md)). |
 | 04 | `stroma-authz` | The model, roles, inheritance, visibility, room membership ([authorization](docs/authz.md)). **Done.** |
-| 05 | `stroma-requests` | Command rooms, device checks, identities. |
+| 05 | `stroma-requests` | Command rooms, device checks, identities ([requests](docs/requests.md)). **Done.** |
 | 06 | `stroma-approval` | Suspended actions and human approval. |
 | 07 | `stroma-capabilities` | HTTP capabilities and accounts. |
 | 08-09 | `widgets/sdk`, `sdk` | Widget SDK, TypeScript SDK. |

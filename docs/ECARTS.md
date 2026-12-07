@@ -129,3 +129,26 @@ before any code. Each line: what changed, why, and where it is decided.
 - **Model tests** are `models/default.tests.yaml`, run by `cargo test` over Postgres facts and in OpenFGA (CI
   starts OpenFGA with `docker run`: a service container cannot be given its `run` command), not `fga model
   test` (no extra tool to install).
+
+## Requests from devices (stroma-05)
+
+- **Stroma's device is `@stroma_device`**, an account of the exclusive namespace, not `@stroma`: `@stroma` stays
+  device-less in the rooms of spaces (D4) and only the command rooms are encrypted for the device. Created with
+  **MSC4190** (no login under MAS); matrix-sdk reaches the homeserver through a loopback proxy that adds the
+  application service's identity assertion (`user_id`, `device_id`), since matrix-sdk cannot.
+- **sqlx 0.9** (from 0.8): matrix-sdk's SQLite store and sqlx 0.8 cannot share one `libsqlite3-sys` (a `links`
+  conflict even with SQLite off in sqlx). Dynamic SQL is wrapped in `AssertSqlSafe` (built from constants only).
+- **Rule R3 decides, not the shield**: the message's verification state proves only which device sent it; the
+  current device and identity (fetched again) decide. Decryption stays lax (`TrustRequirement::Untrusted`) so that
+  a refused request gets an answer with its reason instead of silence.
+- **A structured request is a member of an `m.room.message`** (`EVENT_NS.request.v1`), not an event type of its
+  own: Element and other clients still show its text, and a client needs nothing new to send it.
+- **Emojis only on the verification page**; QR (Stroma showing a code the person scans) is left for later (camera
+  flow, no test client yet). The page signs in with a code of the Stroma host (HTTP Basic), never a Matrix token.
+- **Device-only actions are a list of the model** (`device:`), enforced by a Gate around `OpenGate`, not by the
+  Authorizer: `stroma/default` keeps only `member.vouch` there, so the unencrypted direct message, the API and the
+  widget keep working (D13); the stricter list is recommended in `models/default.yaml` (a-trancher D30).
+- **Journal lines in the space's room** are sent by `@stroma` (no device), so they skip rooms of encrypted kinds;
+  `request_log` and `action_calls.actor_proof` keep everything.
+- **Automatic room-key forwarding is off** in Stroma's device (matrix-sdk feature not enabled): keys reach it only
+  by Olm from the sender; an operator may import exported keys on the page, and what they decrypt is refused.

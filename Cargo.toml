@@ -8,20 +8,21 @@ members = ["crates/*"]
 [workspace.package]
 version = "0.0.0"
 edition = "2024"
-rust-version = "1.88"
+rust-version = "1.96"
 license = "AGPL-3.0-or-later"
 repository = "https://github.com/organyzm/stroma"
 publish = false
 
 [workspace.dependencies]
 # Internal crates. Dependency direction (checked in CI, see ci/check-deps.py):
-# stroma-graph <- stroma-store <- stroma-actions <- (stroma-matrix, stroma-api) <- stroma-authz <- stroma-daemon <- stroma-cli
+# stroma-graph <- stroma-store <- stroma-actions <- (stroma-matrix, stroma-api) <- (stroma-authz, stroma-requests) <- stroma-daemon <- stroma-cli
 stroma-graph = { path = "crates/stroma-graph" }
 stroma-store = { path = "crates/stroma-store" }
 stroma-actions = { path = "crates/stroma-actions" }
 stroma-matrix = { path = "crates/stroma-matrix" }
 stroma-api = { path = "crates/stroma-api" }
 stroma-authz = { path = "crates/stroma-authz" }
+stroma-requests = { path = "crates/stroma-requests" }
 stroma-daemon = { path = "crates/stroma-daemon" }
 
 # External crates.
@@ -29,6 +30,13 @@ async-trait = "0.1"
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
 boon = "0.6"
 http-body-util = "0.1"
+# The device of Stroma (stroma-requests, rule R3): end-to-end encryption, crypto store in SQLite.
+# No TLS feature: the client talks to a loopback proxy of stroma-requests, which reaches the homeserver
+# with reqwest (rustls, ring) and adds the application service's identity assertion (MSC4190).
+matrix-sdk = { version = "0.20", default-features = false, features = ["e2e-encryption", "sqlite", "bundled-sqlite"] }
+# Room key export format (import of exported keys on the verification page); the version matrix-sdk uses.
+matrix-sdk-crypto = { version = "0.20", default-features = false }
+futures-util = { version = "0.3", default-features = false }
 proptest = { version = "1", default-features = false, features = ["std"] }
 # HTTP client (homeserver, OpenID checks, CLI). TLS by rustls with the ring provider
 # (installed at start-up): no aws-lc C build on small machines.
@@ -37,7 +45,7 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 serde_yaml_ng = "0.10"
-sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "postgres", "migrate", "macros", "json"] }
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "postgres", "migrate", "macros", "json"] }
 thiserror = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time"] }
 toml = "0.9"

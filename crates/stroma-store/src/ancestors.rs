@@ -40,7 +40,7 @@ pub async fn link(
         SELECT node, ancestor, paths FROM delta
         ON CONFLICT (node, ancestor) DO UPDATE SET paths = ancestors.paths + EXCLUDED.paths"
     );
-    sqlx::query(&sql)
+    sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(parent.as_str())
         .bind(child.as_str())
         .execute(&mut *conn)
@@ -60,7 +60,7 @@ pub async fn unlink(
         UPDATE ancestors t SET paths = t.paths - delta.paths
         FROM delta WHERE t.node = delta.node AND t.ancestor = delta.ancestor"
     );
-    sqlx::query(&sql)
+    sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(parent.as_str())
         .bind(child.as_str())
         .execute(&mut *conn)

@@ -4,7 +4,7 @@
 
 stroma-graph depends on no other stroma-* crate; stroma-store only on stroma-graph
 (design decision 3 of stroma-03). The other crates must respect the layering
-graph <- store <- actions <- (matrix, api) <- authz <- daemon <- cli: a crate never
+graph <- store <- actions <- (matrix, api) <- (authz, requests) <- daemon <- cli: a crate never
 depends on a crate of a higher layer (so neither stroma-graph nor stroma-store
 depends on stroma-authz). Input: `cargo metadata --format-version 1 --no-deps`.
 """
@@ -26,6 +26,8 @@ LAYER = {
     "stroma-api": 3,
     # Above matrix: one of its two outputs is room membership (MatrixApi).
     "stroma-authz": 4,
+    # Requests from devices: a new entry of the write path, beside stroma-authz (neither knows the other).
+    "stroma-requests": 4,
     "stroma-daemon": 5,
     # Reads the daemon's configuration for `stroma authz compare`.
     "stroma-cli": 6,

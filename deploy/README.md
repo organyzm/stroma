@@ -72,9 +72,17 @@ power no one can remove). Not supported until it does.
 ### Matrix Authentication Service (MAS) and MSC4190
 
 With MAS (OIDC sign-in), people sign in to Element through MAS; nothing changes for Stroma, which checks their
-OpenID tokens with the homeserver. MSC4190 (device management for application services under MAS) is not needed:
-`@stroma` has **no device** (it never receives room keys, D4) and acts with its `as_token` only. It will matter if
-a later version gives `@stroma` a device for encrypted command rooms (stroma-05).
+OpenID tokens with the homeserver. `@stroma` has **no device** (it never receives room keys, D4) and acts with its
+`as_token` only.
+
+Requests from devices (`[requests]`, stroma-requests) need **one** device: `@stroma_device`, an account of the
+exclusive namespace, in the encrypted command rooms only. An application service cannot log in through MAS, so the
+daemon creates that device itself with **MSC4190**: the registration written by `stroma register` carries
+`io.element.msc4190: true` (recent Synapse reads it, the bench runs 1.164; nothing to enable in `homeserver.yaml`), the daemon
+registers `@stroma_device` (`inhibit_login`), creates its device (`PUT /devices/{id}`) and then sends every
+request of the device with the `as_token` and `?user_id=…&device_id=…`. Without MAS the same works. A homeserver
+without MSC4190 (or without the `device_id` assertion of MSC3202) cannot host Stroma's device: leave `[requests]`
+off there. The crypto store lives in `[requests] store_path`: a persistent volume, backed up.
 
 ## Encryption and federation
 

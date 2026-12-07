@@ -65,7 +65,7 @@ pub async fn pg() -> Option<Stores> {
         .await
         .unwrap();
     let db = format!("stroma_a_{}", uuid::Uuid::new_v4().simple());
-    sqlx::query(&format!("CREATE DATABASE {db}"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {db}")))
         .execute(&pool)
         .await
         .unwrap();
