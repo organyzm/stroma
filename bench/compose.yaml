@@ -22,7 +22,7 @@ services:
     volumes:
       - ${STROMA_BENCH_HOME}/data/postgres:/var/lib/postgresql
       - ./config/postgres-init.sql:/docker-entrypoint-initdb.d/10-databases.sql:ro
-    healthcheck: {test: ["CMD", "pg_isready", "-U", "bench", "-d", "postgres"], interval: 5s, timeout: 3s, retries: 24}
+    healthcheck: {test: ["CMD", "pg_isready", "-U", "bench", "-d", "postgres"], interval: 5s, timeout: 3s, retries: 24, start_period: 120s}
     mem_limit: 256m
     networks: [bench]
 
