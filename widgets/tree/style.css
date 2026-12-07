@@ -22,6 +22,7 @@ input, select { font: inherit; padding: 5px 8px; border: 1px solid var(--line); 
 .create { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--line); background: var(--hover); }
 .create input { flex: 1 1 160px; }
 .muted { color: var(--muted); }
+.small-label { font-size: 12px; display: flex; align-items: center; gap: 4px; }
 main { padding: 6px 0 80px; }
 .tree { list-style: none; margin: 0; padding: 0; }
 .node { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 3px 14px 3px calc(14px + var(--depth) * 18px);

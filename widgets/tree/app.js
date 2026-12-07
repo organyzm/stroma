@@ -7,7 +7,7 @@ import { WidgetApi } from "./widget-api.js";
 const API = new URL("../../", import.meta.url).pathname.replace(/\/$/, ""); // /_stroma/v0
 const params = widgetParams(location.search);
 const $ = (id) => document.getElementById(id);
-const state = { token: null, kinds: null, rows: [], selected: null, drag: -1, pending: null, createUnder: null };
+const state = { token: null, kinds: null, all: [], rows: [], selected: null, drag: -1, pending: null, createUnder: null, showArchived: false };
 
 function status(text, error = false) {
   const el = $("status");
@@ -53,7 +53,14 @@ async function loadTree() {
     rows.push(...page.nodes);
     cursor = page.next_cursor;
   } while (cursor);
-  state.rows = rows;
+  state.all = rows;
+  applyFilter();
+}
+
+/** Archived spaces are hidden unless "Archived" is ticked. */
+function applyFilter() {
+  state.rows = state.showArchived ? state.all : state.all.filter((r) => !r.archived_effective);
+  state.selected = null;
   render();
 }
 
@@ -72,7 +79,7 @@ function button(label, onClick, cls = "ghost small") {
 function render() {
   const ul = $("tree");
   ul.replaceChildren();
-  $("empty").hidden = state.rows.length > 0;
+  $("empty").hidden = state.all.length > 0;
   state.rows.forEach((row, index) => {
     const li = document.createElement("li");
     li.className = "node";
@@ -200,6 +207,10 @@ function openCreate(index) {
 
 function wire() {
   $("new-root").addEventListener("click", () => openCreate(null));
+  $("show-archived").addEventListener("change", (e) => {
+    state.showArchived = e.target.checked;
+    applyFilter();
+  });
   $("create-cancel").addEventListener("click", () => ($("create").hidden = true));
   $("create").addEventListener("submit", async (e) => {
     e.preventDefault();

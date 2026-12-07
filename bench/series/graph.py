@@ -56,6 +56,10 @@ class Person:
         if s != 200:
             raise SystemExit("%s cannot sign in: %s %s" % (user, s, body))
         self.token = body["access_token"]
+        self.sign_in_stroma()
+
+    def sign_in_stroma(self):
+        """A Stroma session from an OpenID token (sessions live in the daemon's memory: again after a restart)."""
         s, openid = self.mx("POST", "/user/%s/openid/request_token" % enc(self.id), {})
         s, body = b.http("POST", API + "/login/openid", openid)
         self.session = body.get("token")
@@ -374,6 +378,7 @@ def main():
         check("G11c", "each command answered once", len(replies) == 2, len(replies))
     finally:
         # Tidy for people testing by hand: the run's roots archived, Alice leaves the run's rooms.
+        alice.sign_in_stroma()
         for r in roots:
             alice.call("space.archive", {"node": r})
         for r in set(joined):
