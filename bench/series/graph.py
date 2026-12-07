@@ -192,11 +192,12 @@ def main():
                          and live_link(alice, dupont_room, "m.space.parent", acme_room), 30, 1))
         s, out = alice.call("space.hydrate", {"node": header})
         header_room = room_of(alice, header) if s == 200 else None
+        if header_room:
+            accept(alice, header_room)  # to read its state
         ok = header_room and b.wait_for(lambda: live_link(alice, dupont_room, "m.space.child", header_room)
                                         and live_link(alice, header_room, "m.space.parent", dupont_room), 30, 1)
-        check("G3", "Open the task: its room appears under Dupont", ok, (s, out, header_room))
+        check("G3", "Open the task: its room appears under Dupont", ok, (s, out.get("code"), header_room))
         if header_room:
-            accept(alice, header_room)
             joined.append(header_room)
 
         # G4: a branch of 1,000+ nodes, some with rooms, moved from Acme to Beta
@@ -224,6 +225,8 @@ def main():
                         opened = task
         alice.call("space.hydrate", {"node": opened})
         task_room = room_of(alice, opened)
+        accept(alice, task_room)
+        joined.append(task_room)
         b.wait_for(lambda: live_link(alice, project_rooms[0], "m.space.child", task_room), 30, 1)
         before = {k: node(alice, k).get("room_id") for k in projects + [opened]}
         started = time.time()
