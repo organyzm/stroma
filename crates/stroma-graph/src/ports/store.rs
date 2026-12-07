@@ -1,0 +1,163 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! The store port: transactions over the graph (Postgres in stroma-store,
+//! [`MemStore`](crate::mem::MemStore) for tests).
+//!
+//! Every write of the graph runs in one [`GraphTx`]: lock the roots
+//! involved ([`GraphTx::lock_for`]), read and check under the lock, write
+//! nodes and edges (the store keeps the ancestors table in step), append the
+//! changes to the outbox and the call to the journal, commit. Subscribers
+//! read the outbox through [`ChangeFeed`], each at its own cursor.
+
+use std::collections::BTreeSet;
+use std::fmt;
+
+use async_trait::async_trait;
+use serde::{Deserialize, Serialize};
+
+use crate::actor::Actor;
+use crate::change::Change;
+use crate::ids::{NodeKey, NodeRef, Resolved, Slug};
+use crate::node::Node;
+
+/// A store failure.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum StoreError {
+    #[error("not found: {0}")]
+    NotFound(String),
+    #[error("conflict: {0}")]
+    Conflict(String),
+    /// Transient (deadlock, serialization failure, concurrent commit): the
+    /// whole transaction may be retried.
+    #[error("transient failure, retry: {0}")]
+    Retry(String),
+    #[error("store failure: {0}")]
+    Backend(String),
+}
+
+/// Final status of an action call, as journaled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CallStatus {
+    /// Unknown action, invalid input, unknown node.
+    Rejected,
+    /// The Authorizer refused.
+    Refused,
+    /// The Gate denied.
+    Denied,
+    /// The Gate holds the call (approval, stroma-approval).
+    Held,
+    Done,
+    /// A rule of the graph or the store refused it while executing.
+    Failed,
+}
+
+impl CallStatus {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Rejected => "rejected",
+            Self::Refused => "refused",
+            Self::Denied => "denied",
+            Self::Held => "held",
+            Self::Done => "done",
+            Self::Failed => "failed",
+        }
+    }
+}
+
+/// One journaled action call.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct JournalEntry {
+    pub call_id: String,
+    pub action: String,
+    pub actor: Actor,
+    pub input: serde_json::Value,
+    pub status: CallStatus,
+    pub reason: Option<String>,
+    pub output: Option<serde_json::Value>,
+    pub at_ms: i64,
+}
+
+#[async_trait]
+pub trait GraphStore: Send + Sync + fmt::Debug {
+    async fn begin(&self) -> Result<Box<dyn GraphTx>, StoreError>;
+}
+
+/// One transaction. Dropping it without commit rolls it back.
+#[async_trait]
+pub trait GraphTx: Send + fmt::Debug {
+    /// Takes the write lock of every root above the given nodes (a node
+    /// without parent is its own root), held until the end of the
+    /// transaction. Two writes under a common root run one after the other:
+    /// two concurrent moves cannot close a cycle.
+    async fn lock_for(&mut self, nodes: &[NodeKey]) -> Result<(), StoreError>;
+
+    async fn node(&mut self, key: &NodeKey) -> Result<Option<Node>, StoreError>;
+    async fn resolve(&mut self, r: &NodeRef) -> Result<Option<Resolved>, StoreError>;
+    /// Children, in the order they were attached.
+    async fn children(&mut self, key: &NodeKey) -> Result<Vec<NodeKey>, StoreError>;
+    async fn ancestors(&mut self, key: &NodeKey) -> Result<BTreeSet<NodeKey>, StoreError>;
+    async fn is_ancestor(&mut self, ancestor: &NodeKey, node: &NodeKey)
+    -> Result<bool, StoreError>;
+    async fn descendants(&mut self, key: &NodeKey) -> Result<Vec<NodeKey>, StoreError>;
+    /// Some strict ancestor of `key` is archived.
+    async fn has_archived_ancestor(&mut self, key: &NodeKey) -> Result<bool, StoreError>;
+
+    /// Inserts a node without parents (`node.parents` is ignored): edges are
+    /// added with [`GraphTx::add_edge`].
+    async fn insert_node(&mut self, node: &Node) -> Result<(), StoreError>;
+    /// Updates slug, name, kind, archive flag and hydration; increments the
+    /// version. Parents are changed only through edges.
+    async fn update_node(&mut self, node: &Node) -> Result<(), StoreError>;
+    /// Appends `parent` to the parents of `child` and updates the ancestors table.
+    async fn add_edge(&mut self, parent: &NodeKey, child: &NodeKey) -> Result<(), StoreError>;
+    async fn remove_edge(&mut self, parent: &NodeKey, child: &NodeKey) -> Result<(), StoreError>;
+    /// Replaces parent `from` by `to` at the same position (the carrier stays first).
+    async fn replace_edge(
+        &mut self,
+        child: &NodeKey,
+        from: &NodeKey,
+        to: &NodeKey,
+    ) -> Result<(), StoreError>;
+    /// Remembers a former slug so that `old-slug~key` keeps resolving as such.
+    async fn record_slug(&mut self, key: &NodeKey, old: &Slug) -> Result<(), StoreError>;
+
+    /// Appends a change to the outbox; returns its sequence number. Sequence
+    /// numbers follow commit order.
+    async fn append_change(&mut self, change: &Change) -> Result<i64, StoreError>;
+    /// Inserts or updates a journal entry (by `call_id`).
+    async fn journal(&mut self, entry: &JournalEntry) -> Result<(), StoreError>;
+
+    async fn commit(self: Box<Self>) -> Result<(), StoreError>;
+    async fn rollback(self: Box<Self>) -> Result<(), StoreError>;
+}
+
+/// Where a new subscriber starts reading.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FeedStart {
+    /// From the first change ever recorded.
+    Beginning,
+    /// From the next change.
+    Now,
+}
+
+/// A change read from the outbox.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FeedItem {
+    pub seq: i64,
+    pub change: Change,
+}
+
+/// The outbox, read by subscribers (Matrix projection, authorization tuples,
+/// webhooks), each with its own cursor: at-least-once delivery, replay by
+/// moving the cursor back.
+#[async_trait]
+pub trait ChangeFeed: Send + Sync + fmt::Debug {
+    /// Registers a subscriber if unknown; returns its cursor.
+    async fn subscribe(&self, subscriber: &str, from: FeedStart) -> Result<i64, StoreError>;
+    /// Changes after the subscriber's cursor, in order.
+    async fn poll(&self, subscriber: &str, limit: u32) -> Result<Vec<FeedItem>, StoreError>;
+    /// Moves the cursor forward to `seq` (never backward).
+    async fn ack(&self, subscriber: &str, seq: i64) -> Result<(), StoreError>;
+    /// Moves the cursor to `seq`, forward or back (replay).
+    async fn rewind(&self, subscriber: &str, seq: i64) -> Result<(), StoreError>;
+}

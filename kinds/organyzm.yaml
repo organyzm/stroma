@@ -1,0 +1,53 @@
+# SPDX-License-Identifier: Apache-2.0
+# Organyzm's kinds. Only organisations, teams, General and projects get a room
+# at once; folders never get one (they only group); deliverables and tasks get
+# theirs when someone opens them, attached under the nearest ancestor that has
+# a room. Rooms are unencrypted in v0 (a-trancher D13); the tree itself lives
+# in state events, which are never encrypted.
+name: organyzm
+version: 1
+description: Organisation, General, teams, folders, projects, deliverables and tasks.
+kinds:
+  organization:
+    label: Organisation
+    room: space
+    hydrate: always
+    root: true
+    children: [general, team, folder, project, task]
+    encrypted: false
+  general:
+    label: General
+    room: space
+    hydrate: always
+    children: [folder, project, task]
+    encrypted: false
+  team:
+    label: Team
+    room: space
+    hydrate: always
+    children: [team, folder, project, task]
+    encrypted: false
+  folder:
+    label: Folder
+    room: space
+    hydrate: never
+    children: [folder, team, project, task]
+    encrypted: false
+  project:
+    label: Project
+    room: space
+    hydrate: always
+    children: [project, deliverable, task]
+    encrypted: false
+  deliverable:
+    label: Deliverable
+    room: space
+    hydrate: on_demand
+    children: [deliverable, task]
+    encrypted: false
+  task:
+    label: Task
+    room: room
+    hydrate: on_demand
+    children: [task]
+    encrypted: false

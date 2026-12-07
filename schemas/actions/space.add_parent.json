@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "SPDX-License-Identifier: Apache-2.0",
+  "title": "space.add_parent",
+  "description": "Give a space one more parent. Refused if it would create a cycle or if the parent's kind does not allow the space's kind.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "node",
+    "parent"
+  ],
+  "properties": {
+    "node": {
+      "$ref": "#/$defs/nodeRef"
+    },
+    "parent": {
+      "$ref": "#/$defs/nodeRef"
+    }
+  },
+  "$defs": {
+    "nodeRef": {
+      "type": "string",
+      "description": "A node: slug~key (any current or former slug) or the key alone. The key decides.",
+      "pattern": "^([a-z0-9]+(-[a-z0-9]+)*~)?[0-9a-hjkmnp-tv-z]{4,16}$"
+    }
+  },
+  "x-stroma": {
+    "version": 1,
+    "mutates": true,
+    "targets": [
+      {
+        "role": "node",
+        "field": "node",
+        "permission": "manage"
+      },
+      {
+        "role": "parent",
+        "field": "parent",
+        "permission": "contribute"
+      }
+    ]
+  }
+}

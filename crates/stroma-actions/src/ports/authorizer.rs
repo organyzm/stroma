@@ -1,0 +1,54 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! Authorizer: may this actor run this action on these nodes?
+//!
+//! v0 implementation: Matrix power levels (stroma-matrix `pl_authorizer.rs`,
+//! disposable); then the model of stroma-authz (04). An implementation that
+//! cannot decide (store or network failure) refuses.
+
+use std::fmt;
+
+use async_trait::async_trait;
+use serde::Serialize;
+use stroma_graph::{Actor, KindName, NodeKey};
+
+/// A node named by the call, with its role and the permission asked on it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AuthzTarget {
+    /// e.g. `node`, `parent`, `from`, `to`.
+    pub role: String,
+    /// e.g. `manage`, `contribute`, `view`.
+    pub permission: String,
+    /// `None` when the field is absent or null (e.g. a space created at the top level).
+    pub node: Option<NodeKey>,
+    pub kind: Option<KindName>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AuthzRequest {
+    pub actor: Actor,
+    pub action: String,
+    pub targets: Vec<AuthzTarget>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AuthzDecision {
+    Permit,
+    Refuse { reason: String },
+}
+
+#[async_trait]
+pub trait Authorizer: Send + Sync + fmt::Debug {
+    async fn authorize(&self, request: &AuthzRequest) -> AuthzDecision;
+}
+
+/// Permits everything. For tests and local development only: never wired
+/// by the daemon in production.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct PermitAll;
+
+#[async_trait]
+impl Authorizer for PermitAll {
+    async fn authorize(&self, _request: &AuthzRequest) -> AuthzDecision {
+        AuthzDecision::Permit
+    }
+}

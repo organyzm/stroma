@@ -1,0 +1,550 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! Postgres store tests. Run against the Postgres service of the CI
+//! (STROMA_TEST_DATABASE_URL); skipped locally when it is not set.
+
+mod common;
+
+use std::sync::Arc;
+
+use common::{Keys, alice, any_kinds, assert_ancestors_consistent, fresh_store, run};
+use serde_json::json;
+use stroma_graph::actions::{ActionError, attach_room};
+use stroma_graph::ports::store::{CallStatus, ChangeFeed, FeedStart, GraphStore, JournalEntry};
+use stroma_graph::{
+    ChangeEvent, Hydration, KindSet, NodeKey, NodeRef, RoomId, RoomOrigin, SlugMatch,
+};
+use stroma_store::PgStore;
+
+fn code(e: ActionError) -> &'static str {
+    match e {
+        ActionError::Rule(r) => r.code(),
+        other => panic!("expected a rule violation, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn nodes_edges_and_ancestors_follow_every_action() {
+    let Some(store) = fresh_store().await else {
+        return;
+    };
+    let kinds = any_kinds();
+    let mut keys = Keys(0);
+    let k = &mut keys;
+    let r = create(&store, &kinds, k, "Root", None).await;
+    let a = create(&store, &kinds, k, "A", Some(&r)).await;
+    let b = create(&store, &kinds, k, "B", Some(&r)).await;
+    let x = create(&store, &kinds, k, "X", Some(&a)).await;
+    let y = create(&store, &kinds, k, "Y", Some(&x)).await;
+
+    run(
+        &store,
+        &kinds,
+        k,
+        "space.add_parent",
+        json!({"node": x.as_str(), "parent": b.as_str()}),
+    )
+    .await
+    .unwrap();
+    assert_ancestors_consistent(&store).await;
+    {
+        let mut tx = store.begin().await.unwrap();
+        assert_eq!(
+            tx.node(&x).await.unwrap().unwrap().parents,
+            vec![a.clone(), b.clone()]
+        );
+        assert!(tx.is_ancestor(&r, &y).await.unwrap());
+        assert_eq!(
+            tx.ancestors(&y).await.unwrap(),
+            [r.clone(), a.clone(), b.clone(), x.clone()].into()
+        );
+    }
+    let c = run(
+        &store,
+        &kinds,
+        k,
+        "space.create",
+        json!({"name": "C", "kind": "n", "parent": r.as_str()}),
+    )
+    .await
+    .unwrap()
+    .node
+    .key;
+    run(
+        &store,
+        &kinds,
+        k,
+        "space.move",
+        json!({"node": x.as_str(), "from": a.as_str(), "to": c.as_str()}),
+    )
+    .await
+    .unwrap();
+    assert_ancestors_consistent(&store).await;
+    {
+        let mut tx = store.begin().await.unwrap();
+        assert_eq!(
+            tx.node(&x).await.unwrap().unwrap().parents,
+            vec![c.clone(), b.clone()],
+            "carrier position kept"
+        );
+    }
+    run(
+        &store,
+        &kinds,
+        k,
+        "space.remove_parent",
+        json!({"node": x.as_str(), "parent": b.as_str()}),
+    )
+    .await
+    .unwrap();
+    assert_ancestors_consistent(&store).await;
+    assert_eq!(
+        code(
+            run(
+                &store,
+                &kinds,
+                k,
+                "space.move",
+                json!({"node": r.as_str(), "to": y.as_str()})
+            )
+            .await
+            .unwrap_err()
+        ),
+        "cycle"
+    );
+    assert_eq!(
+        code(
+            run(
+                &store,
+                &kinds,
+                k,
+                "space.remove_parent",
+                json!({"node": x.as_str(), "parent": c.as_str()})
+            )
+            .await
+            .unwrap_err()
+        ),
+        "last_parent"
+    );
+    run(
+        &store,
+        &kinds,
+        k,
+        "space.move",
+        json!({"node": x.as_str(), "to": null}),
+    )
+    .await
+    .unwrap();
+    assert_ancestors_consistent(&store).await;
+    run(
+        &store,
+        &kinds,
+        k,
+        "space.move",
+        json!({"node": x.as_str(), "to": a.as_str()}),
+    )
+    .await
+    .unwrap();
+    assert_ancestors_consistent(&store).await;
+
+    // Archive and restore.
+    run(
+        &store,
+        &kinds,
+        k,
+        "space.archive",
+        json!({"node": a.as_str()}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        code(
+            run(
+                &store,
+                &kinds,
+                k,
+                "space.rename",
+                json!({"node": y.as_str(), "name": "Z"})
+            )
+            .await
+            .unwrap_err()
+        ),
+        "ancestor_archived"
+    );
+    run(
+        &store,
+        &kinds,
+        k,
+        "space.restore",
+        json!({"node": a.as_str()}),
+    )
+    .await
+    .unwrap();
+    run(
+        &store,
+        &kinds,
+        k,
+        "space.rename",
+        json!({"node": y.as_str(), "name": "Z"}),
+    )
+    .await
+    .unwrap();
+
+    // A rule failure leaves nothing behind.
+    let before = outbox_len(&store).await;
+    assert!(
+        run(
+            &store,
+            &kinds,
+            k,
+            "space.add_parent",
+            json!({"node": a.as_str(), "parent": y.as_str()})
+        )
+        .await
+        .is_err()
+    );
+    assert_eq!(outbox_len(&store).await, before);
+}
+
+async fn create(
+    store: &PgStore,
+    kinds: &KindSet,
+    keys: &mut Keys,
+    name: &str,
+    parent: Option<&NodeKey>,
+) -> NodeKey {
+    let mut input = json!({"name": name, "kind": "n"});
+    if let Some(p) = parent {
+        input["parent"] = json!(p.as_str());
+    }
+    run(store, kinds, keys, "space.create", input)
+        .await
+        .unwrap()
+        .node
+        .key
+}
+
+async fn outbox_len(store: &PgStore) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM outbox")
+        .fetch_one(store.pool())
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn random_operations_keep_the_ancestors_table_exact() {
+    let Some(store) = fresh_store().await else {
+        return;
+    };
+    let kinds = any_kinds();
+    let mut keys = Keys(1000);
+    let mut nodes: Vec<NodeKey> = Vec::new();
+    // Deterministic pseudo-random sequence (no external dependency).
+    let mut seed: u64 = 0x5eed;
+    let mut next = |n: usize| {
+        seed = seed
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        ((seed >> 33) as usize) % n.max(1)
+    };
+    let (mut ok, mut refused) = (0, 0);
+    for step in 0..300 {
+        let choice = if nodes.len() < 5 { 0 } else { next(10) };
+        let pick = |i: usize| nodes[i % nodes.len()].clone();
+        let res = match choice {
+            0..=3 => {
+                let mut input = json!({"name": format!("n{step}"), "kind": "n"});
+                if !nodes.is_empty() && next(10) > 0 {
+                    input["parent"] = json!(pick(next(nodes.len())).as_str());
+                }
+                run(&store, &kinds, &mut keys, "space.create", input)
+                    .await
+                    .map(|d| nodes.push(d.node.key))
+            }
+            4 | 5 => {
+                let (n, p) = (pick(next(nodes.len())), pick(next(nodes.len())));
+                run(
+                    &store,
+                    &kinds,
+                    &mut keys,
+                    "space.add_parent",
+                    json!({"node": n.as_str(), "parent": p.as_str()}),
+                )
+                .await
+                .map(drop)
+            }
+            6 => {
+                let (n, p) = (pick(next(nodes.len())), pick(next(nodes.len())));
+                run(
+                    &store,
+                    &kinds,
+                    &mut keys,
+                    "space.remove_parent",
+                    json!({"node": n.as_str(), "parent": p.as_str()}),
+                )
+                .await
+                .map(drop)
+            }
+            _ => {
+                let (n, t) = (pick(next(nodes.len())), pick(next(nodes.len())));
+                run(
+                    &store,
+                    &kinds,
+                    &mut keys,
+                    "space.move",
+                    json!({"node": n.as_str(), "to": t.as_str()}),
+                )
+                .await
+                .map(drop)
+            }
+        };
+        match res {
+            Ok(()) => ok += 1,
+            Err(ActionError::Rule(_)) => refused += 1,
+            Err(e) => panic!("step {step}: {e}"),
+        }
+        if step % 50 == 49 {
+            assert_ancestors_consistent(&store).await;
+        }
+    }
+    assert_ancestors_consistent(&store).await;
+    eprintln!("random operations: {ok} done, {refused} refused by a rule");
+    assert!(ok > 150);
+}
+
+#[tokio::test]
+async fn two_crossing_moves_never_close_a_cycle() {
+    let Some(store) = fresh_store().await else {
+        return;
+    };
+    let store = Arc::new(store);
+    let kinds = Arc::new(any_kinds());
+    let mut keys = Keys(5000);
+    let mut one_won = 0;
+    for round in 0..20 {
+        let r = run(
+            &store,
+            &kinds,
+            &mut keys,
+            "space.create",
+            json!({"name": format!("R{round}"), "kind": "n"}),
+        )
+        .await
+        .unwrap()
+        .node
+        .key;
+        let a = run(
+            &store,
+            &kinds,
+            &mut keys,
+            "space.create",
+            json!({"name": "A", "kind": "n", "parent": r.as_str()}),
+        )
+        .await
+        .unwrap()
+        .node
+        .key;
+        let b = run(
+            &store,
+            &kinds,
+            &mut keys,
+            "space.create",
+            json!({"name": "B", "kind": "n", "parent": r.as_str()}),
+        )
+        .await
+        .unwrap()
+        .node
+        .key;
+        let spawn = |node: NodeKey, to: NodeKey, base: u64| {
+            let (store, kinds) = (store.clone(), kinds.clone());
+            tokio::spawn(async move {
+                let mut keys = Keys(base);
+                run(
+                    &store,
+                    &kinds,
+                    &mut keys,
+                    "space.move",
+                    json!({"node": node.as_str(), "to": to.as_str()}),
+                )
+                .await
+            })
+        };
+        let t1 = spawn(a.clone(), b.clone(), 900_000 + round * 10);
+        let t2 = spawn(b.clone(), a.clone(), 950_000 + round * 10);
+        let (r1, r2) = (t1.await.unwrap(), t2.await.unwrap());
+        let wins = [&r1, &r2].iter().filter(|r| r.is_ok()).count();
+        assert_eq!(wins, 1, "round {round}: {r1:?} / {r2:?}");
+        for r in [r1, r2] {
+            if let Err(e) = r {
+                assert_eq!(code(e), "cycle");
+            }
+        }
+        one_won += 1;
+    }
+    assert_eq!(one_won, 20);
+    assert_ancestors_consistent(&store).await;
+}
+
+#[tokio::test]
+async fn former_slugs_rooms_kind_sets_and_journal() {
+    let Some(store) = fresh_store().await else {
+        return;
+    };
+    let kinds = any_kinds();
+    let mut keys = Keys(7000);
+    let done = run(
+        &store,
+        &kinds,
+        &mut keys,
+        "space.create",
+        json!({"name": "Dupont Bakery", "kind": "n"}),
+    )
+    .await
+    .unwrap();
+    let old = done.node.clone();
+    run(
+        &store,
+        &kinds,
+        &mut keys,
+        "space.rename",
+        json!({"node": old.to_string(), "name": "Boulangerie"}),
+    )
+    .await
+    .unwrap();
+    let mut tx = store.begin().await.unwrap();
+    let former = tx
+        .resolve(&NodeRef::Id(old.clone()))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(former.slug, SlugMatch::Former);
+    assert_eq!(former.canonical.slug.as_str(), "boulangerie");
+    let unknown = tx
+        .resolve(&NodeRef::parse(&format!("other~{}", old.key)).unwrap())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(unknown.slug, SlugMatch::Unknown);
+    assert!(
+        tx.resolve(&NodeRef::Key(NodeKey::from_entropy(424242)))
+            .await
+            .unwrap()
+            .is_none()
+    );
+
+    // The projection attaches a room.
+    let room = RoomId::parse("!abc123").unwrap();
+    let node = attach_room(tx.as_mut(), &old.key, room.clone(), RoomOrigin::Created, 0)
+        .await
+        .unwrap();
+    assert_eq!(
+        node.hydration,
+        Hydration::Ready {
+            room_id: room.clone(),
+            origin: RoomOrigin::Created
+        }
+    );
+    let reread = tx.node(&old.key).await.unwrap().unwrap();
+    assert_eq!(reread.hydration, node.hydration);
+    assert_eq!(reread.version, 3);
+
+    tx.journal(&JournalEntry {
+        call_id: "c1".into(),
+        action: "space.archive".into(),
+        actor: alice(),
+        input: json!({"node": old.key.as_str()}),
+        status: CallStatus::Held,
+        reason: Some("approval".into()),
+        output: None,
+        at_ms: 1,
+    })
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let status: String = sqlx::query_scalar("SELECT status FROM action_calls WHERE call_id = 'c1'")
+        .fetch_one(store.pool())
+        .await
+        .unwrap();
+    assert_eq!(status, "held");
+
+    let org = KindSet::from_yaml(include_str!("../../../kinds/organyzm.yaml")).unwrap();
+    store.save_kind_set(&kinds, true).await.unwrap();
+    store.save_kind_set(&org, true).await.unwrap();
+    assert_eq!(store.active_kind_set().await.unwrap().unwrap(), org);
+    store.save_kind_set(&kinds, false).await.unwrap();
+    assert_eq!(
+        store.active_kind_set().await.unwrap().unwrap().name,
+        "organyzm"
+    );
+}
+
+#[tokio::test]
+async fn outbox_cursors_per_subscriber_and_replay() {
+    let Some(store) = fresh_store().await else {
+        return;
+    };
+    let kinds = any_kinds();
+    let mut keys = Keys(8000);
+    assert_eq!(
+        store
+            .subscribe("projection", FeedStart::Beginning)
+            .await
+            .unwrap(),
+        0
+    );
+    let r = run(
+        &store,
+        &kinds,
+        &mut keys,
+        "space.create",
+        json!({"name": "R", "kind": "n"}),
+    )
+    .await
+    .unwrap()
+    .node
+    .key;
+    assert_eq!(store.subscribe("authz", FeedStart::Now).await.unwrap(), 1);
+    run(
+        &store,
+        &kinds,
+        &mut keys,
+        "space.create",
+        json!({"name": "A", "kind": "n", "parent": r.as_str()}),
+    )
+    .await
+    .unwrap();
+    run(
+        &store,
+        &kinds,
+        &mut keys,
+        "space.hydrate",
+        json!({"node": r.as_str()}),
+    )
+    .await
+    .unwrap();
+
+    let p = store.poll("projection", 10).await.unwrap();
+    assert_eq!(p.iter().map(|i| i.seq).collect::<Vec<_>>(), vec![1, 2, 3]);
+    assert!(matches!(p[0].change.event, ChangeEvent::NodeCreated { .. }));
+    assert!(matches!(
+        p[2].change.event,
+        ChangeEvent::HydrationRequested { .. }
+    ));
+    assert_eq!(p[0].change.call_id.as_deref(), Some("pg-test"));
+    assert_eq!(store.poll("authz", 10).await.unwrap().len(), 2);
+
+    store.ack("projection", 2).await.unwrap();
+    store.ack("projection", 1).await.unwrap(); // never backward
+    assert_eq!(store.poll("projection", 10).await.unwrap().len(), 1);
+    // Restart: a subscriber resumes at its cursor.
+    assert_eq!(
+        store
+            .subscribe("projection", FeedStart::Beginning)
+            .await
+            .unwrap(),
+        2
+    );
+    store.rewind("projection", 0).await.unwrap();
+    assert_eq!(store.poll("projection", 2).await.unwrap().len(), 2);
+    assert!(store.poll("nobody", 1).await.is_err());
+    assert!(store.ack("nobody", 1).await.is_err());
+}

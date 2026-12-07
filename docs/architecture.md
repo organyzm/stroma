@@ -33,9 +33,10 @@ models/ (04)     examples/capabilities/ (07)
 ci/              checks run by the CI (dependency direction, event namespace, npm packages)
 ```
 
-Today every crate exists but is empty except `stroma-graph/src/ns.rs` and `stroma-daemon`
-(configuration, structured logs, `GET /healthz`). Crates marked with a number are created by
-that chantier, not before.
+Done so far: `stroma-graph`, `stroma-store` and `stroma-actions` (the tree, its Postgres store
+and the single write path), and `stroma-daemon` (configuration, structured logs, `GET /healthz`).
+`stroma-matrix`, `stroma-api` and `stroma-cli` are still empty. Crates marked with a number are
+created by that chantier, not before.
 
 ## Dependency direction
 
@@ -57,6 +58,45 @@ Every action, built-in (`space.*`, `member.*`, …) or from a capability, goes t
 `stroma-actions`: catalog → input schema → kinds → Authorizer → Gate (Allow | Deny | Hold) →
 executor → journal + change outbox. Capabilities (07) only add an HTTP executor. Approval (06) is
 a Gate answering Hold; a flow orchestrates, it never makes a decision.
+
+- **Catalog**: one JSON Schema per action in `schemas/actions/`; its `x-stroma` member gives the
+  version and the `targets` (input fields naming a node, their role, the permission asked).
+- **Authorizer** (`AuthzRequest { actor, action, targets }` → Permit | Refuse): no default, the
+  daemon must choose one; `PermitAll` exists for tests only. Fails closed.
+- **Gate** (`OpenGate` in v0): Hold journals the call as `held` with its input.
+- **Executor**: the built-in one runs `space.*` in one transaction (locks, checks, writes,
+  outbox, journal entry `done`), retried on deadlock or concurrent commit.
+- **Journal** (`action_calls`): one row per call: `rejected`, `refused`, `denied`, `held`, `done`
+  or `failed`, with reason and output.
+
+## The graph
+
+- **Identifiers**: `slug~key`. The key (6 characters of `0-9a-z` without `i l o u`, 30 random
+  bits; parsing accepts 4 to 16 so it can grow) never changes and alone resolves a node; the slug
+  follows renames and former slugs keep resolving (`slug_history`).
+- **Several parents**: ordered; the first is the carrier. A move replaces one parent by another at
+  the same position (`from` is required when there are several).
+- **Ancestors table** with path counts: for every node and ancestor, the number of distinct paths.
+  Adding or removing an edge writes only the difference (`P(d, child) × P(parent, a)` for every
+  descendant-or-self `d` and ancestor-or-self `a`), in SQL (`stroma-store/src/ancestors.rs`) and
+  in memory (`stroma-graph/src/ancestors.rs`); property tests compare both with an independent
+  recomputation. "Is A above B?" is one index lookup at any depth.
+- **Locks**: a write takes a transaction-level advisory lock per root above the nodes it touches
+  (re-read after locking), so writes under a common root are serial and two concurrent moves cannot
+  close a cycle. Appending to the outbox takes one more lock, so sequence numbers follow commit
+  order and a subscriber's cursor never skips a change.
+- **Kinds** (`kinds/*.yaml`): room type, hydration (`always | on_demand | never`), allowed
+  children, root, `encrypted`. Checked under the lock on create, add parent, move and change of
+  kind (every parent and every child).
+- **Archive**: a node is effectively archived when it or an ancestor is; nothing is written in an
+  archived subtree except restoring the archived node.
+- **Changes** (`stroma-graph/src/change.rs`, `CHANGE_FORMAT_VERSION` = 1): `node.created`,
+  `node.renamed`, `node.parent_added`, `node.parent_removed`, `node.moved` (with ancestors gained
+  and lost), `node.archived`, `node.restored`, `node.kind_changed`, `node.hydration_requested`,
+  `node.room_attached`; each with `v`, `at_ms`, `call_id`, `actor`. Subscribers read them with a
+  cursor of their own (`ChangeFeed`: subscribe, poll, ack, rewind).
+- **Preview** `{ structure, impacts[] }`: the action is executed and rolled back, so the structure
+  is exact; impacts come from the `ImpactProvider` (none in v0).
 
 ## Rules that hold everywhere
 

@@ -40,3 +40,22 @@ before any code. Each line: what changed, why, and where it is decided.
   graph. Checked by `ci/check-deps.py`.
 - **No `stroma-core`**: the core is split into graph, store and actions.
 - **Federation and encrypted rooms**: designed for, not tested (decision of 2026-12-07).
+
+## Graph, store and actions (stroma-03, parts A-B)
+
+- **Keys are 6 characters** (30 bits), not 5 as in the README example of the brief: room for about
+  a billion nodes per instance before collisions get frequent (a collision is retried). Parsing
+  accepts 4 to 16 characters, so the length can grow without breaking identifiers.
+- **Ancestors table with path counts** (one row per pair, with the number of paths) instead of one
+  row per path: same lookups, a smaller table with several parents, exact removal by subtraction.
+- **Migration `0007_calls`** (journal of action calls) added to the six listed in the fiche: every
+  call is journaled, and a done call in the same transaction as its changes.
+- **Outbox lock**: appends to the outbox are serialised until commit so that a subscriber's
+  cursor never skips a change committed late (sequence numbers follow commit order).
+- **`stroma-actions` does not depend on `stroma-store`**: it uses the store port of
+  `stroma-graph`; the daemon wires `PgStore` in. Layering unchanged.
+- **`encrypted` default**: true for `room: room` kinds and false for spaces when omitted (rules,
+  "prévu sans test"); the shipped kind sets set `encrypted: false` explicitly (v0 rooms
+  unencrypted, D13).
+- **A move to the top level** (`to: null`) is only for a node with one parent whose kind may be a
+  root; leaving one of several parents is `space.remove_parent`.

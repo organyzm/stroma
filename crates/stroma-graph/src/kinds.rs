@@ -1,0 +1,208 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! Kinds: the developer's vocabulary of spaces (organisation, project,
+//! task…), loaded from a YAML kind set (`kinds/*.yaml`).
+//!
+//! A kind says which room a node gets (`room: space | room`), when
+//! (`hydrate: always | on_demand | never`), which kinds may sit under it
+//! (`children`, `"*"` for any), whether it may be a root, and whether its
+//! room is encrypted (`encrypted`, designed for and not tested yet).
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+use crate::node::KindName;
+
+/// The Matrix room type of a hydrated node.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RoomType {
+    /// A Matrix space (`m.space`): shows children in clients.
+    Space,
+    /// A plain room.
+    Room,
+}
+
+/// When a node of this kind gets its room.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HydratePolicy {
+    /// At creation.
+    Always,
+    /// When someone opens it (`space.hydrate`).
+    OnDemand,
+    /// Never: the node only exists in the tree.
+    Never,
+}
+
+/// One kind.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KindDef {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    pub room: RoomType,
+    pub hydrate: HydratePolicy,
+    /// May be a root (a node without parent).
+    #[serde(default)]
+    pub root: bool,
+    /// Kinds allowed directly below; `"*"` allows any kind.
+    #[serde(default)]
+    pub children: Vec<String>,
+    /// Encrypted room. Default: true for `room: room`, false for spaces.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub encrypted: Option<bool>,
+}
+
+impl KindDef {
+    pub fn encrypted(&self) -> bool {
+        self.encrypted.unwrap_or(self.room == RoomType::Room)
+    }
+}
+
+/// A named, versioned set of kinds.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KindSet {
+    pub name: String,
+    pub version: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    pub kinds: BTreeMap<KindName, KindDef>,
+}
+
+/// A kind set that does not load.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum KindsError {
+    #[error("kind set does not parse: {0}")]
+    Parse(String),
+    #[error("kind set is invalid: {0}")]
+    Invalid(String),
+}
+
+/// Wildcard in `children`.
+pub const ANY_KIND: &str = "*";
+
+impl KindSet {
+    /// Loads and validates a kind set from YAML.
+    pub fn from_yaml(s: &str) -> Result<Self, KindsError> {
+        let set: Self = serde_yaml_ng::from_str(s).map_err(|e| KindsError::Parse(e.to_string()))?;
+        set.validate()?;
+        Ok(set)
+    }
+
+    /// Loads and validates a kind set from JSON (as stored or published).
+    pub fn from_json(v: serde_json::Value) -> Result<Self, KindsError> {
+        let set: Self = serde_json::from_value(v).map_err(|e| KindsError::Parse(e.to_string()))?;
+        set.validate()?;
+        Ok(set)
+    }
+
+    pub fn validate(&self) -> Result<(), KindsError> {
+        if self.name.trim().is_empty() {
+            return Err(KindsError::Invalid("empty name".into()));
+        }
+        if self.kinds.is_empty() {
+            return Err(KindsError::Invalid("no kind".into()));
+        }
+        if !self.kinds.values().any(|k| k.root) {
+            return Err(KindsError::Invalid("no kind may be a root".into()));
+        }
+        for (name, def) in &self.kinds {
+            for child in &def.children {
+                let known = child == ANY_KIND
+                    || KindName::parse(child).is_ok_and(|c| self.kinds.contains_key(&c));
+                if !known {
+                    return Err(KindsError::Invalid(format!(
+                        "kind {name}: unknown child kind {child:?}"
+                    )));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub fn get(&self, kind: &KindName) -> Option<&KindDef> {
+        self.kinds.get(kind)
+    }
+
+    pub fn allows_child(&self, parent: &KindName, child: &KindName) -> bool {
+        self.get(parent).is_some_and(|d| {
+            d.children
+                .iter()
+                .any(|c| c == ANY_KIND || c == child.as_str())
+        })
+    }
+
+    pub fn allows_root(&self, kind: &KindName) -> bool {
+        self.get(kind).is_some_and(|d| d.root)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SIMPLE: &str = include_str!("../../../kinds/simple.yaml");
+    const ORGANYZM: &str = include_str!("../../../kinds/organyzm.yaml");
+
+    fn k(s: &str) -> KindName {
+        KindName::parse(s).unwrap()
+    }
+
+    #[test]
+    fn shipped_kind_sets_load() {
+        let simple = KindSet::from_yaml(SIMPLE).unwrap();
+        assert_eq!(simple.name, "simple");
+        assert!(simple.allows_root(&k("space")));
+        assert!(simple.allows_child(&k("space"), &k("item")));
+        assert!(!simple.allows_child(&k("item"), &k("space")));
+
+        let org = KindSet::from_yaml(ORGANYZM).unwrap();
+        assert!(org.allows_root(&k("organization")));
+        assert!(org.allows_child(&k("folder"), &k("project")));
+        assert!(org.allows_child(&k("project"), &k("deliverable")));
+        assert!(org.allows_child(&k("deliverable"), &k("task")));
+        assert!(!org.allows_child(&k("task"), &k("project")));
+        assert_eq!(org.get(&k("folder")).unwrap().hydrate, HydratePolicy::Never);
+        assert_eq!(
+            org.get(&k("task")).unwrap().hydrate,
+            HydratePolicy::OnDemand
+        );
+    }
+
+    #[test]
+    fn encrypted_defaults_and_explicit_values() {
+        let set = KindSet::from_yaml(
+            "name: t\nversion: 1\nkinds:\n  a: {room: space, hydrate: always, root: true, children: [b, c]}\n  b: {room: room, hydrate: on_demand}\n  c: {room: room, hydrate: on_demand, encrypted: false}\n",
+        )
+        .unwrap();
+        assert!(!set.get(&k("a")).unwrap().encrypted());
+        assert!(set.get(&k("b")).unwrap().encrypted());
+        assert!(!set.get(&k("c")).unwrap().encrypted());
+        // The shipped sets keep v0 rooms unencrypted (D13), explicitly.
+        let org = KindSet::from_yaml(ORGANYZM).unwrap();
+        assert!(org.kinds.values().all(|d| d.encrypted == Some(false)));
+    }
+
+    #[test]
+    fn invalid_kind_sets() {
+        for bad in [
+            "name: t\nversion: 1\nkinds: {}\n",
+            "name: t\nversion: 1\nkinds:\n  a: {room: space, hydrate: always}\n",
+            "name: t\nversion: 1\nkinds:\n  a: {room: space, hydrate: always, root: true, children: [zz]}\n",
+            "name: t\nversion: 1\nkinds:\n  a: {room: space, hydrate: sometimes, root: true}\n",
+            "name: t\nversion: 1\nkinds:\n  a: {room: space, hydrate: always, root: true, colour: red}\n",
+        ] {
+            assert!(KindSet::from_yaml(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn wildcard_children_and_json_round_trip() {
+        let set = KindSet::from_yaml("name: t\nversion: 2\nkinds:\n  n: {room: space, hydrate: never, root: true, children: [\"*\"]}\n").unwrap();
+        assert!(set.allows_child(&k("n"), &k("n")));
+        let back = KindSet::from_json(serde_json::to_value(&set).unwrap()).unwrap();
+        assert_eq!(back, set);
+    }
+}

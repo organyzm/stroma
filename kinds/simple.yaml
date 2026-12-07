@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: Apache-2.0
+# A minimal kind set: spaces hold spaces and items; an item gets a room when
+# someone opens it. Rooms are unencrypted in v0 (a-trancher D13).
+name: simple
+version: 1
+description: Spaces that hold spaces and items.
+kinds:
+  space:
+    label: Space
+    room: space
+    hydrate: always
+    root: true
+    children: [space, item]
+    encrypted: false
+  item:
+    label: Item
+    room: room
+    hydrate: on_demand
+    children: [item]
+    encrypted: false

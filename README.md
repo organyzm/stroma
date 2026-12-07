@@ -149,7 +149,7 @@ await s.capabilities.enable(acme, "mail", { account: { smtpUrl: process.env.SMTP
 await s.capabilities.enable(redesign, "github");    // Tom and Lea each connect their GitHub on first use
 ```
 
-Every space gets a stable ID such as `write-copy~k3x9a`, a readable slug plus a short key. Rename it and the slug follows; move it and nothing changes. Every space is a Matrix space you can open in Element, and rooms are created only when someone first talks or acts. The same tree can be built from the "Tree" widget or by commands sent to `@stroma`.
+Every space gets a stable ID such as `write-copy~k3x9a2`, a readable slug plus a short key. Rename it and the slug follows; move it and nothing changes. Every space is a Matrix space you can open in Element, and rooms are created only when someone first talks or acts. The same tree can be built from the "Tree" widget or by commands sent to `@stroma`.
 
 With `identity: "verified"`, each person verifies Stroma once, like a new device: Element shows emojis, the Stroma verification page shows the same ones, they confirm. Or a verified owner vouches for them (see below).
 
@@ -181,7 +181,7 @@ The request is announced in the space's room, and each approver receives it in t
 
 Tom writes in his **command room**, a direct encrypted conversation with `@stroma`:
 
-> **Tom:** write-copy~k3x9a mail.send to=contact@bakery.fr subject="Your homepage" text="First draft is ready."
+> **Tom:** write-copy~k3x9a2 mail.send to=contact@bakery.fr subject="Your homepage" text="First draft is ready."
 > **Stroma:** Waiting for an owner's approval.
 
 Lea gets it in her own command room:

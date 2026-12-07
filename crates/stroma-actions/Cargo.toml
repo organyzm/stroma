@@ -14,4 +14,13 @@ workspace = true
 
 [dependencies]
 stroma-graph.workspace = true
-stroma-store.workspace = true
+async-trait.workspace = true
+boon.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true
