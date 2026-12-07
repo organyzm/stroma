@@ -10,6 +10,8 @@ umask 077
 mkdir -p "$RUN"/synapse "$RUN"/mas "$RUN"/element "$RUN"/stroma "$H"/data/postgres "$H"/data/synapse "$H"/state
 install -d -m 700 "$SEC"
 chmod 711 "$H" "$RUN"
+# postgres:alpine runs as uid 70
+chown 70:70 "$H/data/postgres"; chmod 700 "$H/data/postgres"
 
 touch "$SECRETS"; chmod 600 "$SECRETS"
 gen() { grep -q "^$1=." "$SECRETS" || { sed -i "/^$1=/d" "$SECRETS"; echo "$1=$2" >> "$SECRETS"; }; }
