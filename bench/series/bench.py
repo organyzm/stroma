@@ -119,8 +119,9 @@ def wait_for(fn, timeout, step=2.0):
 
 
 def invites_recorded(room_id):
-    return sql("SELECT count(*) FROM appservice_event WHERE room_id = %s AND event_type = 'm.room.member' AND state_key = %s"
-               % (q(room_id), q(STROMA)))
+    # Only the invite: since stroma-03, @stroma then joins by itself (its own join is recorded too).
+    return sql("SELECT count(*) FROM appservice_event WHERE room_id = %s AND event_type = 'm.room.member' AND state_key = %s "
+               "AND event->'content'->>'membership' = 'invite'" % (q(room_id), q(STROMA)))
 
 
 def create_room_with_stroma(token, name):
@@ -183,7 +184,8 @@ def main():
         check("T1", "Alice creates a room and invites @stroma", room, "no room")
         recorded = wait_for(lambda: invites_recorded(room) == "1", 30, 1) if room else False
         check("T2", "the invite reaches the daemon and is recorded in Postgres", recorded)
-        logged = log_lines(lambda f: f.get("room_id") == room and f.get("event_type") == "m.room.member") if room else []
+        logged = log_lines(lambda f: f.get("room_id") == room and f.get("event_type") == "m.room.member"
+                           and f.get("sender") != STROMA) if room else []
         check("T3", "the daemon logs the event (one structured line)", len(logged) == 1, "%d lines" % len(logged))
 
         # I: idempotent replay, sent by hand with the homeserver token
@@ -221,8 +223,8 @@ def main():
         check("I4", "daemon cut: two rooms created with @stroma invited, nothing recorded meanwhile", nothing_yet)
         back = wait_for(lambda: all(invites_recorded(r) == "1" for r in cut), 300, 3) if nothing_yet else False
         check("I5", "daemon back: the homeserver's retried transactions are recorded, each invite once", back)
-        per_event = [len(log_lines(lambda f, r=r: f.get("room_id") == r and f.get("event_type") == "m.room.member"))
-                     for r in cut if r]
+        per_event = [len(log_lines(lambda f, r=r: f.get("room_id") == r and f.get("event_type") == "m.room.member"
+                                   and f.get("sender") != STROMA)) for r in cut if r]
         errors = log_lines(lambda f: "not recorded" in str(f.get("message", "")))
         check("I6", "each retried event logged once, no recording error", per_event == [1, 1] and not errors,
               "%s errors=%d" % (per_event, len(errors)))
