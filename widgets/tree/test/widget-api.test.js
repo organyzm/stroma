@@ -36,6 +36,13 @@ test("gets an OpenID token, also after the client asks the person", async () => 
   assert.deepEqual(sent.at(-1).response, {}, "the credentials message is acknowledged");
 });
 
+test("an error from the client is reported", async () => {
+  const { api, sent, deliver } = harness();
+  const p = api.getOpenId();
+  deliver({ ...sent.at(-1), response: { error: { message: "capabilities not negotiated" } } });
+  await assert.rejects(p, /capabilities not negotiated/);
+});
+
 test("a refusal is an error", async () => {
   const { api, sent, deliver } = harness();
   const p = api.getOpenId();

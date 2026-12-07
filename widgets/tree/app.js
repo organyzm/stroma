@@ -31,8 +31,15 @@ async function signIn() {
   const origin = params.parentUrl ? new URL(params.parentUrl).origin : "*";
   const widget = new WidgetApi({ widgetId: params.widgetId, origin }).start();
   state.widget = widget;
-  await Promise.race([widget.ready, new Promise((r) => setTimeout(r, 3000))]);
-  const openid = await widget.getOpenId();
+  // The client answers requests only once capabilities are agreed (notify_capabilities).
+  await Promise.race([widget.ready, new Promise((r) => setTimeout(r, 15000))]);
+  let openid;
+  try {
+    openid = await widget.getOpenId();
+  } catch (e) {
+    await new Promise((r) => setTimeout(r, 2000));
+    openid = await widget.getOpenId();
+  }
   const session = await api("POST", "/login/openid", openid);
   state.token = session.token;
   $("who").textContent = session.user_id;
@@ -158,12 +165,7 @@ async function openRoom(row) {
     await act("space.hydrate", { node: row.key }, `${row.name}: its room is being created, you will be invited`);
     return;
   }
-  const uri = `https://matrix.to/#/${row.room_id}`;
-  try {
-    await state.widget.navigate(uri);
-  } catch {
-    window.open(uri, "_blank", "noopener");
-  }
+  window.open(`https://matrix.to/#/${row.room_id}`, "_blank", "noopener");
 }
 
 async function previewMove(from, to) {

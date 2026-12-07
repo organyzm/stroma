@@ -2,7 +2,8 @@
 // Minimal Matrix widget API (MSC2762) for the Tree widget: answer the client's capability request, ask for an
 // OpenID token (the person's identity, checked by Stroma against their homeserver), and navigate to a room.
 
-export const CAPABILITIES = ["org.matrix.msc2931.navigate"];
+// No capability asked: the identity check needs none, and rooms open through matrix.to links (no extra prompt).
+export const CAPABILITIES = [];
 
 export class WidgetApi {
   /** @param {{widgetId: string, origin?: string, target?: any, source?: any}} opts */
@@ -82,6 +83,7 @@ export class WidgetApi {
       this.pending.set(requestId, resolve);
       this.post({ api: "fromWidget", widgetId: this.widgetId, requestId, action: "get_openid", data: {} });
     });
+    if (first?.error) throw new Error(`the client answered: ${first.error.message || "error"}`);
     const answer = first?.state === "request" ? await later : first;
     if (answer?.state !== "allowed" || !answer.access_token) throw new Error("identity check refused in the client");
     return answer;

@@ -10,7 +10,9 @@
 //!   rooms below it, unless another space above keeps them there; removals
 //!   cascade down as @stroma's own removals come back.
 //!
-//! Adopted rooms keep their own members: their administrators decide.
+//! Invitations happen when a room is created or moved and when someone joins a
+//! space; reconciliation never invites (someone who left stays out). Adopted
+//! rooms keep their own members: their administrators decide.
 
 use std::collections::BTreeSet;
 

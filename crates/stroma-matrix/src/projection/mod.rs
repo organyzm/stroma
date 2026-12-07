@@ -11,7 +11,8 @@
 //!   (`node.room_attached`).
 //! - [`sync_node`]: the room of a node brought in line with the graph: its
 //!   `EVENT_NS.node` state, name, power levels (read-only when archived),
-//!   links ([`space_links`]), widget and members ([`membership`]).
+//!   links ([`space_links`]) and widget; new and moved rooms also get their
+//!   members invited ([`membership`], [`sync_node_and_members`]).
 //! - [`reconcile`]: the same comparison over every room, with what differed
 //!   recorded as findings (corrected, or reported in adopted rooms).
 
@@ -99,7 +100,7 @@ impl Projection {
             }
             ChangeEvent::RoomAttached { key, .. } => {
                 // The new room, then the rooms below that now hang under it.
-                sync_node(ctx, key).await?;
+                sync_node_and_members(ctx, key).await?;
                 for n in self.below(key).await? {
                     sync_node(ctx, &n).await?;
                 }
@@ -113,7 +114,7 @@ impl Projection {
                 // Only the rooms whose nearest space may have changed: the
                 // node's own, or the first rooms below it.
                 for n in self.top(key).await? {
-                    sync_node(ctx, &n).await?;
+                    sync_node_and_members(ctx, &n).await?;
                 }
             }
             ChangeEvent::NodeArchived { key, .. } | ChangeEvent::NodeRestored { key, .. } => {
@@ -214,6 +215,20 @@ pub(crate) fn find<'s>(state: &'s [StateEvent], t: &str, k: &str) -> Option<&'s 
 /// Brings the room of `key` in line with the graph. Nothing to do when the
 /// node has no room. Idempotent: writes only what differs.
 pub async fn sync_node(ctx: &MatrixCtx, key: &NodeKey) -> Result<SyncReport, SyncError> {
+    sync_room(ctx, key, false).await
+}
+
+/// [`sync_node`], also inviting the people who should be in the room (a new
+/// room, a moved one). Reconciliation never invites: someone who left a room
+/// is not brought back.
+pub async fn sync_node_and_members(
+    ctx: &MatrixCtx,
+    key: &NodeKey,
+) -> Result<SyncReport, SyncError> {
+    sync_room(ctx, key, true).await
+}
+
+async fn sync_room(ctx: &MatrixCtx, key: &NodeKey, members: bool) -> Result<SyncReport, SyncError> {
     let kinds = ctx.kinds.kind_set();
     let mut tx = ctx.store.begin().await?;
     let Some(node) = tx.node(key).await? else {
@@ -364,7 +379,7 @@ pub async fn sync_node(ctx: &MatrixCtx, key: &NodeKey) -> Result<SyncReport, Syn
     }
 
     space_links::sync(&mut w, &room_id, created, &me, &state, &nearest, &children).await?;
-    if created {
+    if created && members {
         membership::invite_missing(ctx, &room_id, &state, &nearest).await?;
     }
     Ok(w.report)
