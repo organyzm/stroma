@@ -1,21 +1,61 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! HTTP API of Stroma, under `/_stroma/v0`.
 //!
-//! People authenticate with a Matrix OpenID token verified against **their own**
-//! homeserver (taken from their user ID), not only the local one.
+//! - `POST /login/openid`: a Matrix OpenID token, checked against the
+//!   person's **own** homeserver, exchanged for a session token.
+//! - `GET /whoami`, `GET /kinds`, `GET /actions` (the catalog).
+//! - `GET /nodes/{ref}`, `GET /tree?root=&cursor=&limit=` (paginated).
+//! - `POST /actions/{name}` (body: the input) runs an action through the
+//!   single write path; `POST /preview/{name}` previews it.
+//! - `GET /openapi.json`; `GET /widgets/tree/…` serves the "Tree" widget.
 //!
-//! Filled by chantier stroma-03 (see `docs/architecture.md`).
+//! Every write goes through `stroma_actions::Pipeline` with the actor of the
+//! session. Reading the tree is open to any signed-in person in v0 (who may
+//! see what comes with stroma-authz, 04).
 
+pub mod auth;
+pub mod openapi;
+pub mod routes;
+pub mod widgets;
+
+use std::sync::Arc;
+
+use axum::Router;
+use stroma_actions::Pipeline;
+use stroma_graph::ports::kinds::KindSource;
+use stroma_graph::ports::store::GraphStore;
+
+pub use auth::Sessions;
+pub use auth::openid::{AuthError, HttpOpenId, OpenIdVerifier};
 pub use stroma_actions;
 pub use stroma_graph;
 
 /// Path prefix of the versioned HTTP API.
 pub const API_PREFIX: &str = "/_stroma/v0";
 
+/// What the API works with.
+#[derive(Debug, Clone)]
+pub struct ApiState {
+    pub pipeline: Arc<Pipeline>,
+    pub store: Arc<dyn GraphStore>,
+    pub kinds: Arc<dyn KindSource>,
+    pub sessions: Sessions,
+    pub verifier: Arc<dyn OpenIdVerifier>,
+    /// Server name put in the `via` of matrix.to links.
+    pub via: String,
+}
+
+/// The API's routes, to merge into the daemon's router.
+pub fn router(state: ApiState) -> Router {
+    routes::router(state)
+}
+
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     #[test]
-    fn api_prefix_is_versioned() {
-        assert!(super::API_PREFIX.ends_with("/v0"));
+    fn api_is_versioned() {
+        assert_eq!(API_PREFIX, "/_stroma/v0");
     }
 }

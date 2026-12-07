@@ -11,7 +11,9 @@ listeners:
     x_forwarded: true
     bind_addresses: ["0.0.0.0"]
     resources:
-      - names: [client]
+      # openid: /_matrix/federation/v1/openid/userinfo only, so that Stroma can check OpenID tokens
+      # (the federation API itself stays off).
+      - names: [client, openid]
         compress: false
 database:
   name: psycopg2

@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use crate::actor::Actor;
 use crate::change::Change;
 use crate::ids::{NodeKey, NodeRef, Resolved, Slug};
-use crate::node::Node;
+use crate::node::{Node, RoomId};
 
 /// A store failure.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -101,6 +101,24 @@ pub trait GraphTx: Send + fmt::Debug {
     async fn descendants(&mut self, key: &NodeKey) -> Result<Vec<NodeKey>, StoreError>;
     /// Some strict ancestor of `key` is archived.
     async fn has_archived_ancestor(&mut self, key: &NodeKey) -> Result<bool, StoreError>;
+
+    /// Nodes without parent.
+    async fn roots(&mut self) -> Result<Vec<Node>, StoreError>;
+    /// The node whose room is `room_id`, if any.
+    async fn node_by_room(&mut self, room_id: &RoomId) -> Result<Option<Node>, StoreError>;
+    /// Every node that has a room.
+    async fn hydrated(&mut self) -> Result<Vec<Node>, StoreError>;
+    /// Every strict descendant of `key`, as full nodes (any order). Stores
+    /// override the default (one read per node) with one query.
+    async fn nodes_below(&mut self, key: &NodeKey) -> Result<Vec<Node>, StoreError> {
+        let mut out = Vec::new();
+        for k in self.descendants(key).await? {
+            if let Some(n) = self.node(&k).await? {
+                out.push(n);
+            }
+        }
+        Ok(out)
+    }
 
     /// Inserts a node without parents (`node.parents` is ignored): edges are
     /// added with [`GraphTx::add_edge`].

@@ -1,0 +1,46 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Tree widget: quiet, close to Element's light theme (see DESIGN.md). */
+:root {
+  --ink: #17191c; --muted: #737d8c; --line: #e3e8f0; --surface: #ffffff; --hover: #f4f6fa;
+  --accent: #0dbd8b; --accent-ink: #ffffff; --danger: #d1394f; --drop: #e7f8f2;
+  font: 14px/1.4 Inter, "Twemoji", system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: var(--ink); background: var(--surface);
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+.bar { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-bottom: 1px solid var(--line);
+  position: sticky; top: 0; background: var(--surface); z-index: 2; }
+.title { font-weight: 600; font-size: 15px; }
+.who { color: var(--muted); font-size: 12px; margin-right: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button { font: inherit; border: 0; border-radius: 8px; padding: 5px 12px; background: var(--accent); color: var(--accent-ink); cursor: pointer; }
+button.ghost { background: transparent; color: var(--ink); border: 1px solid var(--line); }
+button.small { padding: 2px 8px; font-size: 12px; }
+button.danger { color: var(--danger); }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+input, select { font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); }
+.create { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--line); background: var(--hover); }
+.create input { flex: 1 1 160px; }
+.muted { color: var(--muted); }
+main { padding: 6px 0 80px; }
+.tree { list-style: none; margin: 0; padding: 0; }
+.node { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 3px 14px 3px calc(14px + var(--depth) * 18px);
+  border-left: 3px solid transparent; }
+.node:hover, .node.selected { background: var(--hover); }
+.node.focus { border-left-color: var(--accent); }
+.node.drop { background: var(--drop); outline: 1px dashed var(--accent); }
+.node[draggable="true"] { cursor: grab; }
+.name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.name a { color: inherit; }
+.kind { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 0 7px; white-space: nowrap; }
+.badge { font-size: 11px; color: var(--danger); }
+.archived .name { color: var(--muted); text-decoration: line-through; }
+.actions { margin-left: auto; display: flex; gap: 4px; opacity: 0; }
+.node:hover .actions, .node.selected .actions, .node:focus-within .actions { opacity: 1; }
+.preview { position: fixed; left: 0; right: 0; bottom: 0; padding: 12px 14px; background: var(--surface);
+  border-top: 1px solid var(--line); box-shadow: 0 -6px 18px rgba(23, 25, 28, .08); z-index: 3; }
+.preview h2 { font-size: 14px; margin: 0 0 6px; }
+.preview ul { margin: 0 0 10px; padding-left: 18px; }
+.row { display: flex; gap: 8px; }
+.status { position: fixed; left: 14px; bottom: 8px; margin: 0; font-size: 12px; color: var(--muted); }
+.status.error { color: var(--danger); }
+@media (max-width: 480px) { .actions { opacity: 1; } .who { display: none; } }

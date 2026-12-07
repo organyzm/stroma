@@ -8,8 +8,8 @@ clients and capabilities can use them under any license.
   `version`, `mutates`, and `targets` (which input fields name a node, the role of that node in
   the call, and the permission the Authorizer is asked for on it). Capabilities (stroma-07) declare
   their actions the same way.
-- State events (`<EVENT_NS>.node`, `<EVENT_NS>.kinds`) and the HTTP API (`/_stroma/v0`): added
-  with the Matrix projection and the API (stroma-03, parts C-D).
+- `events/`: Stroma's state events, `<EVENT_NS>.node` and `<EVENT_NS>.kinds` (see `docs/events.md`).
+- The HTTP API (`/_stroma/v0`) is described by `GET /_stroma/v0/openapi.json` and `docs/api.md`.
 
 The change format published in the outbox is versioned in `crates/stroma-graph/src/change.rs`
 (`CHANGE_FORMAT_VERSION`), see `docs/architecture.md`.

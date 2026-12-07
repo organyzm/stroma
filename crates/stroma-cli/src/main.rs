@@ -2,9 +2,11 @@
 //! `stroma`: command-line tool (registration file, model tests, admin calls).
 //!
 //! - `stroma register`: writes the application-service registration file.
+//! - `stroma tree | call | preview | kinds | whoami`: the HTTP API (`api.rs`).
 
 use std::{path::PathBuf, process::ExitCode};
 
+mod api;
 mod register;
 
 use register::Registration;
@@ -15,6 +17,31 @@ const USAGE: &str = "usage: stroma [--version | --help]
                        [--as-token-file <file>] [--hs-token-file <file>] [--output <file>]
        tokens: STROMA_AS_TOKEN / STROMA_HS_TOKEN, else the token files";
 
+fn api_command(args: &[String]) -> ExitCode {
+    let (opts, rest) = match api::parse(args) {
+        Ok(x) => x,
+        Err(e) => {
+            eprintln!("stroma: {e}\n{}", api::USAGE);
+            return ExitCode::from(2);
+        }
+    };
+    let runtime = match tokio::runtime::Runtime::new() {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("stroma: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    match runtime.block_on(api::run(&opts, &rest)) {
+        Ok(0) => ExitCode::SUCCESS,
+        Ok(_) => ExitCode::from(1),
+        Err(e) => {
+            eprintln!("stroma: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
@@ -23,7 +50,7 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         None | Some("--help" | "-h") => {
-            println!("{USAGE}");
+            println!("{USAGE}\n{}", api::USAGE);
             println!("event namespace: {}", stroma_graph::ns::EVENT_NS);
             ExitCode::SUCCESS
         }
@@ -34,10 +61,7 @@ fn main() -> ExitCode {
                 ExitCode::from(2)
             }
         },
-        Some(other) => {
-            eprintln!("unknown argument: {other}\n{USAGE}");
-            ExitCode::from(2)
-        }
+        Some(_) => api_command(&args),
     }
 }
 

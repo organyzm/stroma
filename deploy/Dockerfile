@@ -17,6 +17,8 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
  && install -D -m 755 target/release/stroma /out/stroma
 
 FROM debian:trixie-slim
+# CA certificates: OpenID tokens are checked against each person's homeserver over HTTPS.
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
 LABEL org.opencontainers.image.title="stroma-daemon" \
       org.opencontainers.image.licenses="AGPL-3.0-or-later" \
       org.opencontainers.image.source="https://github.com/organyzm/stroma"

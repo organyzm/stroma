@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "SPDX-License-Identifier: Apache-2.0",
+  "title": "EVENT_NS.node",
+  "description": "State event (state key \"\") in every room of the tree, written by @stroma only: the node the room stands for.",
+  "type": "object",
+  "required": [
+    "v",
+    "id",
+    "key",
+    "name",
+    "kind",
+    "parents",
+    "archived",
+    "origin"
+  ],
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "description": "slug~key"
+    },
+    "key": {
+      "type": "string",
+      "pattern": "^[0-9a-hjkmnp-tv-z]{4,16}$"
+    },
+    "name": {
+      "type": "string"
+    },
+    "kind": {
+      "type": "string"
+    },
+    "parents": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "slug~key of each parent, the carrier first"
+    },
+    "archived": {
+      "type": "boolean",
+      "description": "Effectively archived (the node or an ancestor)"
+    },
+    "origin": {
+      "enum": [
+        "created",
+        "adopted"
+      ]
+    }
+  }
+}

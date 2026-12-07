@@ -13,7 +13,7 @@ use async_trait::async_trait;
 use crate::ancestors::Closure;
 use crate::change::Change;
 use crate::ids::{NodeId, NodeKey, NodeRef, Resolved, Slug, SlugMatch};
-use crate::node::Node;
+use crate::node::{Node, RoomId};
 use crate::ports::store::{
     ChangeFeed, FeedItem, FeedStart, GraphStore, GraphTx, JournalEntry, StoreError,
 };
@@ -219,7 +219,47 @@ impl GraphTx for MemTx {
             .any(|a| self.state.nodes.get(a).is_some_and(|n| n.archived)))
     }
 
+    async fn roots(&mut self) -> Result<Vec<Node>, StoreError> {
+        Ok(self
+            .state
+            .nodes
+            .values()
+            .filter(|n| n.parents.is_empty())
+            .cloned()
+            .collect())
+    }
+
+    async fn node_by_room(&mut self, room_id: &RoomId) -> Result<Option<Node>, StoreError> {
+        Ok(self
+            .state
+            .nodes
+            .values()
+            .find(|n| n.hydration.room_id() == Some(room_id))
+            .cloned())
+    }
+
+    async fn hydrated(&mut self) -> Result<Vec<Node>, StoreError> {
+        Ok(self
+            .state
+            .nodes
+            .values()
+            .filter(|n| n.hydration.room_id().is_some())
+            .cloned()
+            .collect())
+    }
+
     async fn insert_node(&mut self, node: &Node) -> Result<(), StoreError> {
+        if let Some(room) = node.hydration.room_id()
+            && self
+                .state
+                .nodes
+                .values()
+                .any(|n| n.hydration.room_id() == Some(room))
+        {
+            return Err(StoreError::Conflict(format!(
+                "room {room} is already a node's"
+            )));
+        }
         if self.state.nodes.contains_key(&node.key) {
             return Err(StoreError::Conflict(format!("node {} exists", node.key)));
         }

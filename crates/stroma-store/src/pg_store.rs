@@ -121,10 +121,32 @@ impl fmt::Debug for PgTx {
     }
 }
 
+/// Columns of a full node (`parents` ordered, the carrier first).
+const NODE_COLS: &str = "
+    SELECT n.key, n.slug, n.name, n.kind, n.archived, n.hydration, n.room_id, n.room_origin, n.version,
+           COALESCE((SELECT array_agg(e.parent ORDER BY e.position) FROM edges e WHERE e.child = n.key), '{}'::text[]) AS parents
+      FROM nodes n";
+
 const NODE_SELECT: &str = "
     SELECT n.key, n.slug, n.name, n.kind, n.archived, n.hydration, n.room_id, n.room_origin, n.version,
            COALESCE((SELECT array_agg(e.parent ORDER BY e.position) FROM edges e WHERE e.child = n.key), '{}'::text[]) AS parents
       FROM nodes n WHERE n.key = $1";
+
+impl PgTx {
+    async fn nodes_where(
+        &mut self,
+        filter: &str,
+        bind: Option<&str>,
+    ) -> Result<Vec<Node>, StoreError> {
+        let sql = format!("{NODE_COLS} WHERE {filter} ORDER BY n.created_at, n.key");
+        let mut q = sqlx::query(&sql);
+        if let Some(b) = bind {
+            q = q.bind(b);
+        }
+        let rows = q.fetch_all(self.conn()).await.map_err(db_err)?;
+        rows.iter().map(row_to_node).collect()
+    }
+}
 
 fn key(s: &str) -> Result<NodeKey, StoreError> {
     NodeKey::parse(s).map_err(|e| decode_err("key", e))
@@ -294,6 +316,34 @@ impl GraphTx for PgTx {
         .fetch_one(self.conn())
         .await
         .map_err(db_err)
+    }
+
+    async fn roots(&mut self) -> Result<Vec<Node>, StoreError> {
+        self.nodes_where(
+            "NOT EXISTS (SELECT 1 FROM edges e WHERE e.child = n.key)",
+            None,
+        )
+        .await
+    }
+
+    async fn node_by_room(&mut self, room_id: &RoomId) -> Result<Option<Node>, StoreError> {
+        Ok(self
+            .nodes_where("n.room_id = $1", Some(room_id.as_str()))
+            .await?
+            .into_iter()
+            .next())
+    }
+
+    async fn hydrated(&mut self) -> Result<Vec<Node>, StoreError> {
+        self.nodes_where("n.room_id IS NOT NULL", None).await
+    }
+
+    async fn nodes_below(&mut self, key: &NodeKey) -> Result<Vec<Node>, StoreError> {
+        self.nodes_where(
+            "n.key IN (SELECT a.node FROM ancestors a WHERE a.ancestor = $1)",
+            Some(key.as_str()),
+        )
+        .await
     }
 
     async fn insert_node(&mut self, node: &Node) -> Result<(), StoreError> {

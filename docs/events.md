@@ -1,0 +1,53 @@
+# Matrix events
+
+Stroma writes as `@stroma` (the application-service account, no device). Event types are built from one
+constant, `EVENT_NS` (`me.organyzm.stroma` until publication, `crates/stroma-graph/src/ns.rs`).
+Contents carry `v` (`STATE_FORMAT_VERSION` = 1): adding a field is compatible, renaming or removing one is not.
+Schemas: `schemas/events/`.
+
+## Stroma's state events
+
+| Type | State key | Where | Content |
+|---|---|---|---|
+| `EVENT_NS.node` | `""` | every room of the tree | `{ v, id: "slug~key", key, name, kind, parents: ["slug~key"…], archived, origin: "created"\|"adopted" }` |
+| `EVENT_NS.kinds` | `""` | rooms of roots created by @stroma | the active kind set (`kinds/*.yaml` as JSON) |
+
+`archived` is the effective state (the node or an ancestor). Only an event sent by `@stroma` counts: any
+`EVENT_NS.*` event from someone else is ignored (and reconciled away in rooms @stroma created).
+
+## Rooms created by @stroma
+
+- Room version 12, created by `@stroma` (its creator: unlimited power, never listed in `users`).
+- A space (`creation_content.type = m.space`) or a plain room, as the kind says (`room: space | room`).
+- `join_rules: invite` (D16): `@stroma` invites the members (v0 rule, `projection/membership.rs`).
+- `history_visibility: shared`, `guest_access: forbidden`; `m.room.encryption` when the kind says
+  `encrypted: true` (designed for, not tested).
+- Power levels (spike stroma-00): `users_default 0`, `events_default 0` (100 when archived: read-only),
+  `state_default 100`, `invite 50`, `kick/ban/redact 100`, `notifications.room 100`, and level 100 for every
+  structure type: `m.room.power_levels`, `m.space.child`, `m.space.parent`, `m.room.join_rules`,
+  `im.vector.modular.widgets`, `m.widget`, `io.element.widgets.layout`, `m.room.name`, `m.room.topic`,
+  `m.room.avatar`, `m.room.history_visibility`, `m.room.encryption`, `m.room.server_acl`,
+  `m.room.tombstone`, `m.room.pinned_events`, `m.room.canonical_alias`, `m.room.guest_access`,
+  `m.room.third_party_invite`, and `EVENT_NS.node`, `EVENT_NS.kinds`, `EVENT_NS.policy` (as state and as
+  messages). Moderators (50) are inherited from the nearest space; the creator of a root is its moderator.
+
+## Links
+
+`m.space.child` (in the parent space) and `m.space.parent` (in the child, `canonical` on the carrier's) link a room
+to the **nearest ancestor that has a space**, on each path: nodes without a room are skipped, a node with several
+parents shows in several spaces. A move rewrites only the links of the moved rooms; room IDs never change.
+`via` is the server name of the configuration. In an adopted space, a child added by an administrator is read as
+"add a parent" (through the write path, as that administrator); a parent claimed elsewhere is ignored.
+
+## Widget
+
+`im.vector.modular.widgets` with state key `stroma-tree` (`type: m.custom`, `name: Tree`,
+`url: <api.public_url>/_stroma/v0/widgets/tree/index.html?node=<key>&…`) and an `io.element.widgets.layout` that
+pins it at the top, in the rooms @stroma created and in command rooms. Element does not show widgets in a
+space's own view (see ECARTS): the widget is reached from rooms and from the command room.
+
+## Messages
+
+`@stroma` reads messages only in **command rooms** (a direct message a person opened with it, `is_direct`), and
+only those starting with `!`. It answers with `m.notice` (HTML body, matrix.to links). Nothing in Stroma reads
+the messages of a space's rooms.

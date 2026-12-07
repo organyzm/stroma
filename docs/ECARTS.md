@@ -71,3 +71,31 @@ before any code. Each line: what changed, why, and where it is decided.
   unencrypted, D13).
 - **A move to the top level** (`to: null`) is only for a node with one parent whose kind may be a
   root; leaving one of several parents is `space.remove_parent`.
+
+## Matrix, API and widget (stroma-03, parts C-F)
+
+- **Invite level 50** in rooms created by `@stroma` (the spike said 100): moderators may invite people; `@stroma`
+  still alone writes structure, removes people and redacts. The creator of a root is its moderator (50), and
+  moderators of the nearest space stay moderators in the rooms below (a-trancher D23).
+- **Rooms hang under the nearest *space***: a room-type node (a task's room) never holds children in Matrix, so
+  the room of a subtask links to the nearest space above both.
+- **`space.adopt`** is a tenth built-in action (input `room, name, kind, parent?`): adoption goes through the
+  write path like everything else; the room must be one where `@stroma` was invited, and the caller needs
+  level 50 in it. `AuthzRequest` carries the validated input for such non-node fields.
+- **Widget in rooms and command rooms**: Element does not render widgets in a space's own view, so the Tree
+  widget, added to every room `@stroma` creates (spaces included, for clients that show it), is reached in
+  Element from the plain rooms and from the person's command room (a-trancher D24).
+- **Command rooms are unencrypted in v0**: `@stroma` has no device (D4); Element creates an unencrypted direct
+  message with a device-less account. Signed or encrypted requests come with stroma-05 (rule R3).
+- **Commands accept French keywords** (`sous`, `racine`, `depuis`) besides the English ones, as in the fiche's
+  example `!move dupont~… sous …`.
+- **Membership on a move**: people of the new nearest space are invited; nobody is removed by a move in v0
+  (removal follows leaving a space). Roles and their propagation are stroma-authz (04).
+- **Reading the tree** (`/_stroma/v0/tree`, `!tree`) is open to every signed-in person in v0.
+- **OpenID discovery** follows `.well-known/matrix/server` and port 8448, not SRV records; `[openid.servers]`
+  overrides a server (the bench checks its own users on its private network).
+- **Sessions of the API live in memory** (lost on restart; clients sign in again with a new OpenID token).
+- **An orphan room is possible** if the daemon stops between creating a room and attaching it (one HTTP answer);
+  replay creates another one. Reconciliation does not delete rooms.
+- **TLS**: rustls with the ring provider (no aws-lc C build on small machines); ring has no post-quantum key
+  exchange yet.

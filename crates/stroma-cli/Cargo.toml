@@ -14,7 +14,10 @@ workspace = true
 
 [dependencies]
 stroma-graph.workspace = true
+reqwest.workspace = true
+rustls.workspace = true
 serde_json.workspace = true
+tokio.workspace = true
 
 [[bin]]
 name = "stroma"

@@ -34,9 +34,10 @@ pub const SPACE_ARCHIVE: &str = "space.archive";
 pub const SPACE_RESTORE: &str = "space.restore";
 pub const SPACE_SET_KIND: &str = "space.set_kind";
 pub const SPACE_HYDRATE: &str = "space.hydrate";
+pub const SPACE_ADOPT: &str = "space.adopt";
 
 /// Every built-in graph action, in catalog order.
-pub const BUILTIN_ACTIONS: [&str; 9] = [
+pub const BUILTIN_ACTIONS: [&str; 10] = [
     SPACE_CREATE,
     SPACE_RENAME,
     SPACE_ADD_PARENT,
@@ -46,6 +47,7 @@ pub const BUILTIN_ACTIONS: [&str; 9] = [
     SPACE_RESTORE,
     SPACE_SET_KIND,
     SPACE_HYDRATE,
+    SPACE_ADOPT,
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -104,6 +106,20 @@ pub struct SetKindInput {
     pub kind: KindName,
 }
 
+/// Adopt an existing Matrix room as a new space (its room is attached at once;
+/// the room's own power levels keep ruling it).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AdoptInput {
+    pub room: RoomId,
+    pub name: String,
+    pub kind: KindName,
+    #[serde(default)]
+    pub parent: Option<NodeRef>,
+    #[serde(default)]
+    pub slug: Option<Slug>,
+}
+
 /// A built-in graph action with its typed input.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SpaceAction {
@@ -116,6 +132,7 @@ pub enum SpaceAction {
     Restore(NodeInput),
     SetKind(SetKindInput),
     Hydrate(NodeInput),
+    Adopt(AdoptInput),
 }
 
 impl SpaceAction {
@@ -133,6 +150,7 @@ impl SpaceAction {
             SPACE_RESTORE => Self::Restore(serde_json::from_value(v)?),
             SPACE_SET_KIND => Self::SetKind(serde_json::from_value(v)?),
             SPACE_HYDRATE => Self::Hydrate(serde_json::from_value(v)?),
+            SPACE_ADOPT => Self::Adopt(serde_json::from_value(v)?),
             _ => return Ok(None),
         }))
     }
@@ -148,6 +166,7 @@ impl SpaceAction {
             Self::Restore(_) => SPACE_RESTORE,
             Self::SetKind(_) => SPACE_SET_KIND,
             Self::Hydrate(_) => SPACE_HYDRATE,
+            Self::Adopt(_) => SPACE_ADOPT,
         }
     }
 }
@@ -212,7 +231,17 @@ pub async fn execute(
     action: &SpaceAction,
 ) -> Result<Executed, ActionError> {
     let done = match action {
-        SpaceAction::Create(i) => create(tx, ctx, i).await?,
+        SpaceAction::Create(i) => {
+            let parent = i.parent.as_ref();
+            let slug = i.slug.as_ref();
+            insert_new(tx, ctx, &i.name, &i.kind, parent, slug, None).await?
+        }
+        SpaceAction::Adopt(i) => {
+            let parent = i.parent.as_ref();
+            let slug = i.slug.as_ref();
+            let room = Some(i.room.clone());
+            insert_new(tx, ctx, &i.name, &i.kind, parent, slug, room).await?
+        }
         SpaceAction::Rename(i) => rename(tx, i).await?,
         SpaceAction::AddParent(i) => add_parent(tx, ctx.kinds, i).await?,
         SpaceAction::RemoveParent(i) => remove_parent(tx, i).await?,
@@ -291,20 +320,32 @@ fn nothing(node: &Node) -> Executed {
     }
 }
 
-async fn create(
+/// Creates a node (`space.create`), or adopts an existing room as a new node
+/// (`space.adopt`, `adopted` given).
+async fn insert_new(
     tx: &mut dyn GraphTx,
     ctx: &mut ExecCtx<'_>,
-    i: &CreateInput,
+    name: &str,
+    kind: &KindName,
+    parent: Option<&NodeRef>,
+    slug: Option<&Slug>,
+    adopted: Option<RoomId>,
 ) -> Result<Executed, ActionError> {
-    let parent = match &i.parent {
+    let parent = match parent {
         Some(r) => Some(resolve(tx, r).await?),
         None => None,
     };
     if let Some(p) = &parent {
         tx.lock_for(std::slice::from_ref(p)).await?;
     }
-    let def = kind_rules::kind_def(ctx.kinds, &i.kind)?;
+    let def = kind_rules::kind_def(ctx.kinds, kind)?;
     let hydrate = def.hydrate;
+    if let Some(room) = &adopted {
+        kind_rules::check_hydratable(ctx.kinds, kind)?;
+        if tx.node_by_room(room).await?.is_some() {
+            return Err(RuleViolation::RoomTaken(room.to_string()).into());
+        }
+    }
     let parent_node = match &parent {
         Some(p) => {
             let n = load(tx, p).await?;
@@ -314,9 +355,9 @@ async fn create(
         None => None,
     };
     let parent_kinds: Vec<&KindName> = parent_node.iter().map(|n| &n.kind).collect();
-    kind_rules::check_placement(ctx.kinds, &i.kind, &parent_kinds)?;
-    let name = validate_name(&i.name)?;
-    let slug = i.slug.clone().unwrap_or_else(|| Slug::from_name(&name));
+    kind_rules::check_placement(ctx.kinds, kind, &parent_kinds)?;
+    let name = validate_name(name)?;
+    let slug = slug.cloned().unwrap_or_else(|| Slug::from_name(&name));
     let mut key = None;
     for _ in 0..8 {
         let k = ctx.keys.next_key();
@@ -330,13 +371,16 @@ async fn create(
         key,
         slug,
         name,
-        kind: i.kind.clone(),
+        kind: kind.clone(),
         parents: Vec::new(),
         archived: false,
-        hydration: if hydrate == HydratePolicy::Always {
-            Hydration::Requested
-        } else {
-            Hydration::Dormant
+        hydration: match &adopted {
+            Some(room_id) => Hydration::Ready {
+                room_id: room_id.clone(),
+                origin: RoomOrigin::Adopted,
+            },
+            None if hydrate == HydratePolicy::Always => Hydration::Requested,
+            None => Hydration::Dormant,
         },
         version: 1,
     };
@@ -345,9 +389,17 @@ async fn create(
         tx.add_edge(p, &node.key).await?;
         node.parents.push(p.clone());
     }
+    let mut changes = vec![ChangeEvent::NodeCreated { node: node.clone() }];
+    if let Some(room_id) = adopted {
+        changes.push(ChangeEvent::RoomAttached {
+            key: node.key.clone(),
+            room_id,
+            origin: RoomOrigin::Adopted,
+        });
+    }
     Ok(Executed {
         node: node.id(),
-        changes: vec![ChangeEvent::NodeCreated { node }],
+        changes,
     })
 }
 

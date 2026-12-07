@@ -23,11 +23,14 @@ pub struct AuthzTarget {
     pub kind: Option<KindName>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct AuthzRequest {
     pub actor: Actor,
     pub action: String,
     pub targets: Vec<AuthzTarget>,
+    /// The input as validated by the schema, for rules on fields that are
+    /// not nodes (e.g. the room of `space.adopt`).
+    pub input: serde_json::Value,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

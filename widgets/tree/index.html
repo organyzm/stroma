@@ -1,0 +1,38 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Stroma — Tree</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <header class="bar">
+    <span class="title">Tree</span>
+    <span class="who" id="who"></span>
+    <button id="new-root" class="ghost" type="button">New space</button>
+  </header>
+  <form id="create" class="create" hidden>
+    <span id="create-under" class="muted"></span>
+    <input id="create-name" placeholder="Name" required maxlength="255" autocomplete="off">
+    <select id="create-kind" aria-label="Kind"></select>
+    <button type="submit">Create</button>
+    <button type="button" class="ghost" id="create-cancel">Cancel</button>
+  </form>
+  <main>
+    <ul id="tree" class="tree" role="tree" aria-label="Spaces"></ul>
+    <p id="empty" class="muted" hidden>No space yet: create the first one.</p>
+  </main>
+  <section id="preview" class="preview" hidden>
+    <h2 id="preview-title">Preview</h2>
+    <ul id="preview-changes"></ul>
+    <div class="row">
+      <button id="preview-apply" type="button">Apply</button>
+      <button id="preview-cancel" type="button" class="ghost">Cancel</button>
+    </div>
+  </section>
+  <p id="status" class="status" role="status" aria-live="polite"></p>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

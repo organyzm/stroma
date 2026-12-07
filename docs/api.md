@@ -1,0 +1,54 @@
+# HTTP API `/_stroma/v0`
+
+Served by `stroma-daemon` (same listener as the application-service routes). Description:
+`GET /_stroma/v0/openapi.json`. Action inputs: `schemas/actions/` (also `GET /_stroma/v0/actions`).
+
+## Signing in
+
+1. The client asks the person's homeserver for an OpenID token:
+   `POST /_matrix/client/v3/user/{userId}/openid/request_token` (a widget asks its client: `get_openid`).
+2. `POST /_stroma/v0/login/openid` with that token (`{access_token, matrix_server_name, token_type, expires_in}`).
+   Stroma asks **the server named in the token** who it belongs to
+   (`/_matrix/federation/v1/openid/userinfo`), and accepts only a user of that same server. The server is found
+   as federation does (`[openid.servers]` override, else `.well-known/matrix/server`, else port 8448).
+3. The answer `{token, user_id, expires_in}`: send `Authorization: Bearer <token>` (sessions live in memory:
+   after a restart, sign in again).
+
+## Routes
+
+| Method and path | What |
+|---|---|
+| `POST /login/openid` | sign in (above) |
+| `GET /whoami` | `{user_id, kind}` |
+| `GET /kinds` | the active kind set |
+| `GET /actions` | the catalog: `{actions: [{name, version, summary, mutates, input_schema}]}` |
+| `POST /actions/{name}` | run an action; body: its input (or `{"input": …}`) |
+| `POST /preview/{name}` | `{structure: {action, node, changes[]}, impacts[]}`: exact (run, then rolled back) |
+| `GET /nodes/{ref}` | one node: `slug~key`, a former slug, or the key alone |
+| `GET /tree?root=&cursor=&limit=` | depth-first list, children by name, `depth` and `parent` per entry; pages of `limit` (500, at most 2000), `next_cursor` |
+| `GET /widgets/tree/{file}` | the Tree widget |
+
+A node: `{id, key, slug, name, kind, parents[], archived, archived_effective, hydration, room_id, origin, link,
+version}`.
+
+## Answers of `POST /actions/{name}`
+
+| Status | Body | When |
+|---|---|---|
+| 200 | `{status: "done", call_id, node, changes[], output}` | done |
+| 202 | `{status: "held", call_id, reason}` | suspended by the Gate (approval, stroma-approval) |
+| 400 | `code: invalid_input \| kind_not_offered` | the input does not match the schema |
+| 401 | `code: unauthorized` | no session |
+| 403 | `code: refused \| denied` | the Authorizer refused / the Gate denied, with the reason |
+| 404 | `code: unknown_action \| not_found` | |
+| 409 | `code` of the rule: `cycle`, `kind_not_allowed`, `archived`, `room_taken`… | a rule of the graph |
+| 503 | `code: store` | the database is unavailable |
+
+Every call is journaled (`action_calls`), whatever its outcome. Reading the tree is open to any signed-in person
+in v0; who may see what comes with stroma-authz (04).
+
+## Command line
+
+`stroma tree | call <action> '<json>' | preview <action> '<json>' | kinds | whoami` with `--api`
+(`STROMA_API_URL`), `--homeserver` (`STROMA_HOMESERVER_URL`) and a Matrix access token (`STROMA_MATRIX_TOKEN` or
+`--token-file`): it signs in exactly like a widget.

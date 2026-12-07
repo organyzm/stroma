@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Example: Stroma next to an existing homeserver. Put the homeserver on the same network (or set homeserver_url to
+# its address) and route /_stroma/ on a public host to the daemon. Secrets come from files, never from this file.
+name: stroma
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: stroma
+      POSTGRES_DB: stroma
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets: [postgres_password]
+    volumes: [stroma-db:/var/lib/postgresql]
+    restart: unless-stopped
+
+  stroma:
+    image: stroma-daemon   # docker build -f deploy/Dockerfile -t stroma-daemon .
+    command: ["--config", "/config/stroma.toml"]
+    volumes:
+      - ./stroma.toml:/config/stroma.toml:ro     # from deploy/stroma.example.toml
+      - ./secrets:/config/secrets:ro               # as_token, hs_token, database_url (files, mode 640)
+    ports: ["127.0.0.1:8009:8009"]               # the homeserver and your reverse proxy reach it here
+    depends_on: [postgres]
+    restart: unless-stopped
+
+secrets:
+  postgres_password:
+    file: ./secrets/postgres_password
+
+volumes:
+  stroma-db:

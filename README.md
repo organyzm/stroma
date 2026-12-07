@@ -2,9 +2,10 @@
 
 **Turn a Matrix server into an organisation.**
 
-> **Status: early development.** Nothing is usable yet. The first deliverable is `stroma-graph`:
-> the tree of spaces, stable IDs and moves, stored in Postgres and mirrored as Matrix spaces.
-> This README describes the target; see [Roadmap](#roadmap) for what exists.
+> **Status: early development.** The first deliverable works: `stroma-graph`, the tree of spaces
+> (kinds, stable IDs, moves with preview, archive), stored in Postgres and mirrored as Matrix spaces,
+> with commands to `@stroma` in a direct message, the "Tree" widget and the HTTP API `/_stroma/v0`.
+> Permissions are Matrix power levels for now. This README describes the target; see [Roadmap](#roadmap).
 
 Matrix gives you accounts, sign-in, discussion rooms, end-to-end encryption and federation. Stroma adds what an organisation needs on top:
 
@@ -346,7 +347,7 @@ Levels 1 and 2 convince those who were there. Matrix encryption is deliberately 
 | Step | Crate | What |
 |---|---|---|
 | 01 | repository | Workspace, CI, daemon skeleton (`/healthz`, configuration, structured logs). **Done.** |
-| 03 | `stroma-graph`, `stroma-store`, `stroma-actions`, `stroma-matrix`, `stroma-api` | The tree: spaces, stable IDs, kinds, moves with preview, archive, projection onto Matrix, "Tree" widget, HTTP API v0. **First usable deliverable.** |
+| 03 | `stroma-graph`, `stroma-store`, `stroma-actions`, `stroma-matrix`, `stroma-api` | The tree: spaces, stable IDs, kinds, moves with preview, archive, projection onto Matrix, "Tree" widget, HTTP API v0. **Done: first usable deliverable** ([install](deploy/README.md), [events](docs/events.md), [API](docs/api.md)). |
 | 04 | `stroma-authz` | The model, roles, inheritance, visibility, room membership. |
 | 05 | `stroma-requests` | Command rooms, device checks, identities. |
 | 06 | `stroma-approval` | Suspended actions and human approval. |

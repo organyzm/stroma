@@ -31,6 +31,23 @@ store_id = "01HXXXXXXXXXXXXXXXXXXXXXXX"
 # authorization_model_id = "01HYYYYYYYYYYYYYYYYYYYYYYY"
 # api_token_file = "/run/secrets/stroma_openfga_token"
 
+[api]
+# Where browsers reach the daemon (the Tree widget and /_stroma/v0). Without it, no widget is added.
+public_url = "https://stroma.example.org"
+# Lifetime of a session obtained with a Matrix OpenID token, in seconds.
+session_ttl_secs = 43200
+
+# OpenID tokens are checked against the homeserver of each person, found as federation does
+# (.well-known/matrix/server, else port 8448). Overrides, for servers discovery cannot reach:
+[openid.servers]
+# "example.org" = "https://matrix.example.org"
+
+[graph]
+# Kind set: "organyzm" or "simple" (shipped), or the path of a YAML file (kinds/README.md).
+kinds = "organyzm"
+# Seconds between two full reconciliations of the rooms with the graph (Postgres is the truth).
+reconcile_interval_secs = 600
+
 [log]
 # "json" (default) or "pretty". STROMA_LOG overrides the filter.
 format = "json"

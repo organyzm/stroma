@@ -55,7 +55,7 @@ impl fmt::Display for KindName {
 }
 
 /// A Matrix room ID. Room v12 IDs carry no server name, so none is required.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct RoomId(String);
 

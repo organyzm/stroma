@@ -35,6 +35,8 @@ pub enum RuleViolation {
     AmbiguousSource(NodeKey),
     #[error("kind {0} never gets a room")]
     NotHydratable(KindName),
+    #[error("room {0} is already the room of a space")]
+    RoomTaken(String),
 }
 
 impl RuleViolation {
@@ -52,6 +54,7 @@ impl RuleViolation {
             Self::LastParent(_) => "last_parent",
             Self::AmbiguousSource(_) => "ambiguous_source",
             Self::NotHydratable(_) => "not_hydratable",
+            Self::RoomTaken(_) => "room_taken",
         }
     }
 }

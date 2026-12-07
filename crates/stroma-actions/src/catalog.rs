@@ -13,7 +13,7 @@ use stroma_graph::actions::BUILTIN_ACTIONS;
 use crate::descriptor::{ActionDescriptor, ExecutorRef, SchemaMeta};
 
 /// Schemas of the built-in actions, embedded at build time.
-pub const BUILTIN_SCHEMAS: [(&str, &str); 9] = [
+pub const BUILTIN_SCHEMAS: [(&str, &str); 10] = [
     (
         "space.create",
         include_str!("../../../schemas/actions/space.create.json"),
@@ -49,6 +49,10 @@ pub const BUILTIN_SCHEMAS: [(&str, &str); 9] = [
     (
         "space.hydrate",
         include_str!("../../../schemas/actions/space.hydrate.json"),
+    ),
+    (
+        "space.adopt",
+        include_str!("../../../schemas/actions/space.adopt.json"),
     ),
 ];
 

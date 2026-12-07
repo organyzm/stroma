@@ -1,0 +1,141 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! Routes of `/_stroma/v0` and what they share: the session check and the
+//! mapping of call errors to HTTP answers (stable `code`s).
+
+pub mod actions;
+pub mod kinds;
+pub mod nodes;
+pub mod preview;
+pub mod tree;
+
+use axum::extract::State;
+use axum::http::{HeaderMap, StatusCode, header::AUTHORIZATION};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use stroma_actions::CallError;
+use stroma_graph::Actor;
+use stroma_graph::ports::store::StoreError;
+
+use crate::{API_PREFIX, ApiState, openapi, widgets};
+
+pub fn router(state: ApiState) -> Router {
+    let p = |s: &str| format!("{API_PREFIX}{s}");
+    Router::new()
+        .route(&p("/login/openid"), post(login))
+        .route(&p("/whoami"), get(whoami))
+        .route(&p("/kinds"), get(kinds::kinds))
+        .route(&p("/actions"), get(actions::list))
+        .route(&p("/actions/{name}"), post(actions::call))
+        .route(&p("/preview/{name}"), post(preview::preview))
+        .route(&p("/nodes/{node}"), get(nodes::node))
+        .route(&p("/tree"), get(tree::tree))
+        .route(&p("/openapi.json"), get(openapi::openapi))
+        .route(&p("/widgets/tree/{file}"), get(widgets::tree_file))
+        .with_state(state)
+}
+
+/// A JSON error with a stable code.
+pub fn error(status: StatusCode, code: &str, message: impl Into<String>) -> Response {
+    (
+        status,
+        Json(json!({ "code": code, "error": message.into() })),
+    )
+        .into_response()
+}
+
+/// The actor of the request's session, or a 401 answer.
+pub fn actor(state: &ApiState, headers: &HeaderMap) -> Result<Actor, Response> {
+    let token = headers
+        .get(AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .map(str::trim);
+    match token.and_then(|t| state.sessions.actor(t)) {
+        Some(a) => Ok(a),
+        None => Err(error(
+            StatusCode::UNAUTHORIZED,
+            "unauthorized",
+            "sign in first: POST /_stroma/v0/login/openid with a Matrix OpenID token",
+        )),
+    }
+}
+
+/// HTTP status and stable code of a call error.
+pub fn call_status(e: &CallError) -> (StatusCode, String) {
+    match e {
+        CallError::UnknownAction(_) => (StatusCode::NOT_FOUND, "unknown_action".into()),
+        CallError::InvalidInput(_) => (StatusCode::BAD_REQUEST, "invalid_input".into()),
+        CallError::NotFound(_) => (StatusCode::NOT_FOUND, "not_found".into()),
+        CallError::KindNotOffered { .. } => (StatusCode::BAD_REQUEST, "kind_not_offered".into()),
+        CallError::Refused(_) => (StatusCode::FORBIDDEN, "refused".into()),
+        CallError::Denied(_) => (StatusCode::FORBIDDEN, "denied".into()),
+        CallError::Rule(r) => (StatusCode::CONFLICT, r.code().into()),
+        CallError::Store(StoreError::Conflict(_)) => (StatusCode::CONFLICT, "conflict".into()),
+        CallError::Store(StoreError::NotFound(_)) => (StatusCode::NOT_FOUND, "not_found".into()),
+        CallError::Store(_) => (StatusCode::SERVICE_UNAVAILABLE, "store".into()),
+        CallError::Executor(_) => (StatusCode::INTERNAL_SERVER_ERROR, "executor".into()),
+    }
+}
+
+pub fn store_error(e: &StoreError) -> Response {
+    error(StatusCode::SERVICE_UNAVAILABLE, "store", e.to_string())
+}
+
+#[derive(Debug, Deserialize)]
+pub struct OpenIdLogin {
+    pub access_token: String,
+    pub matrix_server_name: String,
+    #[serde(default)]
+    pub token_type: Option<String>,
+    #[serde(default)]
+    pub expires_in: Option<u64>,
+}
+
+async fn login(State(state): State<ApiState>, Json(body): Json<OpenIdLogin>) -> Response {
+    if body.token_type.as_deref().is_some_and(|t| t != "Bearer") {
+        return error(
+            StatusCode::BAD_REQUEST,
+            "invalid_input",
+            "token_type must be Bearer",
+        );
+    }
+    match state
+        .verifier
+        .verify(&body.access_token, &body.matrix_server_name)
+        .await
+    {
+        Ok(user) => {
+            tracing::info!(user = %user, "signed in with OpenID");
+            let token = state.sessions.issue(Actor::person(user.clone()));
+            Json(json!({
+                "token": token,
+                "user_id": user.as_str(),
+                "expires_in": state.sessions.ttl().as_secs(),
+            }))
+            .into_response()
+        }
+        Err(e) => error(StatusCode::UNAUTHORIZED, "openid", e.0),
+    }
+}
+
+async fn whoami(State(state): State<ApiState>, headers: HeaderMap) -> Response {
+    match actor(&state, &headers) {
+        Ok(a) => {
+            Json(json!({ "user_id": a.user.as_str(), "kind": a.kind.as_str() })).into_response()
+        }
+        Err(r) => r,
+    }
+}
+
+/// Body of a call: the input, or `{"input": …}`.
+pub fn input_of(body: Value) -> Value {
+    match body {
+        Value::Object(mut m) if m.len() == 1 && m.contains_key("input") => {
+            m.remove("input").unwrap_or(Value::Null)
+        }
+        other => other,
+    }
+}

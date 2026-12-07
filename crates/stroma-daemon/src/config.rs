@@ -14,7 +14,7 @@
 //! order of precedence: environment, then file, then inline. They are never
 //! printed: [`Secret`] hides its value from `Debug`.
 
-use std::{fmt, path::Path, path::PathBuf};
+use std::{collections::BTreeMap, fmt, path::Path, path::PathBuf};
 
 use serde::Deserialize;
 
@@ -66,6 +66,12 @@ struct RawConfig {
     database: RawDatabase,
     openfga: Option<RawOpenFga>,
     #[serde(default)]
+    api: ApiConfig,
+    #[serde(default)]
+    openid: OpenIdConfig,
+    #[serde(default)]
+    graph: GraphConfig,
+    #[serde(default)]
     log: LogConfig,
 }
 
@@ -111,7 +117,87 @@ pub struct Config {
     pub database: DatabaseConfig,
     /// Optional: without it, permissions are evaluated from Postgres only.
     pub openfga: Option<OpenFgaConfig>,
+    pub api: ApiConfig,
+    pub openid: OpenIdConfig,
+    pub graph: GraphConfig,
     pub log: LogConfig,
+}
+
+/// The HTTP API (`/_stroma/v0`) and the widgets.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ApiConfig {
+    /// Where browsers reach the daemon (widgets, API), e.g.
+    /// `https://stroma.example.org`. Without it, no widget is added to rooms.
+    #[serde(default)]
+    pub public_url: Option<String>,
+    /// Lifetime of a session obtained with an OpenID token, in seconds.
+    #[serde(default = "default_session_ttl")]
+    pub session_ttl_secs: u64,
+}
+
+impl Default for ApiConfig {
+    fn default() -> Self {
+        Self {
+            public_url: None,
+            session_ttl_secs: default_session_ttl(),
+        }
+    }
+}
+
+/// How OpenID tokens are checked: against the homeserver of each person,
+/// found like federation does (`.well-known/matrix/server`, port 8448).
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OpenIdConfig {
+    /// Server name -> base URL serving `/_matrix/federation/v1/openid/userinfo`,
+    /// for servers not reachable by discovery (e.g. the local one on a private
+    /// network).
+    #[serde(default)]
+    pub servers: BTreeMap<String, String>,
+}
+
+/// The graph: kinds and reconciliation.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GraphConfig {
+    /// A kind set shipped with Stroma (`organyzm`, `simple`) or the path of a
+    /// YAML file (`kinds/*.yaml` format).
+    #[serde(default = "default_kinds")]
+    pub kinds: String,
+    /// Seconds between two full reconciliations of the rooms with the graph.
+    #[serde(default = "default_reconcile_interval")]
+    pub reconcile_interval_secs: u64,
+}
+
+impl Default for GraphConfig {
+    fn default() -> Self {
+        Self {
+            kinds: default_kinds(),
+            reconcile_interval_secs: default_reconcile_interval(),
+        }
+    }
+}
+
+/// Kind sets shipped with Stroma.
+pub const BUILTIN_KINDS: [(&str, &str); 2] = [
+    ("organyzm", include_str!("../../../kinds/organyzm.yaml")),
+    ("simple", include_str!("../../../kinds/simple.yaml")),
+];
+
+impl GraphConfig {
+    /// The YAML of the configured kind set.
+    pub fn kinds_yaml(&self) -> Result<String, ConfigError> {
+        if let Some((_, yaml)) = BUILTIN_KINDS.iter().find(|(n, _)| *n == self.kinds) {
+            return Ok((*yaml).to_owned());
+        }
+        std::fs::read_to_string(&self.kinds).map_err(|e| {
+            ConfigError(format!(
+                "graph.kinds: {:?} is neither a shipped kind set nor a readable file: {e}",
+                self.kinds
+            ))
+        })
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -209,6 +295,15 @@ fn default_max_connections() -> u32 {
 fn default_log_filter() -> String {
     "info".to_owned()
 }
+fn default_session_ttl() -> u64 {
+    12 * 3600
+}
+fn default_kinds() -> String {
+    "organyzm".to_owned()
+}
+fn default_reconcile_interval() -> u64 {
+    600
+}
 
 /// Source of environment variables (injectable for tests).
 pub trait Env {
@@ -303,6 +398,23 @@ impl Config {
         if raw.http.bind.trim().is_empty() {
             return err("http.bind must not be empty");
         }
+        let mut api = raw.api;
+        if let Some(url) = &api.public_url {
+            validate_url("api.public_url", url)?;
+            api.public_url = Some(url.trim_end_matches('/').to_owned());
+        }
+        if api.session_ttl_secs == 0 {
+            return err("api.session_ttl_secs must be at least 1");
+        }
+        for (name, url) in &raw.openid.servers {
+            validate_server_name(name)?;
+            validate_url(&format!("openid.servers.{name}"), url)?;
+        }
+        if raw.graph.reconcile_interval_secs == 0 {
+            return err("graph.reconcile_interval_secs must be at least 1");
+        }
+        stroma_graph::KindSet::from_yaml(&raw.graph.kinds_yaml()?)
+            .map_err(|e| ConfigError(format!("graph.kinds: {e}")))?;
         Ok(Self {
             http: raw.http,
             matrix,
@@ -311,6 +423,9 @@ impl Config {
                 max_connections: raw.database.max_connections,
             },
             openfga,
+            api,
+            openid: raw.openid,
+            graph: raw.graph,
             log: raw.log,
         })
     }
@@ -465,6 +580,31 @@ mod tests {
         ]));
         let c = Config::parse(text, &env).unwrap();
         assert!(c.openfga.is_some());
+    }
+
+    #[test]
+    fn graph_api_and_openid_sections() {
+        let c = parse(MINIMAL).unwrap();
+        assert_eq!(c.graph.kinds, "organyzm");
+        assert!(c.api.public_url.is_none());
+        let text = format!(
+            "{MINIMAL}\n[api]\npublic_url = \"https://stroma.example.org/\"\n[graph]\nkinds = \"simple\"\n[openid.servers]\n\"other.example\" = \"https://hs.other.example\"\n"
+        );
+        let c = parse(&text).unwrap();
+        assert_eq!(
+            c.api.public_url.as_deref(),
+            Some("https://stroma.example.org")
+        );
+        assert!(c.graph.kinds_yaml().unwrap().contains("name: simple"));
+        assert_eq!(
+            c.openid.servers["other.example"],
+            "https://hs.other.example"
+        );
+        assert!(parse(&format!("{MINIMAL}\n[graph]\nkinds = \"nope\"\n")).is_err());
+        assert!(
+            parse(&format!("{MINIMAL}\n[api]\nfoo = 1\n")).is_err(),
+            "unknown keys refused"
+        );
     }
 
     #[test]

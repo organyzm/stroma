@@ -9,7 +9,7 @@ automatically.
 | Synapse 1.164.2 + Postgres | `https://matrix.<domain>` (client API only; federation off) |
 | MAS (sign-in, password) | `https://auth.<domain>` |
 | Element Web | `https://element.<domain>` |
-| stroma-daemon (image from `deploy/Dockerfile`, built on the server) | bench network; loopback port for checks |
+| stroma-daemon (image from `deploy/Dockerfile`, built on the server) | `https://stroma.<domain>/_stroma/` (API, Tree widget); bench network; loopback port for checks |
 | OpenFGA, Mailpit | bench network; loopback ports for checks |
 
 Names, ports and the SSH target are in `bench.conf`; the domain is `stroma.build.organyzm.me`.
@@ -22,7 +22,7 @@ Every command holds the bench lock shared with the Organyzm build bench (one ben
 - `bench/run.sh --deploy`: copy the committed tree (`git archive HEAD`) to the server, build the
   daemon's image there, write the registration with `stroma register`, start the stack, create the
   accounts, then run the BENCH series.
-- `bench/run.sh`: the BENCH series only.
+- `bench/run.sh`: the BENCH series only; `bench/run.sh --series graph` the GRAPH series, `--series all` both.
 - `bench/reset.sh`: erase the bench's data (rooms, events, Stroma's inbox) and install it again;
   the accounts and passwords stay the same.
 - `bench/journal.sh [lines]`: the daemon's structured journal (one line per transaction and per
@@ -48,6 +48,21 @@ Element address are in `<home>/secrets/test-accounts.txt` on the server (root on
 
 Stroma only receives the events of rooms it is invited to or a member of (no room namespace): a
 room created without inviting `@stroma` is not its business.
+
+## GRAPH series (`series/graph.py`, stroma-03)
+
+Alice and Bob sign in to the API with OpenID tokens; Alice builds Acme > Clients (folder) > Dupont (project) >
+Maquettes (deliverable) > Corriger le header (task) and a branch of 1,003 nodes; then:
+**G1** only nodes that need a room have one; **G2** rooms hang under the nearest space; **G3** "Open" a task;
+**G4** the branch moved in one call, room IDs unchanged, links and join rules right; **G5** cycles refused, also
+two crossed moves at once; **G6** Alice cannot write structure in a room @stroma created; **G7** an adopted space:
+@stroma joins by itself, `!adopt`, a hand-made difference corrected, a stray child reported; **G8** archive makes
+rooms read-only, restore writable; **G9** Bob (level 0) refused in his command room and through the API, both
+journaled; **G10** `!tree` with matrix.to links, the Tree widget served through Traefik; **G11** the daemon cut while
+commands are sent: each runs once, the projection resumes at its cursor, one room each on the homeserver.
+
+At the end the run's roots are archived and Alice leaves the run's rooms (her command room stays): Element stays
+tidy for people testing by hand.
 
 ## One server, ready for more
 

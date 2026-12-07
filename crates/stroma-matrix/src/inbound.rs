@@ -1,0 +1,213 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! What Stroma does with the events the homeserver pushes (read from the
+//! Postgres inbox by the daemon's worker, in order of arrival).
+//!
+//! - @stroma is invited: it joins (D20: Stroma only sees rooms it is invited
+//!   to). A direct invite (`is_direct`) opens a command room for its sender.
+//! - A message starting with `!` from the owner of a command room: a command
+//!   ([`crate::dm_commands`]). Nothing else is read: rooms of spaces may be
+//!   end-to-end encrypted and @stroma has no device there.
+//! - A membership change in a room of the tree: the v0 membership rule.
+//! - A structure event written by someone else than @stroma in a room of the
+//!   tree: that room is reconciled at once.
+//! - Any `EVENT_NS.*` event not sent by @stroma is ignored (spike stroma-00:
+//!   only @stroma's word counts, never a display name).
+
+use std::sync::Arc;
+
+use serde_json::{Value, json};
+use stroma_actions::Pipeline;
+use stroma_graph::{Actor, RoomId, UserId};
+
+use crate::events::{
+    STRUCTURE_TYPES, TREE_WIDGET_ID, WIDGET_LAYOUT_TYPE, WIDGET_TYPE, is_stroma_type,
+    widget_content, widget_layout,
+};
+use crate::projection::{membership, reconcile};
+use crate::{MatrixCtx, SyncError, dm_commands};
+
+/// Handles inbound events.
+#[derive(Debug, Clone)]
+pub struct Inbound {
+    ctx: MatrixCtx,
+    pipeline: Arc<Pipeline>,
+}
+
+fn text<'a>(ev: &'a Value, key: &str) -> &'a str {
+    ev.get(key).and_then(Value::as_str).unwrap_or_default()
+}
+
+impl Inbound {
+    pub fn new(ctx: MatrixCtx, pipeline: Arc<Pipeline>) -> Self {
+        Self { ctx, pipeline }
+    }
+
+    /// A command message: handled at most once (the worker marks it done
+    /// before running it, so a restart never runs a command twice).
+    pub async fn is_command(&self, ev: &Value) -> Result<bool, SyncError> {
+        if text(ev, "type") != "m.room.message" {
+            return Ok(false);
+        }
+        let body = ev
+            .pointer("/content/body")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        if !body.trim_start().starts_with('!') {
+            return Ok(false);
+        }
+        let Ok(room) = RoomId::parse(text(ev, "room_id")) else {
+            return Ok(false);
+        };
+        let owner = self
+            .ctx
+            .state
+            .command_room(&room)
+            .await
+            .map_err(SyncError::Other)?;
+        Ok(owner.is_some_and(|o| o.as_str() == text(ev, "sender")))
+    }
+
+    /// Handles one event; returns what was done (for the log).
+    pub async fn handle(&self, ev: &Value) -> Result<&'static str, SyncError> {
+        let me = self.ctx.matrix.me().to_string();
+        let event_type = text(ev, "type");
+        let sender = text(ev, "sender");
+        let Ok(room) = RoomId::parse(text(ev, "room_id")) else {
+            return Ok("ignored: no room");
+        };
+        let state_key = ev.get("state_key").and_then(Value::as_str);
+        let membership = ev.pointer("/content/membership").and_then(Value::as_str);
+
+        if event_type == "m.room.member" && state_key == Some(me.as_str()) {
+            return match membership {
+                Some("invite") if sender != me => self.invited(&room, sender, ev).await,
+                _ => Ok("ignored: own membership"),
+            };
+        }
+        if event_type == "m.room.message" {
+            if self.is_command(ev).await? {
+                return self.command(&room, sender, ev).await;
+            }
+            return Ok("ignored: message");
+        }
+        if is_stroma_type(event_type) && sender != me {
+            tracing::info!(room = %room, sender, event_type, "Stroma event not sent by @stroma: ignored");
+        }
+        let node = {
+            let mut tx = self.ctx.store.begin().await?;
+            let n = tx.node_by_room(&room).await?;
+            tx.rollback().await?;
+            n
+        };
+        let Some(node) = node else {
+            return Ok("ignored: not a room of the tree");
+        };
+        if event_type == "m.room.member" {
+            let (Some(user), Some(m)) = (state_key.and_then(|u| UserId::parse(u).ok()), membership)
+            else {
+                return Ok("ignored: bad membership");
+            };
+            if user.as_str() == me {
+                return Ok("ignored: own membership");
+            }
+            return match m {
+                "join" => {
+                    membership::on_change(&self.ctx, &node.key, &user, "join").await?;
+                    Ok("membership: joined")
+                }
+                "leave" | "ban" => {
+                    membership::on_change(&self.ctx, &node.key, &user, m).await?;
+                    Ok("membership: left")
+                }
+                _ => Ok("ignored: membership"),
+            };
+        }
+        let structure = STRUCTURE_TYPES.contains(&event_type) || is_stroma_type(event_type);
+        if structure && sender != me && state_key.is_some() {
+            reconcile::reconcile_node(&self.ctx, Some(&self.pipeline), &node.key).await?;
+            return Ok("reconciled");
+        }
+        Ok("ignored")
+    }
+
+    async fn invited(
+        &self,
+        room: &RoomId,
+        sender: &str,
+        ev: &Value,
+    ) -> Result<&'static str, SyncError> {
+        match self.ctx.matrix.join(room.as_str()).await {
+            Ok(_) => {}
+            Err(e) if e.is_transient() => return Err(e.into()),
+            Err(e) => {
+                tracing::warn!(room = %room, sender, error = %e, "cannot join after an invite");
+                return Ok("invite: cannot join");
+            }
+        }
+        let direct = ev.pointer("/content/is_direct").and_then(Value::as_bool) == Some(true);
+        let Ok(user) = UserId::parse(sender) else {
+            return Ok("joined");
+        };
+        if !direct {
+            tracing::info!(room = %room, sender, "joined; the room enters the tree with !adopt");
+            return Ok("joined");
+        }
+        self.ctx
+            .state
+            .set_command_room(room, &user)
+            .await
+            .map_err(SyncError::Other)?;
+        if let Some(url) = &self.ctx.public_url {
+            // In a direct message the invitee usually has the same level as
+            // the creator; if not, the widget is simply not added.
+            let content = widget_content(url, "", self.ctx.matrix.me());
+            if self
+                .ctx
+                .matrix
+                .put_state(room, WIDGET_TYPE, TREE_WIDGET_ID, &content)
+                .await
+                .is_ok()
+            {
+                let _ = self
+                    .ctx
+                    .matrix
+                    .put_state(room, WIDGET_LAYOUT_TYPE, "", &widget_layout())
+                    .await;
+            }
+        }
+        let welcome = json!({ "msgtype": "m.notice",
+            "body": "Hello, I am Stroma. Send !help for the commands, !tree for the tree.",
+            "format": "org.matrix.custom.html",
+            "formatted_body": "Hello, I am Stroma. Send <code>!help</code> for the commands, <code>!tree</code> for the tree." });
+        self.ctx
+            .matrix
+            .send(room, "m.room.message", &welcome)
+            .await?;
+        Ok("command room opened")
+    }
+
+    async fn command(
+        &self,
+        room: &RoomId,
+        sender: &str,
+        ev: &Value,
+    ) -> Result<&'static str, SyncError> {
+        let body = ev
+            .pointer("/content/body")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let Ok(user) = UserId::parse(sender) else {
+            return Ok("ignored: bad sender");
+        };
+        let Some(cmd) = dm_commands::parse(body, self.pipeline.catalog()) else {
+            return Ok("ignored: not a command");
+        };
+        tracing::info!(room = %room, sender, command = body.split_whitespace().next().unwrap_or(""), "command");
+        let reply = dm_commands::run(&self.ctx, &self.pipeline, &Actor::person(user), cmd).await?;
+        self.ctx
+            .matrix
+            .send(room, "m.room.message", &reply.content())
+            .await?;
+        Ok("command")
+    }
+}

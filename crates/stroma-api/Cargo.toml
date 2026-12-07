@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 [package]
 name = "stroma-api"
-description = "Stroma HTTP API (/_stroma/v0): nodes, tree, actions, preview, kinds; OpenID authentication."
+description = "Stroma HTTP API (/_stroma/v0): nodes, tree, actions, preview, kinds; OpenID authentication; the Tree widget."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -15,3 +15,16 @@ workspace = true
 [dependencies]
 stroma-graph.workspace = true
 stroma-actions.workspace = true
+async-trait.workspace = true
+axum.workspace = true
+reqwest.workspace = true
+rustls.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+http-body-util.workspace = true
+tower.workspace = true

@@ -20,6 +20,18 @@ api_url = "http://openfga:8080"
 store_id = "${OPENFGA_STORE_ID}"
 api_token_file = "/config/openfga_token"
 
+[api]
+# The Tree widget and /_stroma/v0, through Traefik.
+public_url = "https://stroma.${STROMA_BENCH_DOMAIN}"
+
+# OpenID tokens of the bench's own users are checked on the bench network (no .well-known on the domain).
+[openid.servers]
+"${STROMA_BENCH_DOMAIN}" = "http://synapse:8008"
+
+[graph]
+kinds = "organyzm"
+reconcile_interval_secs = 300
+
 [log]
 format = "json"
 filter = "info"

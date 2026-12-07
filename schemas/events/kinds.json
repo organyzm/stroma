@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "SPDX-License-Identifier: Apache-2.0",
+  "title": "EVENT_NS.kinds",
+  "description": "State event (state key \"\") in the rooms of roots created by @stroma: the active kind set (kinds/*.yaml as JSON).",
+  "type": "object",
+  "required": [
+    "name",
+    "version",
+    "kinds"
+  ],
+  "properties": {
+    "name": {
+      "type": "string"
+    },
+    "version": {
+      "type": "integer"
+    },
+    "description": {
+      "type": "string"
+    },
+    "kinds": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "room",
+          "hydrate"
+        ],
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "room": {
+            "enum": [
+              "space",
+              "room"
+            ]
+          },
+          "hydrate": {
+            "enum": [
+              "always",
+              "on_demand",
+              "never"
+            ]
+          },
+          "root": {
+            "type": "boolean"
+          },
+          "children": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "encrypted": {
+            "type": "boolean"
+          }
+        }
+      }
+    }
+  }
+}

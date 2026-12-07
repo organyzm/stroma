@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Stroma test bench: one homeserver and Stroma, as a third party would install them, behind the server's
 # existing Traefik (routes by labels; no other configuration touched). Installed by bench/scripts/install.sh.
-# Host names (${STROMA_BENCH_DOMAIN}): matrix (Synapse), auth (MAS), element (Element Web). Mailpit, OpenFGA and the
-# daemon have no host name: loopback ports only, for the checks run on the server.
+# Host names (${STROMA_BENCH_DOMAIN}): matrix (Synapse), auth (MAS), element (Element Web), stroma (the daemon's
+# /_stroma/ API and widgets only). Mailpit and OpenFGA have no host name: loopback ports only, for the checks run on the
+# server; the daemon also has a loopback port.
 # Federation is off (one server); nothing here prevents a second bench with another name and domain.
 name: ${STROMA_BENCH_NAME:-stroma-bench}
 
@@ -133,7 +134,17 @@ services:
     ports: ["127.0.0.1:${STROMA_DAEMON_LOCAL_PORT:-28109}:8009"]
     depends_on: {postgres: {condition: service_healthy}}
     mem_limit: 128m
-    networks: [bench]
+    networks: [bench, traefik]
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=traefik
+      # Only the API and the widgets: the application-service routes stay on the bench network.
+      - 'traefik.http.routers.${STROMA_BENCH_NAME:-stroma-bench}-stroma.rule=Host(`stroma.${STROMA_BENCH_DOMAIN}`) && PathPrefix(`/_stroma/`)'
+      - 'traefik.http.routers.${STROMA_BENCH_NAME:-stroma-bench}-stroma.entrypoints=web-secure'
+      - 'traefik.http.routers.${STROMA_BENCH_NAME:-stroma-bench}-stroma.tls=true'
+      - 'traefik.http.routers.${STROMA_BENCH_NAME:-stroma-bench}-stroma.tls.certResolver=default'
+      - 'traefik.http.routers.${STROMA_BENCH_NAME:-stroma-bench}-stroma.service=${STROMA_BENCH_NAME:-stroma-bench}-stroma'
+      - 'traefik.http.services.${STROMA_BENCH_NAME:-stroma-bench}-stroma.loadbalancer.server.port=8009'
 
 networks:
   bench:

@@ -345,6 +345,7 @@ impl Pipeline {
             actor: req.actor.clone(),
             action: desc.name.clone(),
             targets: targets.clone(),
+            input: req.input.clone(),
         };
         match self.authorizer.authorize(&request).await {
             AuthzDecision::Permit => Ok(targets),

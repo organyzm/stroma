@@ -5,16 +5,19 @@
 #   --deploy     copy the committed tree (git archive HEAD) to the server and install it (builds the daemon's image there)
 #   --reset      erase the bench's data and install it again (same accounts)
 #   (default)    run the BENCH series (bench/series/bench.py) on the server; --no-series to skip it
-# Examples: bench/run.sh --deploy      bench/run.sh      bench/run.sh --reset --no-series
+#   --series graph|bench|all   which series (default bench; graph = bench/series/graph.py, stroma-03)
+# Examples: bench/run.sh --deploy      bench/run.sh --series all      bench/run.sh --reset --no-series
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 set -a; . "$ROOT/bench/bench.conf"; set +a
-DEPLOY=0; RESET=0; SERIES=1
-for arg in "$@"; do
-  case "$arg" in
+DEPLOY=0; RESET=0; SERIES=1; WHICH=bench
+while [ $# -gt 0 ]; do
+  case "$1" in
     --deploy) DEPLOY=1 ;; --reset) RESET=1 ;; --no-series) SERIES=0 ;;
-    *) echo "usage: bench/run.sh [--deploy] [--reset] [--no-series]" >&2; exit 2 ;;
+    --series) shift; WHICH=${1:-}; case "$WHICH" in bench|graph|all) ;; *) echo "--series bench|graph|all" >&2; exit 2 ;; esac ;;
+    *) echo "usage: bench/run.sh [--deploy] [--reset] [--no-series] [--series bench|graph|all]" >&2; exit 2 ;;
   esac
+  shift
 done
 
 if [ "${STROMA_BENCH_LOCKED:-}" != 1 ]; then
@@ -45,5 +48,8 @@ if [ "$RESET" = 1 ]; then
   $SSH "sudo bash $REMOTE/bench/scripts/reset.sh"
 fi
 if [ "$SERIES" = 1 ]; then
-  $SSH "sudo python3 $REMOTE/bench/series/bench.py"
+  rc=0
+  if [ "$WHICH" = bench ] || [ "$WHICH" = all ]; then $SSH "sudo python3 $REMOTE/bench/series/bench.py" || rc=1; fi
+  if [ "$WHICH" = graph ] || [ "$WHICH" = all ]; then $SSH "sudo python3 $REMOTE/bench/series/graph.py" || rc=1; fi
+  exit $rc
 fi

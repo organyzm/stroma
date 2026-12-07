@@ -11,7 +11,7 @@ crates/
                    change.rs, ancestors.rs, preview.rs, rules/{cycles,kinds,archive}.rs,
                    actions.rs (space.* actions + built-in executor), ports/{store,impacts,kinds}.rs
   stroma-store/    Postgres: migrations 0001_nodes 0002_edges 0003_ancestors 0004_slug_history
-                   0005_kindsets 0006_outbox; pg_store.rs, ancestors.rs,
+                   0005_kindsets 0006_outbox 0007_calls 0008_appservice_inbox 0009_matrix; pg_store.rs, ancestors.rs,
                    locks.rs (advisory lock per root), outbox.rs (cursor per subscriber)
   stroma-actions/  catalog.rs, descriptor.rs, pipeline.rs, executor.rs (builtin),
                    journal.rs, ports/{authorizer,gate}.rs
@@ -33,11 +33,11 @@ models/ (04)     examples/capabilities/ (07)
 ci/              checks run by the CI (dependency direction, event namespace, npm packages)
 ```
 
-Done so far: `stroma-graph`, `stroma-store` and `stroma-actions` (the tree, its Postgres store and
-the single write path), `stroma-matrix/src/transport/appservice.rs` (transactions received,
-acknowledged once recorded, idempotent), `stroma-daemon` (configuration, structured logs,
-`GET /healthz`, `GET /readyz`, the Postgres inbox `inbox.rs`) and `stroma-cli` (`stroma register`).
-`stroma-api` is still empty. Crates marked with a number are created by that chantier, not before.
+Done (stroma-03): `stroma-graph`, `stroma-store`, `stroma-actions` (the tree, its Postgres store, the single
+write path), `stroma-matrix` (application service, projection, reconciliation, adoption, commands, the v0
+power-level Authorizer), `stroma-api` (`/_stroma/v0`, OpenID sign-in, the Tree widget), `stroma-daemon`
+(configuration, wiring, workers, health) and `stroma-cli` (`stroma register`, API commands). Crates marked with a
+number are created by that chantier, not before. See also `events.md` and `api.md`.
 
 ## Dependency direction
 
@@ -98,6 +98,38 @@ a Gate answering Hold; a flow orchestrates, it never makes a decision.
   cursor of their own (`ChangeFeed`: subscribe, poll, ack, rewind).
 - **Preview** `{ structure, impacts[] }`: the action is executed and rolled back, so the structure
   is exact; impacts come from the `ImpactProvider` (none in v0).
+
+## The Matrix side (stroma-matrix)
+
+- **Transport**: transactions pushed by the homeserver are recorded in the Postgres inbox (acknowledged once
+  recorded, idempotent by transaction and event ID); the client side (`MatrixApi`, `HttpMatrix`) writes as
+  `@stroma` with the `as_token`. A bot transport could implement the same port.
+- **Inbox worker** (daemon): events in order of arrival → `inbound.rs`: `@stroma` joins rooms it is invited to;
+  a direct invite opens a **command room**; `!` messages there are commands (`dm_commands.rs`, generated from
+  the catalog, with aliases); membership changes in rooms of the tree apply the v0 membership rule; a structure
+  event from someone else triggers the reconciliation of that room. A command is marked processed before it runs
+  (never run twice after a crash); other events are retried on transient failures.
+- **Projection** (`projection/`): the `projection` subscriber of the outbox. `hydrate.rs` creates rooms (v12, by
+  `@stroma`, power levels of spike stroma-00, invite-only) and attaches them (`node.room_attached`);
+  `sync_node` brings a room in line (node state, name, power levels, read-only when archived, links in
+  `space_links.rs`, widget, members in `membership.rs`), writing only what differs: replaying a change writes
+  nothing twice. Rooms hang under the nearest ancestor that has a space (`topology.rs`).
+- **Reconciliation** (`projection/reconcile.rs`): the same comparison over every room, at start-up, every
+  `graph.reconcile_interval_secs` and on any structure event from someone else; findings recorded
+  (`reconcile_findings`): **fixed**, or **reported** when `@stroma` may not correct (adopted rooms).
+- **Adoption** (`adopt.rs`, action `space.adopt`): an existing room or space (and the rooms below it) where
+  `@stroma` was invited becomes part of the tree; it keeps its ID, members and power levels.
+- **Disposable** (replaced by stroma-authz, 04, in `wiring.rs` only): `pl_authorizer.rs` (create under a node:
+  member of its nearest room; reorganise: level 50 at the source and the destination; adopt: level 50 in the
+  room) and `projection/membership.rs`.
+
+## Entries
+
+All entries build a `CallRequest` with an actor they verified and call `Pipeline::call` / `Pipeline::preview`:
+commands in a direct message (sender as given by the homeserver), `/_stroma/v0` (session from an OpenID token
+checked against the person's homeserver), the Tree widget (through the API) and `stroma` (the CLI, through the
+API). The daemon wires them in `wiring.rs`: `PgStore` for the store and the feed, `StaticKinds` from
+`graph.kinds`, `HttpMatrix`, the power-level Authorizer, `OpenGate`, `NoImpacts`.
 
 ## Rules that hold everywhere
 

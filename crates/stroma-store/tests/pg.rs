@@ -548,3 +548,89 @@ async fn outbox_cursors_per_subscriber_and_replay() {
     assert!(store.poll("nobody", 1).await.is_err());
     assert!(store.ack("nobody", 1).await.is_err());
 }
+
+#[tokio::test]
+async fn reads_for_the_projection_and_adoption() {
+    let Some(store) = fresh_store().await else {
+        return;
+    };
+    let kinds = any_kinds();
+    let mut keys = Keys(700);
+    let k = &mut keys;
+    let r = create(&store, &kinds, k, "Root", None).await;
+    let a = create(&store, &kinds, k, "A", Some(&r)).await;
+    let b = create(&store, &kinds, k, "B", Some(&a)).await;
+    let adopted = run(
+        &store,
+        &kinds,
+        k,
+        "space.adopt",
+        json!({"room": "!old:other.example", "name": "Old", "kind": "n", "parent": a.as_str()}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(adopted.changes.len(), 2, "created, then its room attached");
+    assert!(matches!(
+        adopted.changes[1],
+        ChangeEvent::RoomAttached {
+            origin: RoomOrigin::Adopted,
+            ..
+        }
+    ));
+    let again = run(
+        &store,
+        &kinds,
+        k,
+        "space.adopt",
+        json!({"room": "!old:other.example", "name": "Again", "kind": "n"}),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(code(again), "room_taken");
+    let mut tx = store.begin().await.unwrap();
+    let roots: Vec<NodeKey> = tx
+        .roots()
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|n| n.key)
+        .collect();
+    assert_eq!(roots, vec![r.clone()]);
+    let below: Vec<NodeKey> = tx
+        .nodes_below(&r)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|n| n.key)
+        .collect();
+    assert_eq!(below.len(), 3);
+    assert!(below.contains(&b));
+    let room = RoomId::parse("!old:other.example").unwrap();
+    let n = tx.node_by_room(&room).await.unwrap().unwrap();
+    assert_eq!(n.parents, vec![a.clone()]);
+    assert!(matches!(
+        n.hydration,
+        Hydration::Ready {
+            origin: RoomOrigin::Adopted,
+            ..
+        }
+    ));
+    assert_eq!(tx.hydrated().await.unwrap().len(), 1);
+    tx.rollback().await.unwrap();
+    // The inbox (0008) and the Matrix tables (0009) exist.
+    for t in [
+        "appservice_txn",
+        "appservice_event",
+        "command_rooms",
+        "reconcile_findings",
+    ] {
+        let n: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM information_schema.tables WHERE table_name = $1",
+        )
+        .bind(t)
+        .fetch_one(store.pool())
+        .await
+        .unwrap();
+        assert_eq!(n, 1, "{t}");
+    }
+}

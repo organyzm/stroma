@@ -97,6 +97,7 @@ wait_url() { for _ in $(seq 90); do curl -fsS -o /dev/null "$1" 2>/dev/null && r
 wait_url "https://matrix.$STROMA_BENCH_DOMAIN/_matrix/client/versions"
 wait_url "https://auth.$STROMA_BENCH_DOMAIN/health"
 wait_url "http://127.0.0.1:$STROMA_DAEMON_LOCAL_PORT/readyz"
+wait_url "https://stroma.$STROMA_BENCH_DOMAIN/_stroma/v0/openapi.json"
 
 # The application-service account itself (@stroma), registered through the appservice API.
 curl -sS -o /dev/null -X POST -H "Authorization: Bearer $STROMA_AS_TOKEN" -H 'Content-Type: application/json' \
@@ -117,7 +118,7 @@ done
 {
   echo "Stroma test bench ($(date -u +%F), source $SHA)"
   echo "Element: https://element.$STROMA_BENCH_DOMAIN  (homeserver https://matrix.$STROMA_BENCH_DOMAIN)"
-  echo "Stroma account: @stroma:$STROMA_BENCH_DOMAIN"
+  echo "Stroma account: @stroma:$STROMA_BENCH_DOMAIN  (commands in a direct message: !help; API https://stroma.$STROMA_BENCH_DOMAIN/_stroma/v0)"
   for a in $ACCOUNTS; do
     IFS=: read -r u name role <<<"$a"; var="PASSWORD_${u^^}"
     printf '%-6s @%s:%s  role: %-7s password: %s\n' "$name" "$u" "$STROMA_BENCH_DOMAIN" "$role" "${!var}"
