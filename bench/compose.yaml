@@ -133,7 +133,7 @@ services:
       - ${STROMA_BENCH_HOME}/run/stroma:/config:ro
     ports: ["127.0.0.1:${STROMA_DAEMON_LOCAL_PORT:-28109}:8009"]
     depends_on: {postgres: {condition: service_healthy}}
-    mem_limit: 128m
+    mem_limit: 256m
     networks: [bench, traefik]
     labels:
       - traefik.enable=true

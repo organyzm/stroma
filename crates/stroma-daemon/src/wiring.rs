@@ -1,20 +1,24 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Wiring: the one place that chooses an implementation for each port
 //! (store, kinds, transport, Authorizer, Gate, impacts…) and builds the HTTP
-//! router. Replacing an implementation (e.g. the Authorizer by stroma-authz)
-//! changes this file only (test `tests/wiring.rs`).
+//! router. Replacing an implementation changes this file only (test
+//! `tests/wiring.rs`): the Authorizer is the model of stroma-authz
+//! ([`authorizer`]), which also gives the access port (tree filtered by
+//! `view`, room audiences), the impacts of previews and the `role.*` actions.
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use axum::{Router, routing::get};
 use sqlx::PgPool;
-use stroma_actions::{Authorizer, Catalog, Pipeline};
+use stroma_actions::{Authorizer, Catalog, ExecutorRef, Pipeline};
 use stroma_api::{ApiState, OpenIdVerifier, Sessions};
+use stroma_authz::Authz;
+use stroma_authz::executor::{AuthzExecutor, EXECUTOR};
+use stroma_authz::rooms::Rooms;
 use stroma_graph::ports::kinds::KindSource;
 use stroma_graph::ports::store::{ChangeFeed, GraphStore};
 use stroma_matrix::inbound::Inbound;
-use stroma_matrix::pl_authorizer::PlAuthorizer;
 use stroma_matrix::projection::Projection;
 use stroma_matrix::state::MatrixState;
 use stroma_matrix::transport::appservice::{self, HsToken};
@@ -43,16 +47,13 @@ pub struct Components {
     pub verifier: Arc<dyn OpenIdVerifier>,
     pub public_url: Option<String>,
     pub session_ttl: Duration,
+    /// The authorization model (roles in Postgres, tuples in OpenFGA).
+    pub authz: Arc<Authz>,
 }
 
-/// The Authorizer of this daemon: Matrix power levels in v0 (stroma-authz, 04,
-/// replaces this line).
+/// The Authorizer of this daemon: the model of stroma-authz.
 pub fn authorizer(c: &Components) -> Arc<dyn Authorizer> {
-    Arc::new(PlAuthorizer::new(
-        c.store.clone(),
-        c.matrix.clone(),
-        c.kinds.clone(),
-    ))
+    c.authz.clone()
 }
 
 /// Everything built from the components.
@@ -62,17 +63,26 @@ pub struct Assembled {
     pub ctx: MatrixCtx,
     pub projection: Projection,
     pub inbound: Inbound,
+    /// Room membership from roles (stroma-authz).
+    pub rooms: Rooms,
     /// `/_stroma/v0`.
     pub api: Router,
 }
 
-/// Builds the write path (catalog, the given Authorizer, Gate `OpenGate` and
-/// no impacts in v0), the projection, the inbound handler and the API.
+/// Builds the write path (catalog with the actions of roles, the given
+/// Authorizer, Gate `OpenGate`, the impacts of the model), the projection,
+/// the inbound handler, the room membership worker and the API.
 pub fn assemble(c: &Components, authorizer: Arc<dyn Authorizer>) -> Result<Assembled, String> {
-    let catalog = Catalog::builtin().map_err(|e| e.to_string())?;
+    let mut catalog = Catalog::builtin().map_err(|e| e.to_string())?;
+    stroma_authz::executor::register(&mut catalog).map_err(|e| e.to_string())?;
     let pipeline = Arc::new(
         Pipeline::builder(catalog, c.store.clone(), c.kinds.clone())
             .authorizer(authorizer)
+            .executor(
+                ExecutorRef(EXECUTOR.to_owned()),
+                Arc::new(AuthzExecutor::new(c.authz.clone())),
+            )
+            .impacts(c.authz.clone())
             .build()
             .map_err(|e| e.to_string())?,
     );
@@ -82,6 +92,7 @@ pub fn assemble(c: &Components, authorizer: Arc<dyn Authorizer>) -> Result<Assem
         kinds: c.kinds.clone(),
         state: c.state.clone(),
         public_url: c.public_url.clone(),
+        access: c.authz.clone(),
     };
     let api = stroma_api::router(ApiState {
         pipeline: pipeline.clone(),
@@ -90,10 +101,12 @@ pub fn assemble(c: &Components, authorizer: Arc<dyn Authorizer>) -> Result<Assem
         sessions: Sessions::new(c.session_ttl),
         verifier: c.verifier.clone(),
         via: c.matrix.via().to_owned(),
+        access: c.authz.clone(),
     });
     Ok(Assembled {
         projection: Projection::new(ctx.clone(), c.feed.clone()),
         inbound: Inbound::new(ctx.clone(), pipeline.clone()),
+        rooms: Rooms::new(c.authz.clone(), c.matrix.clone()),
         pipeline,
         ctx,
         api,

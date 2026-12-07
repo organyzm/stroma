@@ -11,7 +11,7 @@
   G6  in a room created by @stroma, Alice cannot write structure from a client
   G7  an adopted room: a hand-made difference is corrected, a stray child is reported
   G8  archive: rooms read-only; restore: writable
-  G9  Bob (level 0) is refused, with the reason, in his command room and through the API
+  G9  Bob (no role) is refused, with the reason, in his command room and through the API
   G10 commands: @stroma joins by itself, !tree answers with matrix.to links, the Tree widget is in the rooms
   G11 daemon cut, then back: commands sent meanwhile run once, the projection resumes at its cursor
 
@@ -287,8 +287,8 @@ def main():
         dm_bob = command_room(bob)
         reply = ask(bob, dm_bob, "!move %s sous %s" % (dupont, beta), "space.move") if dm_bob else None
         body = (reply or {}).get("body", "")
-        check("G9a", "Bob (level 0) asks @stroma to move Dupont: refused with the reason",
-              "refused" in body and "level 0" in body and "needs 50" in body, body)
+        check("G9a", "Bob (no role) asks @stroma to move Dupont: refused with the reason",
+              "refused" in body and "no role" in body and "needs owner" in body, body)
         s, out = bob.call("space.move", {"node": dupont, "to": beta})
         journal = b.sql("SELECT count(*) FROM action_calls WHERE actor = %s AND status = 'refused' AND action = 'space.move'"
                         % b.q(bob.id))

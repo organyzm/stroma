@@ -94,28 +94,68 @@ async fn serve(config: Config) -> std::io::Result<()> {
         &config.matrix.server_name,
     )
     .map_err(std::io::Error::other)?;
+    let model =
+        stroma_authz::Model::from_yaml(&config.authz.model_yaml().map_err(std::io::Error::other)?)
+            .map_err(std::io::Error::other)?;
+    // The kinds of the model when it has some, else the configured kind set.
+    let kinds = match model.kinds.clone() {
+        Some(k) => StaticKinds::new(k),
+        None => kinds,
+    };
+    let fga = match &config.openfga {
+        None => None,
+        Some(o) => Some(
+            stroma_authz::Fga::new(stroma_authz::FgaConfig {
+                api_url: o.api_url.clone(),
+                store_id: o.store_id.clone(),
+                model_id: o.authorization_model_id.clone(),
+                token: o.api_token.as_ref().map(|t| t.expose().to_owned()),
+            })
+            .map_err(std::io::Error::other)?,
+        ),
+    };
+    let matrix: Arc<dyn stroma_matrix::MatrixApi> = Arc::new(matrix);
+    let authz_store = Arc::new(stroma_authz::PgAuthzStore::new(store.clone()));
     let store = Arc::new(store);
+    let authz = Arc::new(stroma_authz::Authz::new(
+        model,
+        store.clone(),
+        store.clone(),
+        authz_store,
+        fga,
+        Some(matrix.clone()),
+    ));
+    tracing::info!(model = %authz.model().name, openfga = authz.fga().is_some(), "authorization model loaded");
     let components = wiring::Components {
         store: store.clone(),
         feed: store,
         kinds: Arc::new(kinds),
-        matrix: Arc::new(matrix),
+        matrix,
         state: Arc::new(PgMatrixState::new(db.clone())),
         verifier: Arc::new(
             HttpOpenId::new(config.openid.servers.clone()).map_err(std::io::Error::other)?,
         ),
         public_url: config.api.public_url.clone(),
         session_ttl: Duration::from_secs(config.api.session_ttl_secs),
+        authz: authz.clone(),
     };
     let assembled = wiring::assemble(&components, wiring::authorizer(&components))
         .map_err(std::io::Error::other)?;
     let wake = Arc::new(Notify::new());
     let reconcile_every = Duration::from_secs(config.graph.reconcile_interval_secs);
+    let authz_config = config.authz.clone();
     let state = wiring::AppState {
         config: Arc::new(config),
         db: db.clone(),
     };
-    let tasks = workers::spawn(&assembled, db, reconcile_every, wake.clone());
+    let tasks = workers::spawn(
+        &assembled,
+        authz,
+        authz_config,
+        db,
+        reconcile_every,
+        wake.clone(),
+    );
     let listener = tokio::net::TcpListener::bind(&bind).await?;
     axum::serve(
         listener,

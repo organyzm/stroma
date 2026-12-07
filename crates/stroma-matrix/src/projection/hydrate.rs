@@ -6,8 +6,8 @@
 //! (unlimited power, never listed in `users`) and people are at 0: only
 //! @stroma writes structure (power levels of spike stroma-00). It is a space
 //! or a plain room as the kind says, invite-only (D16), and encrypted when
-//! the kind says so (designed for, not tested). Moderators of the nearest
-//! spaces stay moderators; the creator of a root becomes its moderator. Once
+//! the kind says so (designed for, not tested). Its moderators (level 50) are
+//! the people who moderate it in the model (owners, stroma-authz). Once
 //! created, the room is attached to the node (`node.room_attached`), and the
 //! projection links it and invites its members when that change comes back.
 //!
@@ -15,16 +15,14 @@
 //! the room stays orphaned and a new one is created on replay (window of one
 //! HTTP answer; reported by reconciliation as an unknown room of @stroma).
 
-use std::collections::BTreeMap;
-
 use serde_json::{Value, json};
 use stroma_graph::{Actor, Hydration, NodeKey, RoomOrigin, RoomType};
 
 use crate::events::{
-    MODERATOR, NodeState, TREE_WIDGET_ID, WIDGET_LAYOUT_TYPE, WIDGET_TYPE, kinds_type, node_type,
-    power_levels, users_of, widget_content, widget_layout,
+    NodeState, TREE_WIDGET_ID, WIDGET_LAYOUT_TYPE, WIDGET_TYPE, kinds_type, node_type,
+    power_levels, widget_content, widget_layout,
 };
-use crate::{MatrixCtx, SyncError, now_ms, topology};
+use crate::{MatrixCtx, SyncError, now_ms};
 
 /// Creates and attaches the room of `key` if it still asks for one.
 pub async fn hydrate(
@@ -53,34 +51,12 @@ pub async fn hydrate(
             parent_ids.push(pn.id().to_string());
         }
     }
-    let nearest = topology::nearest_rooms(tx.as_mut(), &kinds, key, true).await?;
     tx.rollback().await?;
 
-    let me = ctx.matrix.me().to_string();
-    let mut users: BTreeMap<String, i64> = BTreeMap::new();
-    for a in &nearest {
-        let Some(room) = a.hydration.room_id() else {
-            continue;
-        };
-        if let Some(pl) = ctx
-            .matrix
-            .state_event(room, "m.room.power_levels", "")
-            .await?
-        {
-            for (u, l) in users_of(&pl) {
-                if u != me && l > 0 {
-                    let e = users.entry(u).or_insert(l);
-                    *e = (*e).max(l);
-                }
-            }
-        }
-    }
-    if nearest.is_empty()
-        && let Some(actor) = requester
-        && actor.user.as_str() != me
-    {
-        users.insert(actor.user.to_string(), MODERATOR);
-    }
+    // Moderators from the model (owners); the people are invited once the
+    // room is attached (membership.rs).
+    let users = super::membership::moderators(ctx, key).await?;
+    let _ = requester;
 
     let mut initial = vec![
         json!({ "type": node_type(), "state_key": "",

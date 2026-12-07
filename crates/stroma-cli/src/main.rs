@@ -2,11 +2,13 @@
 //! `stroma`: command-line tool (registration file, model tests, admin calls).
 //!
 //! - `stroma register`: writes the application-service registration file.
-//! - `stroma tree | call | preview | kinds | whoami`: the HTTP API (`api.rs`).
+//! - `stroma tree | call | preview | kinds | whoami | can`: the HTTP API (`api.rs`).
+//! - `stroma authz compare | model`: the authorization model (`authz.rs`).
 
 use std::{path::PathBuf, process::ExitCode};
 
 mod api;
+mod authz;
 mod register;
 
 use register::Registration;
@@ -50,7 +52,7 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         None | Some("--help" | "-h") => {
-            println!("{USAGE}\n{}", api::USAGE);
+            println!("{USAGE}\n{}\n{}", api::USAGE, authz::USAGE);
             println!("event namespace: {}", stroma_graph::ns::EVENT_NS);
             ExitCode::SUCCESS
         }
@@ -61,6 +63,7 @@ fn main() -> ExitCode {
                 ExitCode::from(2)
             }
         },
+        Some("authz") => authz::command(&args[1..]),
         Some(_) => api_command(&args),
     }
 }

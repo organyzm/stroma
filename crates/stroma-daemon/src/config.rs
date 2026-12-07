@@ -72,6 +72,8 @@ struct RawConfig {
     #[serde(default)]
     graph: GraphConfig,
     #[serde(default)]
+    authz: AuthzConfig,
+    #[serde(default)]
     log: LogConfig,
 }
 
@@ -120,7 +122,66 @@ pub struct Config {
     pub api: ApiConfig,
     pub openid: OpenIdConfig,
     pub graph: GraphConfig,
+    pub authz: AuthzConfig,
     pub log: LogConfig,
+}
+
+/// The authorization model (stroma-authz).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AuthzConfig {
+    /// `stroma/default` (shipped) or the path of a model file
+    /// (`models/*.yaml` format, usually `extends: stroma/default`).
+    #[serde(default = "default_model")]
+    pub model: String,
+    /// Rebuild and compare the OpenFGA tuples every night (with OpenFGA only).
+    #[serde(default = "default_true")]
+    pub compare_nightly: bool,
+    /// Hour (UTC) of the nightly comparison.
+    #[serde(default = "default_compare_hour")]
+    pub compare_hour_utc: u32,
+    /// Write what the nightly comparison finds missing or extra (`--fix`).
+    #[serde(default = "default_true")]
+    pub compare_fix: bool,
+    /// Import the v0 power levels as roles once, at start-up (graphs made
+    /// before stroma-authz).
+    #[serde(default = "default_true")]
+    pub import_v0_levels: bool,
+}
+
+fn default_model() -> String {
+    "stroma/default".to_owned()
+}
+
+fn default_compare_hour() -> u32 {
+    2
+}
+
+fn default_true() -> bool {
+    true
+}
+
+impl Default for AuthzConfig {
+    fn default() -> Self {
+        Self {
+            model: default_model(),
+            compare_nightly: true,
+            compare_hour_utc: default_compare_hour(),
+            compare_fix: true,
+            import_v0_levels: true,
+        }
+    }
+}
+
+impl AuthzConfig {
+    /// The YAML of the configured model.
+    pub fn model_yaml(&self) -> Result<String, ConfigError> {
+        if self.model == "stroma/default" {
+            return Ok(stroma_authz::model::DEFAULT_MODEL_YAML.to_owned());
+        }
+        std::fs::read_to_string(&self.model)
+            .map_err(|e| ConfigError(format!("authz.model: cannot read {}: {e}", self.model)))
+    }
 }
 
 /// The HTTP API (`/_stroma/v0`) and the widgets.
@@ -415,6 +476,11 @@ impl Config {
         }
         stroma_graph::KindSet::from_yaml(&raw.graph.kinds_yaml()?)
             .map_err(|e| ConfigError(format!("graph.kinds: {e}")))?;
+        stroma_authz::Model::from_yaml(&raw.authz.model_yaml()?)
+            .map_err(|e| ConfigError(format!("authz.model: {e}")))?;
+        if raw.authz.compare_hour_utc > 23 {
+            return err("authz.compare_hour_utc must be 0 to 23");
+        }
         Ok(Self {
             http: raw.http,
             matrix,
@@ -426,6 +492,7 @@ impl Config {
             api,
             openid: raw.openid,
             graph: raw.graph,
+            authz: raw.authz,
             log: raw.log,
         })
     }

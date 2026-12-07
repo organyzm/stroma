@@ -7,7 +7,8 @@
 //! - A message starting with `!` from the owner of a command room: a command
 //!   ([`crate::dm_commands`]). Nothing else is read: rooms of spaces may be
 //!   end-to-end encrypted and @stroma has no device there.
-//! - A membership change in a room of the tree: the v0 membership rule.
+//! - A membership change in a room of the tree: a person without a role invited
+//!   or joining a room @stroma created is removed (membership.rs).
 //! - A structure event written by someone else than @stroma in a room of the
 //!   tree: that room is reconciled at once.
 //! - Any `EVENT_NS.*` event not sent by @stroma is ignored (spike stroma-00:
@@ -110,17 +111,17 @@ impl Inbound {
             if user.as_str() == me {
                 return Ok("ignored: own membership");
             }
-            return match m {
-                "join" => {
-                    membership::on_change(&self.ctx, &node.key, &user, "join").await?;
-                    Ok("membership: joined")
-                }
-                "leave" | "ban" => {
-                    membership::on_change(&self.ctx, &node.key, &user, m).await?;
-                    Ok("membership: left")
-                }
-                _ => Ok("ignored: membership"),
+            if sender == me {
+                return Ok("ignored: membership written by @stroma");
+            }
+            let Some(room_id) = node.hydration.room_id().cloned() else {
+                return Ok("ignored: no room");
             };
+            let origin = match &node.hydration {
+                stroma_graph::Hydration::Ready { origin, .. } => *origin,
+                _ => return Ok("ignored: no room"),
+            };
+            return membership::on_change(&self.ctx, &node.key, origin, &room_id, &user, m).await;
         }
         let structure = STRUCTURE_TYPES.contains(&event_type) || is_stroma_type(event_type);
         if structure && sender != me && state_key.is_some() {

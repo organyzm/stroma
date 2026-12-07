@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! `stroma tree | call | preview | kinds | whoami`: the HTTP API from a terminal.
+//! `stroma tree | call | preview | kinds | whoami | can`: the HTTP API from a terminal.
 //!
 //! Signs in like a widget does: a Matrix access token (`STROMA_MATRIX_TOKEN` or
 //! `--token-file`) asks the person's homeserver for an OpenID token, which
@@ -22,6 +22,7 @@ pub struct Opts {
 pub const USAGE: &str = "       stroma [--api <url>] [--homeserver <url>] [--token-file <file>] tree [--root <node>]
        stroma … call <action> '<json input>'     stroma … preview <action> '<json input>'
        stroma … kinds     stroma … whoami
+       stroma … can <user> <permission> <node>   (user: @id:server or a localpart of your server)
        api: STROMA_API_URL; homeserver: STROMA_HOMESERVER_URL; Matrix token: STROMA_MATRIX_TOKEN or --token-file";
 
 /// Parses the options before and after the subcommand; returns (opts, positional args).
@@ -200,6 +201,38 @@ pub async fn run(o: &Opts, args: &[String]) -> Result<i32, String> {
                 );
             }
             return Ok(0);
+        }
+        Some("can") => {
+            let (Some(user), Some(permission), Some(node)) =
+                (args.get(1), args.get(2), args.get(3))
+            else {
+                return Err("usage: stroma can <user> <permission> <node>".into());
+            };
+            let q = [
+                ("user", user.clone()),
+                ("permission", permission.clone()),
+                ("node", node.clone()),
+            ];
+            let (s, b) = send(get("/can".into()).query(&q)).await?;
+            if s != 200 {
+                return Err(format!("can: {s} {b}"));
+            }
+            let allowed = b["allowed"] == true;
+            println!(
+                "{}: {}
+  path: {}",
+                if allowed { "yes" } else { "no" },
+                b["reason"].as_str().unwrap_or(""),
+                b["path"]
+                    .as_array()
+                    .map(|p| p
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .collect::<Vec<_>>()
+                        .join(" < "))
+                    .unwrap_or_default()
+            );
+            return Ok(if allowed { 0 } else { 1 });
         }
         Some(cmd @ ("call" | "preview")) => {
             let (Some(action), Some(input)) = (args.get(1), args.get(2)) else {

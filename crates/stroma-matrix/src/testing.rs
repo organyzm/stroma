@@ -345,3 +345,66 @@ impl MatrixApi for FakeMatrix {
         Ok(id)
     }
 }
+
+/// An [`Access`](stroma_actions::Access) for tests: the same audience for
+/// every node, and everyone sees everything (the real one is stroma-authz).
+#[derive(Debug, Clone, Default)]
+pub struct StaticAccess {
+    audience: Arc<Mutex<stroma_actions::Audience>>,
+}
+
+impl StaticAccess {
+    /// `members` belong in every room; `moderators` (among them) moderate.
+    pub fn new(members: &[&str], moderators: &[&str]) -> Self {
+        let a = Self::default();
+        a.set(members, moderators);
+        a
+    }
+
+    pub fn set(&self, members: &[&str], moderators: &[&str]) {
+        let parse = |v: &[&str]| v.iter().filter_map(|u| UserId::parse(u).ok()).collect();
+        *self
+            .audience
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = stroma_actions::Audience {
+            members: parse(members),
+            moderators: parse(moderators),
+        };
+    }
+}
+
+#[async_trait]
+impl stroma_actions::Access for StaticAccess {
+    async fn visible(
+        &self,
+        _user: &UserId,
+        nodes: &[stroma_graph::NodeKey],
+    ) -> Result<std::collections::BTreeSet<stroma_graph::NodeKey>, stroma_actions::AccessError>
+    {
+        Ok(nodes.iter().cloned().collect())
+    }
+
+    async fn audience(
+        &self,
+        _node: &stroma_graph::NodeKey,
+    ) -> Result<stroma_actions::Audience, stroma_actions::AccessError> {
+        Ok(self
+            .audience
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone())
+    }
+
+    async fn explain(
+        &self,
+        _user: &UserId,
+        permission: &str,
+        _node: &stroma_graph::NodeKey,
+    ) -> Result<stroma_actions::Explanation, stroma_actions::AccessError> {
+        Ok(stroma_actions::Explanation {
+            allowed: true,
+            reason: format!("static access ({permission})"),
+            path: Vec::new(),
+        })
+    }
+}

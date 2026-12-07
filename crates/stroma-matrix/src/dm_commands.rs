@@ -17,6 +17,8 @@
 //! | `!kind <node> <kind>` | space.set_kind |
 //! | `!rename <node> <name…>` | space.rename |
 //! | `!adopt <room> <kind> [under <node>]` | space.adopt (room and its children) |
+//! | `!grant <node> <@user:server> <role>`, `!revoke <node> <@user:server>` | role.grant, role.revoke (stroma-authz) |
+//! | `!visibility <node> private\|internal\|public` | space.set_visibility (stroma-authz) |
 //! | `!tree [node]`, `!help` | read only |
 //!
 //! French keywords are accepted too (`sous`, `racine`, `depuis`).
@@ -29,12 +31,12 @@ use stroma_graph::actions::{
     SPACE_ARCHIVE, SPACE_CREATE, SPACE_HYDRATE, SPACE_MOVE, SPACE_RENAME, SPACE_RESTORE,
     SPACE_SET_KIND,
 };
-use stroma_graph::{Actor, KindName, Node, NodeKey, NodeRef};
+use stroma_graph::{Actor, KindName, Node, NodeKey, NodeRef, UserId};
 
 use crate::{MatrixCtx, SyncError, adopt, describe_failure};
 
 /// Aliases and the action each one runs.
-pub const ALIASES: [(&str, &str); 7] = [
+pub const ALIASES: [(&str, &str); 10] = [
     ("new", SPACE_CREATE),
     ("move", SPACE_MOVE),
     ("open", SPACE_HYDRATE),
@@ -42,6 +44,10 @@ pub const ALIASES: [(&str, &str); 7] = [
     ("restore", SPACE_RESTORE),
     ("kind", SPACE_SET_KIND),
     ("rename", SPACE_RENAME),
+    // Actions of stroma-authz (registered in the catalog by the daemon).
+    ("grant", "role.grant"),
+    ("revoke", "role.revoke"),
+    ("visibility", "space.set_visibility"),
 ];
 
 /// A parsed command.
@@ -195,6 +201,33 @@ pub fn parse(body: &str, catalog: &Catalog) -> Option<Command> {
                 input: json!({ "node": args[0], "name": args[1..].join(" ") }),
             }
         }
+        "grant" | "donner" => {
+            if let Err(e) = need(3, "!grant <node> <@user:server> <role>") {
+                return Some(e);
+            }
+            Command::Call {
+                action: "role.grant".into(),
+                input: json!({ "node": args[0], "user": args[1], "role": args[2].to_lowercase() }),
+            }
+        }
+        "revoke" | "retirer" => {
+            if let Err(e) = need(2, "!revoke <node> <@user:server>") {
+                return Some(e);
+            }
+            Command::Call {
+                action: "role.revoke".into(),
+                input: json!({ "node": args[0], "user": args[1] }),
+            }
+        }
+        "visibility" | "visibilite" | "visibilité" => {
+            if let Err(e) = need(2, "!visibility <node> private|internal|public") {
+                return Some(e);
+            }
+            Command::Call {
+                action: "space.set_visibility".into(),
+                input: json!({ "node": args[0], "visibility": args[1].to_lowercase() }),
+            }
+        }
         "adopt" | "adopter" => {
             if let Err(e) = need(2, "!adopt <room> <kind> [under <node>]") {
                 return Some(e);
@@ -336,7 +369,7 @@ pub async fn run(
                 Some(Ok(r)) => Some(r),
                 Some(Err(e)) => return Ok(Reply::text(e.to_string())),
             };
-            render_tree(ctx, root.as_ref(), 300).await?
+            render_tree(ctx, &actor.user, root.as_ref(), 300).await?
         }
         Command::Call { action, input } => {
             let req = CallRequest {
@@ -393,6 +426,7 @@ pub async fn run(
 /// The tree (or the subtree of `root`) as text and HTML, at most `max` lines.
 pub async fn render_tree(
     ctx: &MatrixCtx,
+    user: &UserId,
     root: Option<&NodeRef>,
     max: usize,
 ) -> Result<Reply, SyncError> {
@@ -421,7 +455,21 @@ pub async fn render_tree(
     };
     tx.rollback().await?;
     all.extend(tops.iter().cloned());
+    // Only what the person may view (D25 closed by stroma-authz): a node
+    // whose parents are all hidden is shown at the top.
+    let keys: Vec<NodeKey> = all.iter().map(|n| n.key.clone()).collect();
+    let seen = ctx
+        .access
+        .visible(user, &keys)
+        .await
+        .map_err(|e| SyncError::Other(e.to_string()))?;
+    all.retain(|n| seen.contains(&n.key));
     let by_key: BTreeMap<NodeKey, Node> = all.into_iter().map(|n| (n.key.clone(), n)).collect();
+    let tops: Vec<Node> = by_key
+        .values()
+        .filter(|n| !n.parents.iter().any(|p| by_key.contains_key(p)))
+        .cloned()
+        .collect();
     let mut children: BTreeMap<NodeKey, Vec<&Node>> = BTreeMap::new();
     for n in by_key.values() {
         for p in &n.parents {
@@ -500,7 +548,7 @@ pub async fn render_tree(
     html.push_str("</ul>");
     if tops.is_empty() {
         return Ok(Reply::text(
-            "The tree is empty: !new <kind> <name> creates a space.",
+            "Nothing to show: the tree is empty, or you have no role in it yet. !new <kind> <name> creates a space.",
         ));
     }
     if lines >= max {

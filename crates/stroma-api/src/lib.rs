@@ -43,6 +43,8 @@ pub struct ApiState {
     pub verifier: Arc<dyn OpenIdVerifier>,
     /// Server name put in the `via` of matrix.to links.
     pub via: String,
+    /// Who sees what (the tree and nodes are filtered by `view`).
+    pub access: Arc<dyn stroma_actions::Access>,
 }
 
 /// The API's routes, to merge into the daemon's router.

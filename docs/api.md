@@ -44,11 +44,19 @@ version}`.
 | 409 | `code` of the rule: `cycle`, `kind_not_allowed`, `archived`, `room_taken`… | a rule of the graph |
 | 503 | `code: store` | the database is unavailable |
 
-Every call is journaled (`action_calls`), whatever its outcome. Reading the tree is open to any signed-in person
-in v0; who may see what comes with stroma-authz (04).
+Every call is journaled (`action_calls`), whatever its outcome. Reading (`/tree`, `/nodes/{ref}`) shows only what
+the person may `view` (stroma-authz); a hidden node answers 404.
+
+## Roles and visibility (stroma-authz)
+
+- `POST /actions/role.grant` `{node, user, role}`, `POST /actions/role.revoke` `{node, user}`,
+  `POST /actions/space.set_visibility` `{node, visibility}`: through the same write path. 409 `conflict` when
+  the last owner of a root would go.
+- `GET /can?user=<@id or localpart>&permission=<p>&node=<ref>`: `{user, permission, node, allowed, reason, path[]}`.
 
 ## Command line
 
-`stroma tree | call <action> '<json>' | preview <action> '<json>' | kinds | whoami` with `--api`
+`stroma tree | call <action> '<json>' | preview <action> '<json>' | kinds | whoami | can <user> <permission> <node>` with `--api`
 (`STROMA_API_URL`), `--homeserver` (`STROMA_HOMESERVER_URL`) and a Matrix access token (`STROMA_MATRIX_TOKEN` or
-`--token-file`): it signs in exactly like a widget.
+`--token-file`): it signs in exactly like a widget. `stroma authz compare --config <daemon.toml> [--fix]` and
+`stroma authz model [--file <model.yaml>]` work on the model directly (see `authz.md`).

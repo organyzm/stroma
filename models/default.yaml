@@ -1,0 +1,72 @@
+# SPDX-License-Identifier: Apache-2.0
+# stroma/default: the authorization model every Stroma starts from (stroma-authz, 04).
+#
+# A role given on a node holds on that node and everything below it (the ancestors
+# table: one lookup at any depth). A model of your own starts with
+# `extends: stroma/default` and may only add: roles, roles to a permission,
+# permissions, actions. These rules cannot be changed by a model:
+#   - every root always has an owner (the last owner of a root cannot be removed;
+#     leaving its rooms does not remove the role);
+#   - nobody grants a role they do not hold on that node;
+#   - a delegation never exceeds the rights of the person delegating;
+#   - an agent never approves;
+#   - every request is journaled (action_calls), whatever its outcome.
+name: stroma/default
+version: 1
+
+roles:
+  owner:
+    summary: Runs the space and everything below it; moderates its rooms.
+    includes: [member]
+  member:
+    summary: Works in the space and everything below it.
+    includes: [guest]
+  guest:
+    summary: Sees the space, takes part in its rooms.
+
+# permission: the roles that hold it (and every role that includes one of them).
+permissions:
+  view: [guest]
+  contribute: [member]
+  manage: [owner]
+  # Give roles (role.grant, member.invite). A model may open it to members:
+  # they still only give roles they hold.
+  grant: [owner]
+  moderate: [owner]
+  approve: [owner]
+  # Delegate to one's own agents (at most one's own rights).
+  delegate: [guest]
+
+# private: only people with a role; internal: also every member of the root
+# (anyone with a role somewhere in its tree, from any homeserver); public: every
+# signed-in person. A node is as open as the most open of itself and its ancestors.
+visibility:
+  default: private
+  grants: [view]
+
+# The permission asked on each node an action names (by its role in the call).
+actions:
+  space.create: {parent: contribute}
+  space.rename: {node: manage}
+  space.add_parent: {node: manage, parent: contribute}
+  space.remove_parent: {node: manage, parent: manage}
+  space.move: {node: manage, from: manage, to: contribute}
+  space.archive: {node: manage}
+  space.restore: {node: manage}
+  space.set_kind: {node: manage}
+  space.hydrate: {node: contribute}
+  space.adopt: {parent: contribute}
+  space.set_visibility: {node: manage}
+  role.grant: {node: grant}
+  role.revoke: {node: manage}
+  # Declared for the chantiers that add them (requests, approval, capabilities, MCP).
+  space.view: {node: view}
+  space.list: {node: view}
+  member.invite: {node: grant}
+  member.remove: {node: manage}
+  member.vouch: {node: manage}
+  message.read: {node: view}
+  message.write: {node: contribute}
+  capability.enable: {node: manage}
+  account.set: {node: manage}
+  delegate: {node: delegate}

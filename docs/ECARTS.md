@@ -99,3 +99,33 @@ before any code. Each line: what changed, why, and where it is decided.
   replay creates another one. Reconciliation does not delete rooms.
 - **TLS**: rustls with the ring provider (no aws-lc C build on small machines); ring has no post-quantum key
   exchange yet.
+
+## Authorization (stroma-04)
+
+- **Roles and visibility are tables of `stroma-store`** (migration `0010_authz`: `role_grants`, `node_visibility`,
+  `authz_log`, `authz_cursors`, `authz_tuples`, `authz_meta`), written only by `stroma-authz` through
+  `PgTx::conn`: one migration chain, and a role write takes the same root locks as graph writes and journals
+  the call in the same transaction. `stroma-store` still depends on nothing but `stroma-graph`.
+- **Role changes have their own log** (`authz_log`), not the outbox: the change format of `stroma-graph` is
+  unchanged (the brief asked not to modify the graph). The tuples writer and the room worker read both, each
+  at its own cursor (`tuples`, `rooms`); root owners come from a third outbox subscriber (`owners`).
+- **OpenFGA decides only when it is up to date**: when the tuples writer has not seen every change yet (or
+  without OpenFGA), the same rules are evaluated on Postgres; if OpenFGA refuses what Postgres permits, Postgres
+  decides and a warning asks for `stroma authz compare`. Reasons always come from Postgres (OpenFGA gives no
+  path).
+- **`stroma-authz` sits above `stroma-matrix`** (layer 4; room membership is one of its outputs) and reaches
+  the Matrix side and the API through a new `Access` port in `stroma-actions`; `stroma-cli` moved on top
+  (layer 6) to read the daemon's configuration for `stroma authz compare`.
+- **Actions added**: `role.grant`, `role.revoke`, `space.set_visibility` (executor `authz`, commands
+  `!grant`, `!revoke`, `!visibility`); one role per person and node (a grant replaces it).
+- **Visibility opens viewing only**; rooms stay `invite` (a-trancher D27). `internal` = members of the root.
+- **Leaving a room removes no role** (D26); a person without a role invited by hand or joining a room
+  @stroma created is removed (D29); `grant` is for owners in `stroma/default` (D28, as this README says).
+- **Moderators (50) are the owners** (permission `moderate`), not "the creator of a root and the moderators of
+  the nearest space" (v0, D23 kept for the level of `invite`).
+- **The one-time import of v0 power levels** runs at start-up (`[authz] import_v0_levels`), not as a command.
+- **Nightly comparison inside the daemon** (`[authz] compare_hour_utc`), not a host timer: nothing to install
+  next to the daemon; `bench/systemd/` keeps a timer as an option for hosts that prefer one.
+- **Model tests** are `models/default.tests.yaml`, run by `cargo test` over Postgres facts and in OpenFGA (CI
+  starts OpenFGA with `docker run`: a service container cannot be given its `run` command), not `fga model
+  test` (no extra tool to install).

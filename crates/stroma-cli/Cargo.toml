@@ -14,6 +14,9 @@ workspace = true
 
 [dependencies]
 stroma-graph.workspace = true
+stroma-store.workspace = true
+stroma-authz.workspace = true
+stroma-daemon.workspace = true
 reqwest.workspace = true
 rustls.workspace = true
 serde_json.workspace = true

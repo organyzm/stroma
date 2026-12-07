@@ -15,12 +15,14 @@ publish = false
 
 [workspace.dependencies]
 # Internal crates. Dependency direction (checked in CI, see ci/check-deps.py):
-# stroma-graph <- stroma-store <- stroma-actions <- (stroma-matrix, stroma-api) <- stroma-daemon
+# stroma-graph <- stroma-store <- stroma-actions <- (stroma-matrix, stroma-api) <- stroma-authz <- stroma-daemon <- stroma-cli
 stroma-graph = { path = "crates/stroma-graph" }
 stroma-store = { path = "crates/stroma-store" }
 stroma-actions = { path = "crates/stroma-actions" }
 stroma-matrix = { path = "crates/stroma-matrix" }
 stroma-api = { path = "crates/stroma-api" }
+stroma-authz = { path = "crates/stroma-authz" }
+stroma-daemon = { path = "crates/stroma-daemon" }
 
 # External crates.
 async-trait = "0.1"

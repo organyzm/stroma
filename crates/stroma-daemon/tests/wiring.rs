@@ -51,17 +51,27 @@ impl Authorizer for RefuseAll {
 
 fn components() -> (Components, MemStore) {
     let store = MemStore::new();
+    let matrix = Arc::new(FakeMatrix::new("@stroma:example.org"));
+    let authz = Arc::new(stroma_authz::Authz::new(
+        stroma_authz::Model::default_model(),
+        Arc::new(store.clone()),
+        Arc::new(store.clone()),
+        Arc::new(stroma_authz::MemAuthzStore::new(Arc::new(store.clone()))),
+        None,
+        Some(matrix.clone()),
+    ));
     let c = Components {
         store: Arc::new(store.clone()),
         feed: Arc::new(store.clone()),
         kinds: Arc::new(
             StaticKinds::from_yaml(include_str!("../../../kinds/organyzm.yaml")).unwrap(),
         ),
-        matrix: Arc::new(FakeMatrix::new("@stroma:example.org")),
+        matrix,
         state: Arc::new(MemMatrixState::default()),
         verifier: Arc::new(FakeOpenId),
         public_url: None,
         session_ttl: Duration::from_secs(60),
+        authz,
     };
     (c, store)
 }
@@ -149,7 +159,7 @@ async fn the_api_reads_previews_and_refuses() {
     )
     .await;
     let acme = acme["node"].as_str().unwrap().to_owned();
-    // The projection gives Acme its room, Alice becomes its moderator.
+    // The projection gives Acme its room; Alice owns it (she made it).
     a.projection.start().await.unwrap();
     while a.projection.run_once(100).await.unwrap() > 0 {}
     let (s, n) = send(
@@ -162,13 +172,7 @@ async fn the_api_reads_previews_and_refuses() {
     .await;
     assert_eq!(s, StatusCode::OK);
     assert_eq!(n["hydration"], "ready");
-    let room = n["room_id"].as_str().unwrap().to_owned();
-    // Alice is invited to Acme, not joined yet: she may not create under it.
-    let alice = UserId::parse("@alice:example.org").unwrap();
-    c.matrix
-        .invite(&stroma_graph::RoomId::parse(&room).unwrap(), &alice)
-        .await
-        .unwrap();
+    // Alice made Acme: she owns it and creates under it; Bob has no role.
     let (s, b) = send(
         &a.api,
         "POST",
@@ -177,7 +181,65 @@ async fn the_api_reads_previews_and_refuses() {
         json!({"name": "Clients", "kind": "folder", "parent": acme}),
     )
     .await;
-    assert_eq!(s, StatusCode::FORBIDDEN, "invited, not joined yet: {b}");
+    assert_eq!(s, StatusCode::OK, "{b}");
+    let tb = login(&a.api, "bob").await;
+    let (s, b) = send(
+        &a.api,
+        "POST",
+        "/_stroma/v0/actions/space.create",
+        Some(&tb),
+        json!({"name": "Bob's", "kind": "folder", "parent": acme}),
+    )
+    .await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "{b}");
+    assert!(b["error"].as_str().unwrap().contains("no role"), "{b}");
+    // Bob sees nothing of the tree until Alice gives him a role.
+    let (_, b) = send(&a.api, "GET", "/_stroma/v0/tree", Some(&tb), Value::Null).await;
+    assert_eq!(b["total"], 0, "{b}");
+    let (s, b) = send(
+        &a.api,
+        "GET",
+        &format!("/_stroma/v0/nodes/{acme}"),
+        Some(&tb),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND, "{b}");
+    let (s, b) = send(
+        &a.api,
+        "POST",
+        "/_stroma/v0/actions/role.grant",
+        Some(&t),
+        json!({"node": acme, "user": "@bob:example.org", "role": "member"}),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    let (_, b) = send(&a.api, "GET", "/_stroma/v0/tree", Some(&tb), Value::Null).await;
+    assert_eq!(b["total"], 2, "{b}");
+    let (s, b) = send(
+        &a.api,
+        "GET",
+        &format!("/_stroma/v0/can?user=bob&permission=contribute&node={acme}"),
+        Some(&tb),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    assert_eq!(b["allowed"], true, "{b}");
+    assert!(
+        b["reason"].as_str().unwrap().contains("member on Acme"),
+        "{b}"
+    );
+    // Bob may not give a role he does not hold.
+    let (s, b) = send(
+        &a.api,
+        "POST",
+        "/_stroma/v0/actions/role.grant",
+        Some(&tb),
+        json!({"node": acme, "user": "@carla:example.org", "role": "owner"}),
+    )
+    .await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "{b}");
     let (s, b) = send(
         &a.api,
         "POST",

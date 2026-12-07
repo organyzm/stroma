@@ -9,8 +9,8 @@
 //! (commands, adoption, a child added by hand in an adopted room) goes through
 //! `stroma_actions::Pipeline`.
 //!
-//! Disposable by design (replaced by stroma-authz, 04): `pl_authorizer` and
-//! `projection::membership`.
+//! Who belongs in a room and who sees what come from the authorization model
+//! (stroma-authz, 04) through the [`Access`](stroma_actions::Access) port.
 //!
 //! Federation-ready by design: full Matrix IDs everywhere, the server of a
 //! person is taken from their ID, no server name outside the configuration.
@@ -21,7 +21,7 @@ pub mod adopt;
 pub mod dm_commands;
 pub mod events;
 pub mod inbound;
-pub mod pl_authorizer;
+pub mod levels;
 pub mod projection;
 pub mod state;
 pub mod testing;
@@ -46,6 +46,8 @@ pub struct MatrixCtx {
     pub matrix: Arc<dyn MatrixApi>,
     pub kinds: Arc<dyn KindSource>,
     pub state: Arc<dyn state::MatrixState>,
+    /// Who sees what, who belongs in a room (the model of stroma-authz).
+    pub access: Arc<dyn stroma_actions::Access>,
     /// Public URL of the daemon (API and widgets); no widget when `None`.
     pub public_url: Option<String>,
 }

@@ -25,6 +25,7 @@ pub use executor::{
     BuiltinExecutor, ExecCall, ExecError, ExecMode, ExecOutput, Executor, RandomKeys,
 };
 pub use pipeline::{CallError, CallFailure, CallOutcome, CallRequest, Pipeline, PipelineBuilder};
+pub use ports::access::{Access, AccessError, Audience, Explanation, OpenAccess};
 pub use ports::authorizer::{Authorizer, AuthzDecision, AuthzRequest, AuthzTarget, PermitAll};
 pub use ports::gate::{Gate, GateDecision, GateRequest, OpenGate};
 pub use stroma_graph;

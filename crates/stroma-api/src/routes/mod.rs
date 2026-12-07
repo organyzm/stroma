@@ -3,6 +3,7 @@
 //! mapping of call errors to HTTP answers (stable `code`s).
 
 pub mod actions;
+pub mod can;
 pub mod kinds;
 pub mod nodes;
 pub mod preview;
@@ -32,6 +33,7 @@ pub fn router(state: ApiState) -> Router {
         .route(&p("/preview/{name}"), post(preview::preview))
         .route(&p("/nodes/{node}"), get(nodes::node))
         .route(&p("/tree"), get(tree::tree))
+        .route(&p("/can"), get(can::can))
         .route(&p("/openapi.json"), get(openapi::openapi))
         .route(&p("/widgets/tree/{file}"), get(widgets::tree_file))
         .with_state(state)

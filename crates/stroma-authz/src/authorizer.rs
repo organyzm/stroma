@@ -1,0 +1,136 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! The [`Authorizer`] of the write path, from the model.
+//!
+//! For each node an action names, the permission the model asks for that
+//! target (`actions:` of the model, else the action's schema) must hold.
+//! Then the rules no model changes (decision 4):
+//!
+//! - nobody grants a role they do not hold on that node;
+//! - an agent never approves (permission `approve`);
+//! - leaving one's own role is always allowed (`role.revoke` of oneself),
+//!   except for the last owner of a root (the executor refuses it);
+//! - adopting a room also needs level 50 in that room (its admins decide).
+//!
+//! Creating at the top level is open to every signed-in person, who becomes
+//! the owner of the new root. Any failure to read refuses (fails closed).
+
+use async_trait::async_trait;
+use serde_json::Value;
+use stroma_actions::{Authorizer, AuthzDecision, AuthzRequest};
+use stroma_graph::actions::SPACE_ADOPT;
+use stroma_graph::{RoomId, UserId};
+
+use crate::Authz;
+use crate::executor::{ROLE_GRANT, ROLE_REVOKE};
+use crate::store::AuthzError;
+
+/// Level needed in a room to adopt it.
+pub const ADOPT_LEVEL: i64 = 50;
+
+impl Authz {
+    /// `None`: permitted; `Some(reason)`: refused.
+    pub async fn decide(&self, req: &AuthzRequest) -> Result<Option<String>, AuthzError> {
+        self.catch_up_owners().await?;
+        let user = &req.actor.user;
+        let input_user = req
+            .input
+            .get("user")
+            .and_then(Value::as_str)
+            .and_then(|u| UserId::parse(u).ok());
+        let self_revoke = req.action == ROLE_REVOKE && input_user.as_ref() == Some(user);
+        for t in &req.targets {
+            let permission = self
+                .model()
+                .permission_for(&req.action, &t.role)
+                .unwrap_or(&t.permission)
+                .to_owned();
+            if req.actor.is_agent() && permission == "approve" {
+                return Ok(Some(format!("{user} is an agent: an agent never approves")));
+            }
+            let Some(node) = &t.node else {
+                continue;
+            };
+            if self_revoke && t.role == "node" {
+                continue;
+            }
+            if !self.allowed(user, &permission, node).await? {
+                let ex = self.engine.explain(user, &permission, node).await?;
+                if ex.allowed {
+                    // The tuples moved meanwhile: Postgres decides.
+                    continue;
+                }
+                return Ok(Some(format!(
+                    "{} ({}: {})",
+                    ex.reason,
+                    t.role,
+                    ex.path.first().cloned().unwrap_or_default()
+                )));
+            }
+        }
+        if req.action == ROLE_GRANT {
+            let role = req
+                .input
+                .get("role")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            if !self.model().has_role(role) {
+                return Ok(Some(format!("unknown role {role}")));
+            }
+            if let Some(node) = req
+                .targets
+                .iter()
+                .find(|t| t.role == "node")
+                .and_then(|t| t.node.clone())
+            {
+                let mine = self.engine.role_of(user, &node).await?;
+                if !mine
+                    .as_deref()
+                    .is_some_and(|m| self.model().includes(m, role))
+                {
+                    return Ok(Some(format!(
+                        "{user} holds {} there: nobody grants a role they do not hold ({role})",
+                        mine.unwrap_or_else(|| "no role".into())
+                    )));
+                }
+            }
+        }
+        if req.action == SPACE_ADOPT {
+            let room = req
+                .input
+                .get("room")
+                .and_then(Value::as_str)
+                .and_then(|r| RoomId::parse(r).ok());
+            let Some(room) = room else {
+                return Ok(Some("no room to adopt".into()));
+            };
+            let Some(matrix) = self.matrix() else {
+                return Ok(Some("no Matrix connection to check the room".into()));
+            };
+            let level = stroma_matrix::levels::power_of(matrix.as_ref(), &room, user)
+                .await
+                .map_err(|e| AuthzError::Other(e.to_string()))?;
+            if level < ADOPT_LEVEL {
+                return Ok(Some(format!(
+                    "{user} has level {level} in {room}; adopting it needs {ADOPT_LEVEL}"
+                )));
+            }
+        }
+        Ok(None)
+    }
+}
+
+#[async_trait]
+impl Authorizer for Authz {
+    async fn authorize(&self, request: &AuthzRequest) -> AuthzDecision {
+        match self.decide(request).await {
+            Ok(None) => AuthzDecision::Permit,
+            Ok(Some(reason)) => AuthzDecision::Refuse { reason },
+            Err(AuthzError::NotFound(what)) => AuthzDecision::Refuse {
+                reason: format!("not found: {what}"),
+            },
+            Err(e) => AuthzDecision::Refuse {
+                reason: format!("cannot check permissions: {e}"),
+            },
+        }
+    }
+}

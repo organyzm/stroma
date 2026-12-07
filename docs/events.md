@@ -19,7 +19,8 @@ Schemas: `schemas/events/`.
 
 - Room version 12, created by `@stroma` (its creator: unlimited power, never listed in `users`).
 - A space (`creation_content.type = m.space`) or a plain room, as the kind says (`room: space | room`).
-- `join_rules: invite` (D16): `@stroma` invites the members (v0 rule, `projection/membership.rs`).
+- `join_rules: invite` (D16), whatever the visibility: `@stroma` invites the people with a role on the node or
+  above, and removes them when they lose it (stroma-authz, `docs/authz.md`).
 - `history_visibility: shared`, `guest_access: forbidden`; `m.room.encryption` when the kind says
   `encrypted: true` (designed for, not tested).
 - Power levels (spike stroma-00): `users_default 0`, `events_default 0` (100 when archived: read-only),
@@ -29,7 +30,8 @@ Schemas: `schemas/events/`.
   `m.room.avatar`, `m.room.history_visibility`, `m.room.encryption`, `m.room.server_acl`,
   `m.room.tombstone`, `m.room.pinned_events`, `m.room.canonical_alias`, `m.room.guest_access`,
   `m.room.third_party_invite`, and `EVENT_NS.node`, `EVENT_NS.kinds`, `EVENT_NS.policy` (as state and as
-  messages). Moderators (50) are inherited from the nearest space; the creator of a root is its moderator.
+  messages). Moderators (50) are the people who hold `moderate` in the model (owners, inherited); nobody else is
+  listed.
 
 ## Links
 

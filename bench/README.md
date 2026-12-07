@@ -22,7 +22,8 @@ Every command holds the bench lock shared with the Organyzm build bench (one ben
 - `bench/run.sh --deploy`: copy the committed tree (`git archive HEAD`) to the server, build the
   daemon's image there, write the registration with `stroma register`, start the stack, create the
   accounts, then run the BENCH series.
-- `bench/run.sh`: the BENCH series only; `bench/run.sh --series graph` the GRAPH series, `--series all` both.
+- `bench/run.sh`: the BENCH series only; `bench/run.sh --series graph` the GRAPH series, `--series authz` the
+  AUTHZ and ROOMS series, `--series all` all of them.
 - `bench/reset.sh`: erase the bench's data (rooms, events, Stroma's inbox) and install it again;
   the accounts and passwords stay the same.
 - `bench/journal.sh [lines]`: the daemon's structured journal (one line per transaction and per
@@ -31,7 +32,8 @@ Every command holds the bench lock shared with the Organyzm build bench (one ben
 ## Accounts
 
 Alice (owner), Bob (member), Carla (guest), Dan (no role), Eve (agent): `@alice:<domain>` …
-Roles are what later series give them; today they are plain accounts. Their passwords and the
+They have no role until a series (or a person testing by hand) gives them one: roles live in Stroma
+(`!grant <node> <@user> <role>`), not in the accounts. Their passwords and the
 Element address are in `<home>/secrets/test-accounts.txt` on the server (root only).
 
 ## BENCH series (`series/bench.py`)
@@ -63,6 +65,22 @@ commands are sent: each runs once, the projection resumes at its cursor, one roo
 
 At the end the run's roots are archived and Alice leaves the run's rooms (her command room stays): Element stays
 tidy for people testing by hand.
+
+## AUTHZ and ROOMS series (`series/authz.py`, stroma-04)
+
+Alice builds Acme > Web (team) > Clients (folder) > Dupont (project) > Maquettes (deliverable), and Ops (team); then:
+**Z1** Bob, member of Web, contributes in Maquettes three levels below (reason: `member on Web (3 levels above)`);
+**Z2** Carla, guest, sees it but is refused, with the reason; **Z3** the only owner of a root cannot be removed;
+**Z4** a member may not give roles; **Z5** the tree is filtered by `view` (Dan sees nothing, Bob sees Web and below);
+**Z6** refusals journaled; **Z7** `stroma authz compare` in the daemon's container: 0 differences with OpenFGA.
+**M1** Bob invited to the rooms of Web and Dupont, not Acme's; **M2** owners moderate (50); **M3** Dupont moved
+under Ops: same room ID, Bob removed from it; **M4** role removed, removed from Web's room; **M5** Dan never invited
+by @stroma; **M6** Alice invites Dan by hand, @stroma withdraws it (no role). Result in
+`<home>/state/authz-last.json`; the last line is `RESUME AUTHZ+ROOMS: n/m ok`.
+
+The daemon compares the OpenFGA tuples with Postgres every night (`[authz] compare_hour_utc`, default 02:00 UTC);
+`bench/systemd/stroma-bench-authz-compare.{service,timer}` is a proposed host timer doing the same from outside
+(not installed).
 
 ## One server, ready for more
 

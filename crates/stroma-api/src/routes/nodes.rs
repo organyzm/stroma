@@ -40,9 +40,10 @@ pub async fn node(
     Path(node): Path<String>,
     headers: HeaderMap,
 ) -> Response {
-    if let Err(r) = actor(&state, &headers) {
-        return r;
-    }
+    let who = match actor(&state, &headers) {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
     let r = match NodeRef::parse(&node) {
         Ok(r) => r,
         Err(e) => return error(StatusCode::BAD_REQUEST, "invalid_input", e.to_string()),
@@ -71,6 +72,22 @@ pub async fn node(
     .await;
     match result {
         Ok(Some((n, parents, archived, slug))) => {
+            // Hidden nodes are answered as unknown ones.
+            match state
+                .access
+                .visible(&who.user, std::slice::from_ref(&n.key))
+                .await
+            {
+                Ok(seen) if seen.contains(&n.key) => {}
+                Ok(_) => {
+                    return error(
+                        StatusCode::NOT_FOUND,
+                        "not_found",
+                        format!("no space {node}"),
+                    );
+                }
+                Err(e) => return error(StatusCode::SERVICE_UNAVAILABLE, "access", e.to_string()),
+            }
             let mut v = view(&n, parents, archived, &state.via);
             v["slug_match"] = json!(slug);
             Json(v).into_response()

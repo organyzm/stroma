@@ -17,11 +17,15 @@ crates/
                    journal.rs, ports/{authorizer,gate}.rs
   stroma-matrix/   transport/{mod,appservice}.rs (+ bot.rs later), events.rs,
                    projection/{hydrate,space_links,membership,reconcile}.rs, adopt.rs,
-                   dm_commands.rs, pl_authorizer.rs
+                   dm_commands.rs, levels.rs
+  stroma-authz/    model.rs (YAML, extends, invariants), compile.rs (OpenFGA model), engine.rs
+                   (evaluation over Postgres), store/{mem,pg}.rs (roles, visibility, log, mirror),
+                   authorizer.rs, executor.rs (role.*, space.set_visibility), tuples.rs (writer),
+                   rooms.rs (membership from roles), impacts.rs, import.rs (v0 levels), compare.rs, fga.rs
   stroma-api/      routes/{nodes,tree,actions,preview,kinds}.rs, auth/openid.rs, openapi.rs
   stroma-daemon/   main.rs, config.rs, wiring.rs (chooses implementations), workers.rs, health.rs
   stroma-cli/      the `stroma` command
-  stroma-authz/ (04)  stroma-requests/ (05)  stroma-approval/ (06)
+  stroma-requests/ (05)  stroma-approval/ (06)
   stroma-capabilities/ (07)  stroma-mcp/ (10)
 kinds/           simple.yaml, organyzm.yaml
 schemas/         state events, actions, API (Apache-2.0)
@@ -29,26 +33,31 @@ widgets/tree/    "Tree" widget          widgets/sdk/ (08)    sdk/ (09)
 deploy/          daemon configuration, registration example
 bench/           end-to-end series (run on the VPS)
 docs/            architecture.md, events.md, api.md, ECARTS.md, adr/
-models/ (04)     examples/capabilities/ (07)
+models/          default.yaml (stroma/default), default.tests.yaml     examples/capabilities/ (07)
 ci/              checks run by the CI (dependency direction, event namespace, npm packages)
 ```
 
 Done (stroma-03): `stroma-graph`, `stroma-store`, `stroma-actions` (the tree, its Postgres store, the single
 write path), `stroma-matrix` (application service, projection, reconciliation, adoption, commands, the v0
-power-level Authorizer), `stroma-api` (`/_stroma/v0`, OpenID sign-in, the Tree widget), `stroma-daemon`
-(configuration, wiring, workers, health) and `stroma-cli` (`stroma register`, API commands). Crates marked with a
-number are created by that chantier, not before. See also `events.md` and `api.md`.
+power-level Authorizer, since replaced), `stroma-api` (`/_stroma/v0`, OpenID sign-in, the Tree widget),
+`stroma-daemon` (configuration, wiring, workers, health) and `stroma-cli` (`stroma register`, API commands).
+Done (stroma-04): `stroma-authz`, the model and its two outputs (OpenFGA tuples, room membership), see
+`authz.md`. Crates marked with a number are created by that chantier, not before. See also `events.md` and
+`api.md`.
 
 ## Dependency direction
 
 ```
-stroma-graph  <-  stroma-store  <-  stroma-actions  <-  (stroma-matrix, stroma-api, stroma-authz, …)  <-  stroma-daemon
+stroma-graph  <-  stroma-store  <-  stroma-actions  <-  (stroma-matrix, stroma-api)  <-  stroma-authz  <-  stroma-daemon  <-  stroma-cli
 ```
 
 - `stroma-graph` depends on **no** other `stroma-*` crate: pure domain, no I/O.
 - `stroma-store` depends only on `stroma-graph` (it implements the graph's store port).
 - A crate never depends on a crate of a higher layer. `stroma-daemon` is the only place that
   chooses implementations (`wiring.rs`).
+- `stroma-authz` sits above `stroma-matrix` (one of its outputs is room membership); the Matrix side and the
+  API reach it through the `Access` port of `stroma-actions` (who sees what, who belongs in a room, why).
+- `stroma-cli` is on top: `stroma authz compare` reads the daemon's configuration.
 
 Checked by `ci/check-deps.py` (from `cargo metadata`) on every push. A new crate adds itself to
 its table.
@@ -62,8 +71,8 @@ a Gate answering Hold; a flow orchestrates, it never makes a decision.
 
 - **Catalog**: one JSON Schema per action in `schemas/actions/`; its `x-stroma` member gives the
   version and the `targets` (input fields naming a node, their role, the permission asked).
-- **Authorizer** (`AuthzRequest { actor, action, targets }` → Permit | Refuse): no default, the
-  daemon must choose one; `PermitAll` exists for tests only. Fails closed.
+- **Authorizer** (`AuthzRequest { actor, action, targets, input }` → Permit | Refuse): no default, the
+  daemon must choose one (the model of stroma-authz); `PermitAll` exists for tests only. Fails closed.
 - **Gate** (`OpenGate` in v0): Hold journals the call as `held` with its input.
 - **Executor**: the built-in one runs `space.*` in one transaction (locks, checks, writes,
   outbox, journal entry `done`), retried on deadlock or concurrent commit.
@@ -97,7 +106,8 @@ a Gate answering Hold; a flow orchestrates, it never makes a decision.
   `node.room_attached`; each with `v`, `at_ms`, `call_id`, `actor`. Subscribers read them with a
   cursor of their own (`ChangeFeed`: subscribe, poll, ack, rewind).
 - **Preview** `{ structure, impacts[] }`: the action is executed and rolled back, so the structure
-  is exact; impacts come from the `ImpactProvider` (none in v0).
+  is exact; impacts come from the `ImpactProvider` (stroma-authz: `access.gained|lost`,
+  `members.invited|removed`).
 
 ## The Matrix side (stroma-matrix)
 
@@ -106,22 +116,22 @@ a Gate answering Hold; a flow orchestrates, it never makes a decision.
   `@stroma` with the `as_token`. A bot transport could implement the same port.
 - **Inbox worker** (daemon): events in order of arrival → `inbound.rs`: `@stroma` joins rooms it is invited to;
   a direct invite opens a **command room**; `!` messages there are commands (`dm_commands.rs`, generated from
-  the catalog, with aliases); membership changes in rooms of the tree apply the v0 membership rule; a structure
+  the catalog, with aliases); in rooms @stroma created, a person without a role who is invited or joins is
+  removed (correction after the fact, `membership.rs`); a structure
   event from someone else triggers the reconciliation of that room. A command is marked processed before it runs
   (never run twice after a crash); other events are retried on transient failures.
 - **Projection** (`projection/`): the `projection` subscriber of the outbox. `hydrate.rs` creates rooms (v12, by
   `@stroma`, power levels of spike stroma-00, invite-only) and attaches them (`node.room_attached`);
   `sync_node` brings a room in line (node state, name, power levels, read-only when archived, links in
-  `space_links.rs`, widget, members in `membership.rs`), writing only what differs: replaying a change writes
+  `space_links.rs`, widget, members and moderators from the model in `membership.rs`), writing only what differs: replaying a change writes
   nothing twice. Rooms hang under the nearest ancestor that has a space (`topology.rs`).
 - **Reconciliation** (`projection/reconcile.rs`): the same comparison over every room, at start-up, every
   `graph.reconcile_interval_secs` and on any structure event from someone else; findings recorded
   (`reconcile_findings`): **fixed**, or **reported** when `@stroma` may not correct (adopted rooms).
 - **Adoption** (`adopt.rs`, action `space.adopt`): an existing room or space (and the rooms below it) where
   `@stroma` was invited becomes part of the tree; it keeps its ID, members and power levels.
-- **Disposable** (replaced by stroma-authz, 04, in `wiring.rs` only): `pl_authorizer.rs` (create under a node:
-  member of its nearest room; reorganise: level 50 at the source and the destination; adopt: level 50 in the
-  room) and `projection/membership.rs`.
+- **Roles** (stroma-authz, 04): the v0 power-level Authorizer and membership rule are gone; who belongs in a
+  room, and who moderates it, comes from the model (`Access` port). See `authz.md`.
 
 ## Entries
 
@@ -129,7 +139,8 @@ All entries build a `CallRequest` with an actor they verified and call `Pipeline
 commands in a direct message (sender as given by the homeserver), `/_stroma/v0` (session from an OpenID token
 checked against the person's homeserver), the Tree widget (through the API) and `stroma` (the CLI, through the
 API). The daemon wires them in `wiring.rs`: `PgStore` for the store and the feed, `StaticKinds` from
-`graph.kinds`, `HttpMatrix`, the power-level Authorizer, `OpenGate`, `NoImpacts`.
+`graph.kinds` (or the model's kinds), `HttpMatrix`, the model of stroma-authz (Authorizer, Access, impacts,
+`role.*` executor, tuples and rooms workers), `OpenGate`.
 
 ## Rules that hold everywhere
 

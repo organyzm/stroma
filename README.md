@@ -5,7 +5,8 @@
 > **Status: early development.** The first deliverable works: `stroma-graph`, the tree of spaces
 > (kinds, stable IDs, moves with preview, archive), stored in Postgres and mirrored as Matrix spaces,
 > with commands to `@stroma` in a direct message, the "Tree" widget and the HTTP API `/_stroma/v0`.
-> Permissions are Matrix power levels for now. This README describes the target; see [Roadmap](#roadmap).
+> Permissions come from the model (`stroma/default`, roles inherited down the tree, OpenFGA optional) and
+> room membership follows roles. This README describes the target; see [Roadmap](#roadmap).
 
 Matrix gives you accounts, sign-in, discussion rooms, end-to-end encryption and federation. Stroma adds what an organisation needs on top:
 
@@ -233,37 +234,33 @@ The agent sees only the actions that are both delegated and allowed to Tom in th
 
 ## The default model
 
+[`models/default.yaml`](models/default.yaml) (excerpt; your model `extends: stroma/default` and adds to it):
+
 ```yaml
-# stroma/default: extend or override any line in your own model
-roles:
-  owner:  [manage, contribute, view]
-  member: [contribute, view]
-  guest:  [view]
-inherit: down
-
-visibility:              # per space; maps to Matrix join rules
-  private:  members only                        # invite (default)
-  internal: anyone with a role on a parent
-  public:   anyone can view and ask to join     # public, readable history
-
-actions:                 # built-in actions and the permission each needs
-  space.view:           view
-  space.list:           view                    # list and search the spaces below
-  space.create:         contribute              # on the parent
-  space.rename:         manage
-  space.setKind:        manage
-  space.setVisibility:  manage
-  space.move:           { from: manage, to: contribute }
-  space.archive:        manage
-  member.invite:        manage
-  member.remove:        manage
-  member.vouch:         manage                  # vouch for a user's identity (verified owners only)
-  role.grant:           manage
-  message.read:         view
-  message.write:        contribute
-  capability.enable:    manage
-  account.set:          manage                  # shared accounts of a space
-  delegate:             view                    # delegate to your own agents
+roles:                   # a role holds on its space and everything below it
+  owner:  {includes: [member]}
+  member: {includes: [guest]}
+  guest:  {}
+permissions:             # and every role that includes one of these
+  view: [guest]
+  contribute: [member]
+  manage: [owner]
+  grant: [owner]         # give roles; open it to members if you like
+  moderate: [owner]      # level 50 in the rooms
+  approve: [owner]
+  delegate: [guest]
+visibility:              # who else may view; rooms stay invite-only either way
+  default: private       # private: people with a role; internal: members of the root; public: anyone signed in
+actions:                 # the permission asked on each node an action names
+  space.create:   {parent: contribute}
+  space.move:     {node: manage, from: manage, to: contribute}
+  space.archive:  {node: manage}
+  role.grant:     {node: grant}
+  message.write:  {node: contribute}
+  capability.enable: {node: manage}
+  account.set:    {node: manage}
+  delegate:       {node: delegate}
+  # …
 ```
 
 **Rules no model can override**
@@ -348,7 +345,7 @@ Levels 1 and 2 convince those who were there. Matrix encryption is deliberately 
 |---|---|---|
 | 01 | repository | Workspace, CI, daemon skeleton (`/healthz`, configuration, structured logs). **Done.** |
 | 03 | `stroma-graph`, `stroma-store`, `stroma-actions`, `stroma-matrix`, `stroma-api` | The tree: spaces, stable IDs, kinds, moves with preview, archive, projection onto Matrix, "Tree" widget, HTTP API v0. **Done: first usable deliverable** ([install](deploy/README.md), [events](docs/events.md), [API](docs/api.md)). |
-| 04 | `stroma-authz` | The model, roles, inheritance, visibility, room membership. |
+| 04 | `stroma-authz` | The model, roles, inheritance, visibility, room membership ([authorization](docs/authz.md)). **Done.** |
 | 05 | `stroma-requests` | Command rooms, device checks, identities. |
 | 06 | `stroma-approval` | Suspended actions and human approval. |
 | 07 | `stroma-capabilities` | HTTP capabilities and accounts. |

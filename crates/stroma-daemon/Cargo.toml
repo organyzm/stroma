@@ -18,6 +18,7 @@ stroma-store.workspace = true
 stroma-actions.workspace = true
 stroma-matrix.workspace = true
 stroma-api.workspace = true
+stroma-authz.workspace = true
 async-trait.workspace = true
 axum.workspace = true
 serde.workspace = true

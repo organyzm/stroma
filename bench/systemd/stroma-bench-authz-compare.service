@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Proposed, not installed: the nightly rebuild and comparison of the OpenFGA tuples, from the host.
+# The daemon already does it itself ([authz] compare_hour_utc); use this only if you prefer a host timer
+# (then set compare_nightly = false). Install: copy both files to /etc/systemd/system, then
+#   systemctl daemon-reload && systemctl enable --now stroma-bench-authz-compare.timer
+[Unit]
+Description=Stroma bench: rebuild and compare the OpenFGA tuples with Postgres
+After=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/stroma-bench/src/bench
+ExecStart=/bin/sh -c 'docker compose --project-directory . -f compose.yaml --env-file bench.conf exec -T stroma stroma authz compare --config /config/stroma.toml > /opt/stroma-bench/state/authz-compare-last.json'

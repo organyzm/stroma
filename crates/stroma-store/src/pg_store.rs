@@ -189,7 +189,9 @@ fn room_cols(h: &Hydration) -> (Option<&str>, Option<&'static str>) {
 }
 
 impl PgTx {
-    fn conn(&mut self) -> &mut sqlx::PgConnection {
+    /// The connection of this transaction, for tables other crates own
+    /// (stroma-authz: roles, visibility, its log), in the same transaction.
+    pub fn conn(&mut self) -> &mut sqlx::PgConnection {
         &mut self.tx
     }
 

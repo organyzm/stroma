@@ -2014,13 +2014,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "stroma-authz"
+version = "0.0.0"
+dependencies = [
+ "async-trait",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "serde_yaml_ng",
+ "sqlx",
+ "stroma-actions",
+ "stroma-graph",
+ "stroma-matrix",
+ "stroma-store",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "stroma-cli"
 version = "0.0.0"
 dependencies = [
  "reqwest",
  "rustls",
  "serde_json",
+ "stroma-authz",
+ "stroma-daemon",
  "stroma-graph",
+ "stroma-store",
  "tokio",
 ]
 
@@ -2036,6 +2059,7 @@ dependencies = [
  "sqlx",
  "stroma-actions",
  "stroma-api",
+ "stroma-authz",
  "stroma-graph",
  "stroma-matrix",
  "stroma-store",

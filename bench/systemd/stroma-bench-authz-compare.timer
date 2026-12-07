@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Proposed, not installed (see the .service). Every night at 02:15 UTC, outside the 03:45-05:30 build window.
+[Unit]
+Description=Stroma bench: nightly comparison of the OpenFGA tuples
+
+[Timer]
+OnCalendar=*-*-* 02:15:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target

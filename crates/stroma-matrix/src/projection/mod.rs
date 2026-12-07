@@ -380,7 +380,7 @@ async fn sync_room(ctx: &MatrixCtx, key: &NodeKey, members: bool) -> Result<Sync
 
     space_links::sync(&mut w, &room_id, created, &me, &state, &nearest, &children).await?;
     if created && members {
-        membership::invite_missing(ctx, &room_id, &state, &nearest).await?;
+        membership::invite_missing(ctx, key, &room_id, &state).await?;
     }
     Ok(w.report)
 }

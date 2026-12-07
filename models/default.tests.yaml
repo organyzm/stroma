@@ -1,0 +1,58 @@
+# SPDX-License-Identifier: Apache-2.0
+# Tests of the model stroma/default (the equivalent of `fga model test`): a tree, roles,
+# visibility, and the answers expected. Run by crates/stroma-authz/tests/authz.rs against
+# the evaluation over Postgres facts and, in CI, against OpenFGA with the compiled model.
+# A developer's model gets a file of the same form.
+model: stroma/default
+tree:                 # node: parent (null: a root); the second parent of "shared" is "ops"
+  acme: null
+  web: acme
+  clients: web
+  dupont: clients
+  maquettes: dupont
+  ops: acme
+  shared: web
+  other: null
+second_parents:
+  shared: ops
+roles:
+  - {node: acme, user: "@alice:acme.example", role: owner}
+  - {node: web, user: "@bob:acme.example", role: member}
+  - {node: web, user: "@carla:acme.example", role: guest}
+  - {node: ops, user: "@dan:acme.example", role: guest}
+  - {node: other, user: "@eve:other.example", role: owner}
+  # Federation-ready (not tested end to end): a person of another homeserver.
+  - {node: clients, user: "@zoe:partner.example:8448", role: member}
+visibility:
+  ops: internal
+  other: public
+checks:
+  # A member of a team contributes three levels below; a guest does not.
+  - {user: "@bob:acme.example", permission: contribute, node: maquettes, allowed: true}
+  - {user: "@carla:acme.example", permission: contribute, node: maquettes, allowed: false}
+  - {user: "@carla:acme.example", permission: view, node: maquettes, allowed: true}
+  - {user: "@bob:acme.example", permission: manage, node: maquettes, allowed: false}
+  - {user: "@alice:acme.example", permission: manage, node: maquettes, allowed: true}
+  - {user: "@alice:acme.example", permission: moderate, node: dupont, allowed: true}
+  - {user: "@bob:acme.example", permission: moderate, node: dupont, allowed: false}
+  # Giving roles is for owners in stroma/default.
+  - {user: "@bob:acme.example", permission: grant, node: clients, allowed: false}
+  - {user: "@alice:acme.example", permission: grant, node: clients, allowed: true}
+  - {user: "@carla:acme.example", permission: delegate, node: clients, allowed: true}
+  # Nothing above the role: Bob sees nothing of Acme itself.
+  - {user: "@bob:acme.example", permission: view, node: acme, allowed: false}
+  # Dan has a role in Ops only; Web is private.
+  - {user: "@dan:acme.example", permission: view, node: web, allowed: false}
+  - {user: "@dan:acme.example", permission: contribute, node: ops, allowed: false}
+  # Ops is internal: every member of Acme sees it (and what is below), from any server.
+  - {user: "@bob:acme.example", permission: view, node: ops, allowed: true}
+  - {user: "@zoe:partner.example:8448", permission: view, node: ops, allowed: true}
+  - {user: "@eve:other.example", permission: view, node: ops, allowed: false}
+  # A node with two parents: the roles of both paths.
+  - {user: "@dan:acme.example", permission: view, node: shared, allowed: true}
+  - {user: "@bob:acme.example", permission: contribute, node: shared, allowed: true}
+  - {user: "@dan:acme.example", permission: contribute, node: shared, allowed: false}
+  # Public: every signed-in person views, nobody contributes without a role.
+  - {user: "@dan:acme.example", permission: view, node: other, allowed: true}
+  - {user: "@dan:acme.example", permission: contribute, node: other, allowed: false}
+  - {user: "@zoe:partner.example:8448", permission: contribute, node: dupont, allowed: true}

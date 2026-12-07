@@ -4,21 +4,40 @@
 
 use std::sync::Arc;
 
+use async_trait::async_trait;
 use serde_json::{Value, json};
-use stroma_actions::{CallOutcome, CallRequest, Catalog, Pipeline};
+use stroma_actions::{
+    Authorizer, AuthzDecision, AuthzRequest, CallOutcome, CallRequest, Catalog, Pipeline,
+};
 use stroma_graph::mem::MemStore;
 use stroma_graph::ports::kinds::StaticKinds;
 use stroma_graph::{Actor, Node, NodeKey, UserId};
 use stroma_matrix::MatrixCtx;
 use stroma_matrix::events::{TREE_WIDGET_ID, WIDGET_TYPE, node_type};
 use stroma_matrix::inbound::Inbound;
-use stroma_matrix::pl_authorizer::PlAuthorizer;
 use stroma_matrix::projection::{Projection, reconcile};
 use stroma_matrix::state::{MemMatrixState, Outcome};
-use stroma_matrix::testing::FakeMatrix;
+use stroma_matrix::testing::{FakeMatrix, StaticAccess};
 
 const ALICE: &str = "@alice:example.org";
 const BOB: &str = "@bob:example.org";
+
+/// Permits Alice only (the authorization model itself is tested in stroma-authz).
+#[derive(Debug)]
+struct OnlyAlice;
+
+#[async_trait]
+impl Authorizer for OnlyAlice {
+    async fn authorize(&self, r: &AuthzRequest) -> AuthzDecision {
+        if r.actor.user.as_str() == ALICE {
+            AuthzDecision::Permit
+        } else {
+            AuthzDecision::Refuse {
+                reason: format!("{} has no role here", r.actor.user),
+            }
+        }
+    }
+}
 
 struct World {
     store: MemStore,
@@ -41,8 +60,10 @@ fn world() -> World {
         kinds: kinds.clone(),
         state: Arc::new(state.clone()),
         public_url: Some("https://stroma.example.org".into()),
+        // Alice owns everything: invited everywhere, moderator everywhere.
+        access: Arc::new(StaticAccess::new(&[ALICE], &[ALICE])),
     };
-    let authorizer = PlAuthorizer::new(ctx.store.clone(), ctx.matrix.clone(), kinds.clone());
+    let authorizer = OnlyAlice;
     let pipeline = Arc::new(
         Pipeline::builder(Catalog::builtin().unwrap(), ctx.store.clone(), kinds)
             .authorizer(Arc::new(authorizer))
@@ -140,10 +161,7 @@ async fn the_tree_is_projected_with_rooms_only_where_needed() {
         .fake
         .state_of(&acme_room, "m.room.power_levels", "")
         .unwrap();
-    assert_eq!(
-        pl["users"][ALICE], 50,
-        "the creator of a root is its moderator"
-    );
+    assert_eq!(pl["users"][ALICE], 50, "an owner moderates the room");
     assert!(
         w.fake
             .state_of(&acme_room, WIDGET_TYPE, TREE_WIDGET_ID)
@@ -350,7 +368,7 @@ async fn people_cannot_write_structure_and_bob_is_refused() {
             "{t}"
         );
     }
-    // Bob, in Acme at level 0, may not move; Alice (50) may.
+    // Bob, without a role, may not move; Alice may.
     w.fake.set_membership(&acme_room, BOB, "join");
     let beta = w
         .call(
@@ -368,7 +386,7 @@ async fn people_cannot_write_structure_and_bob_is_refused() {
         )
         .await
         .unwrap_err();
-    assert!(err.contains("level 0") && err.contains("needs 50"), "{err}");
+    assert!(err.contains("refused") && err.contains("no role"), "{err}");
     let err = w
         .call(
             "@dan:example.org",
@@ -377,7 +395,7 @@ async fn people_cannot_write_structure_and_bob_is_refused() {
         )
         .await
         .unwrap_err();
-    assert!(err.contains("not a member"), "{err}");
+    assert!(err.contains("refused"), "{err}");
     w.accept_invites(ALICE);
     w.call(
         ALICE,

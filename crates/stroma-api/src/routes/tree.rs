@@ -88,9 +88,10 @@ pub async fn tree(
     Query(q): Query<TreeQuery>,
     headers: HeaderMap,
 ) -> Response {
-    if let Err(r) = actor(&state, &headers) {
-        return r;
-    }
+    let who = match actor(&state, &headers) {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
     let root = match q
         .root
         .as_deref()
@@ -139,6 +140,25 @@ pub async fn tree(
         Ok(None) => return error(StatusCode::NOT_FOUND, "not_found", "no such root"),
         Err(e) => return store_error(&e),
     };
+    // Only what the person may view (D25 closed by stroma-authz): a node
+    // whose parents are all hidden is shown at the top.
+    let keys: Vec<NodeKey> = nodes.keys().cloned().collect();
+    let seen = match state.access.visible(&who.user, &keys).await {
+        Ok(s) => s,
+        Err(e) => return error(StatusCode::SERVICE_UNAVAILABLE, "access", e.to_string()),
+    };
+    if root.is_some() && !tops.iter().any(|t| seen.contains(&t.key)) {
+        return error(StatusCode::NOT_FOUND, "not_found", "no such root");
+    }
+    let nodes: BTreeMap<NodeKey, Node> = nodes
+        .into_iter()
+        .filter(|(k, _)| seen.contains(k))
+        .collect();
+    let tops: Vec<Node> = nodes
+        .values()
+        .filter(|n| !n.parents.iter().any(|p| nodes.contains_key(p)))
+        .cloned()
+        .collect();
     let entries = flatten(&tops, &nodes);
     let total = entries.len();
     let page: Vec<Value> = entries

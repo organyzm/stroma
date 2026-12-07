@@ -48,6 +48,16 @@ kinds = "organyzm"
 # Seconds between two full reconciliations of the rooms with the graph (Postgres is the truth).
 reconcile_interval_secs = 600
 
+[authz]
+# The authorization model: "stroma/default" (shipped) or the path of a model file (docs/authz.md).
+model = "stroma/default"
+# Every night (UTC), rebuild the OpenFGA tuples from Postgres and compare (with [openfga] only).
+compare_nightly = true
+compare_hour_utc = 2
+compare_fix = true
+# Once, at start-up: the v0 power levels of existing rooms become roles.
+import_v0_levels = true
+
 [log]
 # "json" (default) or "pretty". STROMA_LOG overrides the filter.
 format = "json"
