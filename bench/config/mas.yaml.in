@@ -47,7 +47,7 @@ rate_limiting:
 matrix:
   kind: synapse
   homeserver: ${STROMA_BENCH_DOMAIN}
-  endpoint: http://synapse:8008/
+  endpoint: http://${STROMA_BENCH_NAME}-synapse:8008/
   secret: ${MAS_SYNAPSE_SECRET}
 secrets:
   encryption: ${MAS_ENCRYPTION_SECRET}

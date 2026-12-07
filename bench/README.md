@@ -82,6 +82,12 @@ The daemon compares the OpenFGA tuples with Postgres every night (`[authz] compa
 `bench/systemd/stroma-bench-authz-compare.{service,timer}` is a proposed host timer doing the same from outside
 (not installed).
 
+## Names on the shared network
+
+Synapse and MAS are also on the server's `traefik` network, where another bench may have services called `synapse`
+or `mas`: the bench network gives ours names of their own (`<STROMA_BENCH_NAME>-synapse`, `<STROMA_BENCH_NAME>-mas`),
+and the configurations use them (found by stroma-04: the daemon reached the Organyzm bench's Synapse).
+
 ## One server, ready for more
 
 The bench runs one homeserver and tests neither federation nor encryption. Nothing assumes it:

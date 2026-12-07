@@ -62,7 +62,11 @@ services:
       - ${STROMA_BENCH_HOME}/data/synapse:/data
     depends_on: {postgres: {condition: service_healthy}}
     mem_limit: 512m
-    networks: [bench, traefik]
+    # Also on the shared traefik network, where another bench may answer to "synapse":
+    # the bench network gives this one a name of its own.
+    networks:
+      bench: {aliases: ["${STROMA_BENCH_NAME:-stroma-bench}-synapse"]}
+      traefik: {}
     labels:
       - traefik.enable=true
       - traefik.docker.network=traefik
@@ -81,7 +85,11 @@ services:
       - ${STROMA_BENCH_HOME}/run/mas:/config:ro
     depends_on: {postgres: {condition: service_healthy}}
     mem_limit: 160m
-    networks: [bench, traefik]
+    # Also on the shared traefik network, where another bench may answer to "mas":
+    # the bench network gives this one a name of its own.
+    networks:
+      bench: {aliases: ["${STROMA_BENCH_NAME:-stroma-bench}-mas"]}
+      traefik: {}
     labels:
       - traefik.enable=true
       - traefik.docker.network=traefik

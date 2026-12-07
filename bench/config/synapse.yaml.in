@@ -37,7 +37,7 @@ allow_public_rooms_over_federation: false
 enable_registration: false
 matrix_authentication_service:
   enabled: true
-  endpoint: http://mas:8080/
+  endpoint: http://${STROMA_BENCH_NAME}-mas:8080/
   secret: ${MAS_SYNAPSE_SECRET}
 user_directory:
   enabled: true
