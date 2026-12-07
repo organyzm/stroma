@@ -57,6 +57,8 @@ fn tuple_key(t: &Tuple) -> Value {
 
 impl Fga {
     pub fn new(config: FgaConfig) -> Result<Self, FgaError> {
+        // reqwest is built without a TLS provider: the same one as the Matrix client.
+        stroma_matrix::transport::client::install_tls();
         let http = reqwest::Client::builder()
             .timeout(Duration::from_secs(30))
             .build()
@@ -118,6 +120,7 @@ impl Fga {
         token: Option<&str>,
         name: &str,
     ) -> Result<String, FgaError> {
+        stroma_matrix::transport::client::install_tls();
         let http = reqwest::Client::new();
         let mut req = http
             .post(format!("{}/stores", api_url.trim_end_matches('/')))
