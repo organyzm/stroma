@@ -1,0 +1,142 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Stroma test bench: one homeserver and Stroma, as a third party would install them, behind the server's
+# existing Traefik (routes by labels; no other configuration touched). Installed by bench/scripts/install.sh.
+# Host names (${STROMA_BENCH_DOMAIN}): matrix (Synapse), auth (MAS), element (Element Web). Mailpit, OpenFGA and the
+# daemon have no host name: loopback ports only, for the checks run on the server.
+# Federation is off (one server); nothing here prevents a second bench with another name and domain.
+name: ${STROMA_BENCH_NAME:-stroma-bench}
+
+x-service: &service
+  restart: unless-stopped
+  logging: {driver: json-file, options: {max-size: "10m", max-file: "3"}}
+
+services:
+  postgres:
+    <<: *service
+    image: postgres:18.6-alpine
+    env_file: ["${STROMA_BENCH_HOME}/run/postgres.env"]
+    environment:
+      POSTGRES_USER: bench
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C"
+    command: ["postgres", "-c", "shared_buffers=32MB", "-c", "max_connections=40"]
+    volumes:
+      - ${STROMA_BENCH_HOME}/data/postgres:/var/lib/postgresql
+      - ./config/postgres-init.sql:/docker-entrypoint-initdb.d/10-databases.sql:ro
+    healthcheck: {test: ["CMD", "pg_isready", "-U", "bench", "-d", "postgres"], interval: 5s, timeout: 3s, retries: 24, start_period: 120s}
+    mem_limit: 256m
+    networks: [bench]
+
+  openfga-migrate:
+    image: openfga/openfga:v1.23.0
+    command: ["migrate"]
+    env_file: ["${STROMA_BENCH_HOME}/run/openfga.env"]
+    depends_on: {postgres: {condition: service_healthy}}
+    restart: "no"
+    mem_limit: 128m
+    networks: [bench]
+
+  openfga:
+    <<: *service
+    image: openfga/openfga:v1.23.0
+    command: ["run"]
+    env_file: ["${STROMA_BENCH_HOME}/run/openfga.env"]
+    environment:
+      OPENFGA_HTTP_ADDR: 0.0.0.0:8080
+      OPENFGA_GRPC_ADDR: 127.0.0.1:8081
+      OPENFGA_PLAYGROUND_ENABLED: "false"
+      OPENFGA_METRICS_ENABLED: "false"
+      OPENFGA_DATASTORE_METRICS_ENABLED: "false"
+      OPENFGA_DATASTORE_MAX_OPEN_CONNS: "8"
+    ports: ["127.0.0.1:${STROMA_OPENFGA_LOCAL_PORT:-28180}:8080"]
+    depends_on: {openfga-migrate: {condition: service_completed_successfully}}
+    mem_limit: 128m
+    networks: [bench]
+
+  synapse:
+    <<: *service
+    image: ghcr.io/element-hq/synapse:v1.164.2
+    environment: {SYNAPSE_CONFIG_PATH: /config/homeserver.yaml, UID: "991", GID: "991"}
+    volumes:
+      - ${STROMA_BENCH_HOME}/run/synapse:/config:ro
+      - ${STROMA_BENCH_HOME}/data/synapse:/data
+    depends_on: {postgres: {condition: service_healthy}}
+    mem_limit: 512m
+    networks: [bench, traefik]
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=traefik
+      - 'traefik.http.routers.${STROMA_BENCH_NAME:-stroma-bench}-matrix.rule=Host(`matrix.${STROMA_BENCH_DOMAIN}`) && (PathPrefix(`/_matrix/`) || PathPrefix(`/_synapse/client/`))'
+      - 'traefik.http.routers.${STROMA_BENCH_NAME:-stroma-bench}-matrix.entrypoints=web-secure'
+      - 'traefik.http.routers.${STROMA_BENCH_NAME:-stroma-bench}-matrix.tls=true'
+      - 'traefik.http.routers.${STROMA_BENCH_NAME:-stroma-bench}-matrix.tls.certResolver=default'
+      - 'traefik.http.routers.${STROMA_BENCH_NAME:-stroma-bench}-matrix.service=${STROMA_BENCH_NAME:-stroma-bench}-matrix'
+      - 'traefik.http.services.${STROMA_BENCH_NAME:-stroma-bench}-matrix.loadbalancer.server.port=8008'
+
+  mas:
+    <<: *service
+    image: ghcr.io/element-hq/matrix-authentication-service:1.28.0
+    command: ["server", "--config", "/config/config.yaml"]
+    volumes:
+      - ${STROMA_BENCH_HOME}/run/mas:/config:ro
+    depends_on: {postgres: {condition: service_healthy}}
+    mem_limit: 160m
+    networks: [bench, traefik]
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=traefik
+      - 'traefik.http.routers.${STROMA_BENCH_NAME:-stroma-bench}-auth.rule=Host(`auth.${STROMA_BENCH_DOMAIN}`)'
+      - 'traefik.http.routers.${STROMA_BENCH_NAME:-stroma-bench}-auth.entrypoints=web-secure'
+      - 'traefik.http.routers.${STROMA_BENCH_NAME:-stroma-bench}-auth.tls=true'
+      - 'traefik.http.routers.${STROMA_BENCH_NAME:-stroma-bench}-auth.tls.certResolver=default'
+      - 'traefik.http.routers.${STROMA_BENCH_NAME:-stroma-bench}-auth.service=${STROMA_BENCH_NAME:-stroma-bench}-auth'
+      # the compatibility login endpoints of the Matrix API belong to MAS
+      - 'traefik.http.routers.${STROMA_BENCH_NAME:-stroma-bench}-compat.rule=Host(`matrix.${STROMA_BENCH_DOMAIN}`) && PathRegexp(`^/_matrix/client/(r0|v3)/(login|logout|refresh)`)'
+      - 'traefik.http.routers.${STROMA_BENCH_NAME:-stroma-bench}-compat.priority=1000'
+      - 'traefik.http.routers.${STROMA_BENCH_NAME:-stroma-bench}-compat.entrypoints=web-secure'
+      - 'traefik.http.routers.${STROMA_BENCH_NAME:-stroma-bench}-compat.tls=true'
+      - 'traefik.http.routers.${STROMA_BENCH_NAME:-stroma-bench}-compat.tls.certResolver=default'
+      - 'traefik.http.routers.${STROMA_BENCH_NAME:-stroma-bench}-compat.service=${STROMA_BENCH_NAME:-stroma-bench}-auth'
+      - 'traefik.http.services.${STROMA_BENCH_NAME:-stroma-bench}-auth.loadbalancer.server.port=8080'
+
+  mailpit:
+    <<: *service
+    image: axllent/mailpit:v1.33.1
+    environment: {MP_MAX_MESSAGES: "500", MP_SMTP_AUTH_ACCEPT_ANY: "true", MP_SMTP_AUTH_ALLOW_INSECURE: "true"}
+    ports: ["127.0.0.1:${STROMA_MAILPIT_LOCAL_PORT:-28125}:8025"]
+    mem_limit: 64m
+    networks: [bench]
+
+  element:
+    <<: *service
+    image: vectorim/element-web:v1.12.36
+    volumes:
+      - ${STROMA_BENCH_HOME}/run/element/config.json:/app/config.json:ro
+    mem_limit: 64m
+    networks: [traefik]
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=traefik
+      - 'traefik.http.routers.${STROMA_BENCH_NAME:-stroma-bench}-element.rule=Host(`element.${STROMA_BENCH_DOMAIN}`)'
+      - 'traefik.http.routers.${STROMA_BENCH_NAME:-stroma-bench}-element.entrypoints=web-secure'
+      - 'traefik.http.routers.${STROMA_BENCH_NAME:-stroma-bench}-element.tls=true'
+      - 'traefik.http.routers.${STROMA_BENCH_NAME:-stroma-bench}-element.tls.certResolver=default'
+      - 'traefik.http.services.${STROMA_BENCH_NAME:-stroma-bench}-element.loadbalancer.server.port=80'
+
+  # Stroma: the image built on the server from deploy/Dockerfile (install.sh), its configuration and secret files
+  # rendered by install.sh. The homeserver reaches it at http://stroma:8009 (registration written by stroma register).
+  stroma:
+    <<: *service
+    image: stroma-daemon:${STROMA_BENCH_NAME:-stroma-bench}
+    command: ["--config", "/config/stroma.toml"]
+    volumes:
+      - ${STROMA_BENCH_HOME}/run/stroma:/config:ro
+    ports: ["127.0.0.1:${STROMA_DAEMON_LOCAL_PORT:-28109}:8009"]
+    depends_on: {postgres: {condition: service_healthy}}
+    mem_limit: 128m
+    networks: [bench]
+
+networks:
+  bench:
+    internal: false
+  traefik:
+    external: true

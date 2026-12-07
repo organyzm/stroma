@@ -1669,6 +1669,7 @@ dependencies = [
 name = "stroma-cli"
 version = "0.0.0"
 dependencies = [
+ "serde_json",
  "stroma-graph",
 ]
 
@@ -1680,6 +1681,7 @@ dependencies = [
  "http-body-util",
  "serde",
  "serde_json",
+ "sqlx",
  "stroma-actions",
  "stroma-api",
  "stroma-graph",
@@ -1708,8 +1710,14 @@ dependencies = [
 name = "stroma-matrix"
 version = "0.0.0"
 dependencies = [
+ "axum",
+ "http-body-util",
+ "serde_json",
  "stroma-actions",
  "stroma-graph",
+ "tokio",
+ "tower",
+ "tracing",
 ]
 
 [[package]]

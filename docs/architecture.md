@@ -1,6 +1,6 @@
 # Architecture
 
-Stroma is a Matrix **application service** (account `@stroma`, exclusive namespace `@stroma_*`).
+Stroma is a Matrix **application service** (account `@stroma`, exclusive namespace `@stroma` and `@stroma_*`, no room or alias namespace).
 **Postgres is the source of truth**; Matrix is a projection of it, corrected by reconciliation.
 
 ## Layout
@@ -33,10 +33,11 @@ models/ (04)     examples/capabilities/ (07)
 ci/              checks run by the CI (dependency direction, event namespace, npm packages)
 ```
 
-Done so far: `stroma-graph`, `stroma-store` and `stroma-actions` (the tree, its Postgres store
-and the single write path), and `stroma-daemon` (configuration, structured logs, `GET /healthz`).
-`stroma-matrix`, `stroma-api` and `stroma-cli` are still empty. Crates marked with a number are
-created by that chantier, not before.
+Done so far: `stroma-graph`, `stroma-store` and `stroma-actions` (the tree, its Postgres store and
+the single write path), `stroma-matrix/src/transport/appservice.rs` (transactions received,
+acknowledged once recorded, idempotent), `stroma-daemon` (configuration, structured logs,
+`GET /healthz`, `GET /readyz`, the Postgres inbox `inbox.rs`) and `stroma-cli` (`stroma register`).
+`stroma-api` is still empty. Crates marked with a number are created by that chantier, not before.
 
 ## Dependency direction
 
@@ -110,8 +111,10 @@ a Gate answering Hold; a flow orchestrates, it never makes a decision.
   depends on reading the messages of a space's room; rooms can be encrypted per kind
   (`encrypted`); a capability reading messages (`reads: messages`) is refused by default in an
   encrypted room. Only the command room (person ↔ Stroma) is encrypted for Stroma.
-- **Idempotence**: application-service transactions are replayed by the homeserver; Stroma
-  handles them by `txnId`.
+- **Idempotence**: application-service transactions are replayed by the homeserver (same `txnId`,
+  same events). Stroma answers 200 only once the transaction is recorded in Postgres (`appservice_txn`
+  keyed by `txnId`, `appservice_event` keyed by event ID, one SQL transaction), never after a slow
+  call; processing reads that inbox asynchronously.
 - **Secrets** never appear in logs or `Debug` output (`config::Secret`).
 
 ## Build constraints

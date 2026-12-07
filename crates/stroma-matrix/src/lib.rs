@@ -6,7 +6,11 @@
 //! Federation-ready by design: full Matrix IDs everywhere, the server of a
 //! person is taken from their ID, no server name outside the configuration.
 //!
-//! Filled by chantier stroma-03 (see `docs/architecture.md`).
+//! Today: `transport::appservice` (transactions received, acknowledged once
+//! recorded, idempotent by transaction and event ID). The rest is filled by
+//! chantier stroma-03 (see `docs/architecture.md`).
+
+pub mod transport;
 
 pub use stroma_actions;
 pub use stroma_graph;

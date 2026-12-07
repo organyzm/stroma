@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! `GET /healthz`: liveness of the daemon process.
+//! `GET /healthz`: liveness of the daemon process. `GET /readyz`: Postgres answers.
 
-use axum::Json;
+use axum::{Json, extract::State, http::StatusCode};
 use serde::Serialize;
+
+use crate::wiring::AppState;
 
 /// Body of `GET /healthz`.
 #[derive(Debug, Serialize)]
@@ -19,4 +21,34 @@ pub async fn healthz() -> Json<Health> {
         version: env!("CARGO_PKG_VERSION"),
         event_ns: stroma_graph::ns::EVENT_NS,
     })
+}
+
+/// Body of `GET /readyz`.
+#[derive(Debug, Serialize)]
+pub struct Ready {
+    pub status: &'static str,
+    pub database: &'static str,
+}
+
+/// Readiness: 200 when Postgres answers, 503 otherwise.
+pub async fn readyz(State(state): State<AppState>) -> (StatusCode, Json<Ready>) {
+    match sqlx::query("SELECT 1").execute(&state.db).await {
+        Ok(_) => (
+            StatusCode::OK,
+            Json(Ready {
+                status: "ok",
+                database: "ok",
+            }),
+        ),
+        Err(err) => {
+            tracing::warn!(error = %err, "readiness: database unreachable");
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(Ready {
+                    status: "unavailable",
+                    database: "unreachable",
+                }),
+            )
+        }
+    }
 }

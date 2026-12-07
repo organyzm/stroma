@@ -4,6 +4,7 @@
 
 pub mod config;
 pub mod health;
+pub mod inbox;
 pub mod telemetry;
 pub mod wiring;
 pub mod workers;

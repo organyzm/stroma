@@ -1,0 +1,56 @@
+# MAS of the Stroma test bench (rendered by bench/scripts/install.sh). Sign-in by password; accounts are created
+# by the bench scripts only (no self-registration). Element registers itself as a client (dynamic registration).
+http:
+  public_base: https://auth.${STROMA_BENCH_DOMAIN}/
+  issuer: https://auth.${STROMA_BENCH_DOMAIN}/
+  trusted_proxies: ["192.168.0.0/16", "172.16.0.0/12", "10.0.0.0/8", "127.0.0.1/8", "fd00::/8", "::1/128"]
+  listeners:
+    - name: web
+      resources:
+        - name: discovery
+        - name: human
+        - name: oauth
+        - name: compat
+        - name: graphql
+        - name: assets
+        - name: health
+      binds:
+        - address: "[::]:8080"
+database:
+  uri: postgresql://bench:${POSTGRES_PASSWORD}@postgres/mas
+  max_connections: 5
+email:
+  from: '"Stroma bench" <noreply@${STROMA_BENCH_DOMAIN}>'
+  reply_to: '"Stroma bench" <noreply@${STROMA_BENCH_DOMAIN}>'
+  transport: smtp
+  mode: plain
+  hostname: mailpit
+  port: 1025
+passwords:
+  enabled: true
+  minimum_complexity: 3
+  schemes:
+    - version: 1
+      algorithm: argon2id
+account:
+  password_registration_enabled: false
+  password_recovery_enabled: false
+  email_change_allowed: false
+  displayname_change_allowed: true
+  password_change_allowed: true
+  account_deactivation_allowed: false
+# The series signs five accounts in from the same address within seconds.
+rate_limiting:
+  login:
+    per_ip: {burst: 60, per_second: 1}
+    per_account: {burst: 20, per_second: 1}
+matrix:
+  kind: synapse
+  homeserver: ${STROMA_BENCH_DOMAIN}
+  endpoint: http://synapse:8008/
+  secret: ${MAS_SYNAPSE_SECRET}
+secrets:
+  encryption: ${MAS_ENCRYPTION_SECRET}
+  keys:
+    - kid: bench-rsa
+      key_file: /config/signing.key

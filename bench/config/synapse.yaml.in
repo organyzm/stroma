@@ -1,0 +1,53 @@
+# Synapse of the Stroma test bench (rendered by bench/scripts/install.sh). One server, federation off.
+# Accounts and sign-in belong to MAS; Stroma is the application service in stroma-registration.yaml.
+server_name: ${STROMA_BENCH_DOMAIN}
+public_baseurl: https://matrix.${STROMA_BENCH_DOMAIN}/
+pid_file: /data/homeserver.pid
+report_stats: false
+listeners:
+  - port: 8008
+    type: http
+    tls: false
+    x_forwarded: true
+    bind_addresses: ["0.0.0.0"]
+    resources:
+      - names: [client]
+        compress: false
+database:
+  name: psycopg2
+  args:
+    user: bench
+    password: ${POSTGRES_PASSWORD}
+    database: synapse
+    host: postgres
+    cp_min: 1
+    cp_max: 5
+log_config: /config/log.yaml
+media_store_path: /data/media_store
+signing_key_path: /config/signing.key
+macaroon_secret_key: ${SYNAPSE_MACAROON_SECRET}
+form_secret: ${SYNAPSE_FORM_SECRET}
+# One server for now (decision of 2026-12-07): no federation listener, no remote server allowed.
+federation_domain_whitelist: []
+trusted_key_servers: []
+suppress_key_server_warning: true
+allow_public_rooms_over_federation: false
+enable_registration: false
+matrix_authentication_service:
+  enabled: true
+  endpoint: http://mas:8080/
+  secret: ${MAS_SYNAPSE_SECRET}
+user_directory:
+  enabled: true
+  search_all_users: true
+presence:
+  enabled: false
+url_preview_enabled: false
+max_upload_size: 20M
+caches:
+  global_factor: 0.5
+rc_message: {per_second: 20, burst_count: 200}
+rc_room_creation: {per_second: 5, burst_count: 50}
+rc_joins: {local: {per_second: 10, burst_count: 100}}
+app_service_config_files: [/config/stroma-registration.yaml]
+default_room_version: "12"
