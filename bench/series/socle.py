@@ -73,20 +73,24 @@ def main():
         s1, _ = bob.call("space.create", {"name": "Bob in Web %s" % RUN, "kind": "task", "parent": web})
         s2, out2 = bob.call("space.create", {"name": "Bob in Dupont %s" % RUN, "kind": "task", "parent": dupont})
         why = az.can(bob, bob.id, "contribute", dupont)
+        # Bob does not see Dupont (his role holds on Web only): the API answers 404 rather than a reason.
         check("S1", "scope here: Bob, crew of Web, creates in Web; refused in Dupont below it, the reason says his role "
-              "holds on Web only",
-              s1 == 200 and s2 == 403 and "holds there only" in out2.get("error", "") and why.get("allowed") is False,
+              "holds on Web only; Dupont is not even visible to him",
+              s1 == 200 and s2 == 403 and "holds there only" in out2.get("error", "")
+              and (why.get("allowed") is False or why.get("status") == 404),
               (s1, s2, out2, why))
 
         # S2-S3: members here, levels.
         alice.call("role.grant", {"node": circle, "user": bob.id, "role": "crew"})
         alice.call("role.grant", {"node": acme, "user": carla.id, "role": "member"})
-        bob_in = b.wait_for(lambda: membership(bob, circle_room, bob.id) in ("invite", "join"), 60, 1)
-        g.accept(bob, circle_room)
-        carla_web = b.wait_for(lambda: membership(carla, web_room, carla.id) == "invite", 60, 1)
+        # Invitations sent by Stroma, as Stroma's journal of events has them (an invited person cannot read the
+        # room's state yet).
+        bob_in = b.wait_for(lambda: az.stroma_invites(circle_room, bob.id) > 0, 60, 1)
+        carla_web = b.wait_for(lambda: az.stroma_invites(web_room, carla.id) > 0, 60, 1)
         time.sleep(3)
-        carla_circle = membership(bob, circle_room, carla.id)
-        alice_circle = membership(bob, circle_room, alice.id)
+        carla_circle = az.stroma_invites(circle_room, carla.id) or None
+        alice_circle = az.stroma_invites(circle_room, alice.id) or None
+        g.accept(bob, circle_room)
         check("S2", "members here: Bob (crew of Circle) invited to Circle's room; Carla (member of Acme) not, though "
               "invited to Web's (team); Alice (owner above) not invited either",
               bob_in and carla_web and carla_circle is None and alice_circle is None,
