@@ -1,0 +1,55 @@
+# SPDX-License-Identifier: Apache-2.0
+# Tests of a model whose roles hold on their node only (`roles.<r>.scope: here`, oz-stroma-02):
+# a member of a team is not a member of its projects; the owner still holds below. Same
+# tree as default.tests.yaml (the harness also moves dupont under ops and compares OpenFGA).
+model: test/scoped
+model_yaml: |
+  name: test/scoped
+  version: 1
+  extends: stroma/default
+  roles:
+    member: {scope: here}
+    guest: {scope: here}
+tree:
+  acme: null
+  web: acme
+  clients: web
+  dupont: clients
+  maquettes: dupont
+  ops: acme
+  shared: web
+  other: null
+second_parents:
+  shared: ops
+roles:
+  - {node: acme, user: "@alice:acme.example", role: owner}
+  - {node: web, user: "@bob:acme.example", role: member}
+  - {node: web, user: "@carla:acme.example", role: guest}
+  - {node: ops, user: "@dan:acme.example", role: guest}
+  - {node: clients, user: "@zoe:partner.example:8448", role: member}
+  - {node: maquettes, user: "@zoe:partner.example:8448", role: guest}
+visibility:
+  ops: internal
+checks:
+  # A member of Web contributes in Web, not in Clients below it.
+  - {user: "@bob:acme.example", permission: contribute, node: web, allowed: true}
+  - {user: "@bob:acme.example", permission: contribute, node: clients, allowed: false}
+  - {user: "@bob:acme.example", permission: view, node: clients, allowed: false}
+  - {user: "@bob:acme.example", permission: contribute, node: maquettes, allowed: false}
+  # A guest of Web sees Web only.
+  - {user: "@carla:acme.example", permission: view, node: web, allowed: true}
+  - {user: "@carla:acme.example", permission: view, node: clients, allowed: false}
+  # The owner of the root holds everywhere below (owner is always scope below).
+  - {user: "@alice:acme.example", permission: manage, node: maquettes, allowed: true}
+  - {user: "@alice:acme.example", permission: contribute, node: clients, allowed: true}
+  # Ops is internal: every member of Acme sees it, a role of scope here included.
+  - {user: "@bob:acme.example", permission: view, node: ops, allowed: true}
+  - {user: "@bob:acme.example", permission: contribute, node: ops, allowed: false}
+  # Two roles on one path: Zoe is member of Clients and guest of Maquettes, nothing between.
+  - {user: "@zoe:partner.example:8448", permission: contribute, node: clients, allowed: true}
+  - {user: "@zoe:partner.example:8448", permission: view, node: dupont, allowed: false}
+  - {user: "@zoe:partner.example:8448", permission: view, node: maquettes, allowed: true}
+  - {user: "@zoe:partner.example:8448", permission: contribute, node: maquettes, allowed: false}
+  # A node with two parents: a role of scope here on one parent does not reach it.
+  - {user: "@bob:acme.example", permission: contribute, node: shared, allowed: false}
+  - {user: "@dan:acme.example", permission: view, node: shared, allowed: true}

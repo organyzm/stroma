@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! The actions of roles and visibility (`role.grant`, `role.revoke`,
-//! `space.set_visibility`), run by the `authz` executor through the same
+//! `space.set_visibility`) and entering a room on demand (`space.join`),
+//! run by the `authz` executor through the same
 //! write path as every action: catalog, schema, Authorizer, Gate, journal.
 //! Each write is one transaction with its journal entry
 //! ([`AuthzStore::write`](crate::store::AuthzStore::write)).
@@ -13,7 +14,7 @@ use stroma_actions::{
     Catalog, CatalogError, ExecCall, ExecError, ExecMode, ExecOutput, Executor, ExecutorRef,
 };
 use stroma_graph::ports::store::{JournalEntry, StoreError};
-use stroma_graph::{NodeRef, UserId};
+use stroma_graph::{Hydration, NodeRef, RoomOrigin, UserId};
 
 use crate::Authz;
 use crate::model::Visibility;
@@ -22,11 +23,12 @@ use crate::store::{AuthzError, Write, WriteCtx};
 pub const ROLE_GRANT: &str = "role.grant";
 pub const ROLE_REVOKE: &str = "role.revoke";
 pub const SPACE_SET_VISIBILITY: &str = "space.set_visibility";
+pub const SPACE_JOIN: &str = "space.join";
 /// Name of the executor in the catalog.
 pub const EXECUTOR: &str = "authz";
 
 /// Schemas of the actions of this crate, embedded at build time.
-pub const AUTHZ_SCHEMAS: [(&str, &str); 3] = [
+pub const AUTHZ_SCHEMAS: [(&str, &str); 4] = [
     (
         ROLE_GRANT,
         include_str!("../../../schemas/actions/role.grant.json"),
@@ -38,6 +40,10 @@ pub const AUTHZ_SCHEMAS: [(&str, &str); 3] = [
     (
         SPACE_SET_VISIBILITY,
         include_str!("../../../schemas/actions/space.set_visibility.json"),
+    ),
+    (
+        SPACE_JOIN,
+        include_str!("../../../schemas/actions/space.join.json"),
     ),
 ];
 
@@ -72,6 +78,101 @@ fn field<'a>(input: &'a Value, name: &str) -> Result<&'a str, ExecError> {
         .ok_or_else(|| ExecError::Invalid(format!("{name} is required")))
 }
 
+impl AuthzExecutor {
+    /// `space.join`: the caller is invited to the room of the node (the
+    /// Authorizer checked that a role of theirs holds there).
+    async fn join(
+        &self,
+        call: &ExecCall,
+        mode: ExecMode,
+        journal: &JournalEntry,
+        node: &stroma_graph::Node,
+    ) -> Result<ExecOutput, ExecError> {
+        let (room, origin) = match &node.hydration {
+            Hydration::Ready { room_id, origin } => (room_id.clone(), *origin),
+            _ => {
+                return Err(ExecError::Invalid(format!(
+                    "{} has no room yet: open it first (space.hydrate)",
+                    node.name
+                )));
+            }
+        };
+        if origin != RoomOrigin::Created {
+            return Err(ExecError::Invalid(format!(
+                "the room of {} was adopted: its administrators invite",
+                node.name
+            )));
+        }
+        let archived = {
+            let mut tx = self.authz.engine.graph.begin().await?;
+            let a = node.archived || tx.has_archived_ancestor(&node.key).await?;
+            tx.rollback().await?;
+            a
+        };
+        if archived {
+            return Err(ExecError::Invalid(format!(
+                "{} is archived: nobody enters its room",
+                node.name
+            )));
+        }
+        let user = &call.actor.user;
+        let mut output = json!({
+            "node": node.id().to_string(), "room": room.as_str(), "user": user.as_str(),
+        });
+        if mode == ExecMode::DryRun {
+            return Ok(ExecOutput {
+                node: Some(node.id()),
+                changes: Vec::new(),
+                output,
+            });
+        }
+        let Some(matrix) = self.authz.matrix() else {
+            return Err(ExecError::Failed("no Matrix connection".into()));
+        };
+        let state = matrix
+            .room_state(&room)
+            .await
+            .map_err(|e| ExecError::Failed(e.to_string()))?;
+        let now = state
+            .iter()
+            .find(|e| e.event_type == "m.room.member" && e.state_key == user.as_str())
+            .and_then(|e| e.content.get("membership"))
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        let invited = match now.as_deref() {
+            Some("join" | "invite") => false,
+            Some("ban") => {
+                return Err(ExecError::Invalid(format!(
+                    "{user} is banned from the room of {}",
+                    node.name
+                )));
+            }
+            _ => {
+                matrix
+                    .invite(&room, user)
+                    .await
+                    .map_err(|e| ExecError::Failed(e.to_string()))?;
+                tracing::info!(room = %room, user = %user, node = %node.key, "authz: invited (on demand)");
+                true
+            }
+        };
+        output["invited"] = json!(invited);
+        output["membership"] = json!(if invited {
+            "invite"
+        } else {
+            now.as_deref().unwrap_or("invite")
+        });
+        let mut entry = journal.clone();
+        entry.output = Some(output.clone());
+        stroma_actions::journal::record(self.authz.engine.graph.as_ref(), &entry).await?;
+        Ok(ExecOutput {
+            node: Some(node.id()),
+            changes: Vec::new(),
+            output,
+        })
+    }
+}
+
 #[async_trait]
 impl Executor for AuthzExecutor {
     async fn execute(
@@ -92,6 +193,9 @@ impl Executor for AuthzExecutor {
             tx.rollback().await?;
             node.ok_or_else(|| ExecError::NotFound(r.to_string()))?
         };
+        if call.action == SPACE_JOIN {
+            return self.join(call, mode, journal, &node).await;
+        }
         let user = || {
             UserId::parse(field(&call.input, "user")?)
                 .map_err(|e| ExecError::Invalid(e.to_string()))

@@ -34,11 +34,15 @@ impl Authz {
         };
         let keys = path.keys();
         let lost_set: BTreeSet<&NodeKey> = lost.iter().collect();
+        // A role of `scope: here` given above never reaches the moved node.
+        let reaches =
+            |g: &crate::store::Grant| g.node == *key || self.model().scope_of(&g.role).is_below();
         let before: BTreeSet<UserId> = self
             .store()
             .grants_on(&keys)
             .await?
             .into_iter()
+            .filter(|g| reaches(g))
             .map(|g| g.user)
             .collect();
         let kept: Vec<NodeKey> = keys
@@ -52,6 +56,7 @@ impl Authz {
             .grants_on(&kept)
             .await?
             .into_iter()
+            .filter(|g| reaches(g))
             .map(|g| g.user)
             .collect();
         let losing: BTreeSet<UserId> = before.difference(&after).cloned().collect();

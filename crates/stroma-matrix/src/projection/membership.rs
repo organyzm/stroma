@@ -4,8 +4,9 @@
 //! stroma-authz). Rooms stay `invite` (D16): @stroma invites them and gives
 //! level 50 to those who moderate (owners).
 //!
-//! - A new or moved room: its audience is invited, moderators set
-//!   ([`invite_missing`]). Reconciliation never invites: someone who left a
+//! - A new or moved room: its audience is invited (for a kind of
+//!   `members: here`, only those with a role on the node itself; the others
+//!   enter on demand, `space.join`), moderators set ([`invite_missing`]). Reconciliation never invites: someone who left a
 //!   room is not brought back.
 //! - Roles given or removed: stroma-authz (`rooms.rs`) invites and removes
 //!   the people concerned.
@@ -76,7 +77,7 @@ pub async fn invite_missing(
         .audience(node)
         .await
         .map_err(|e| SyncError::Other(e.to_string()))?;
-    for user in &audience.members {
+    for user in audience.to_invite() {
         if user.as_str() == me
             || matches!(
                 membership_of(state, user.as_str()),

@@ -16,10 +16,22 @@ use stroma_graph::{NodeKey, UserId};
 /// The people who belong in the room of a node.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Audience {
-    /// Everyone with a role on the node or above it.
+    /// Everyone with a role that holds on the node (on it, or above it for a
+    /// role of `scope: below`): who may be in its room.
     pub members: BTreeSet<UserId>,
     /// Those among them who moderate the room (power level 50).
     pub moderators: BTreeSet<UserId>,
+    /// Those Stroma invites by itself, when not every member (a kind of
+    /// `members: here`: those with a role on the node itself; the others
+    /// enter on demand, `space.join`). `None`: every member.
+    pub invited: Option<BTreeSet<UserId>>,
+}
+
+impl Audience {
+    /// Who Stroma invites to the room by itself.
+    pub fn to_invite(&self) -> &BTreeSet<UserId> {
+        self.invited.as_ref().unwrap_or(&self.members)
+    }
 }
 
 /// Why a permission holds, or not.

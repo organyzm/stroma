@@ -9,7 +9,9 @@
 //! - an agent never approves (permission `approve`);
 //! - leaving one's own role is always allowed (`role.revoke` of oneself),
 //!   except for the last owner of a root (the executor refuses it);
-//! - adopting a room also needs level 50 in that room (its admins decide).
+//! - adopting a room also needs level 50 in that room (its admins decide);
+//! - entering a room on demand (`space.join`) needs a role that holds on
+//!   its node (visibility alone lets one see, not enter).
 //!
 //! Creating at the top level is open to every signed-in person, who becomes
 //! the owner of the new root. Any failure to read refuses (fails closed).
@@ -21,7 +23,7 @@ use stroma_graph::actions::SPACE_ADOPT;
 use stroma_graph::{RoomId, UserId};
 
 use crate::Authz;
-use crate::executor::{ROLE_GRANT, ROLE_REVOKE};
+use crate::executor::{ROLE_GRANT, ROLE_REVOKE, SPACE_JOIN};
 use crate::store::AuthzError;
 
 /// Level needed in a room to adopt it.
@@ -92,6 +94,28 @@ impl Authz {
                         mine.unwrap_or_else(|| "no role".into())
                     )));
                 }
+            }
+        }
+        if req.action == SPACE_JOIN
+            && let Some(node) = req
+                .targets
+                .iter()
+                .find(|t| t.role == "node")
+                .and_then(|t| t.node.clone())
+        {
+            // Entering a room on demand: only who belongs there (a role that
+            // holds on the node), never by visibility alone.
+            let audience = self.engine.audience(&node).await?;
+            if !audience.members.contains(user) {
+                let ex = self.engine.explain(user, "view", &node).await?;
+                let why = if ex.allowed {
+                    format!("{user} may see it ({}) but has no role there", ex.reason)
+                } else {
+                    ex.reason
+                };
+                return Ok(Some(format!(
+                    "{why}: entering its room needs a role there or above (ask for one: access.request)"
+                )));
             }
         }
         if req.action == SPACE_ADOPT {

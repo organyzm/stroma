@@ -113,6 +113,12 @@ impl Authz {
         }
     }
 
+    /// The active kinds, when they are not the model's (`members:` of a kind).
+    pub fn with_kinds(mut self, kinds: Arc<dyn stroma_graph::ports::kinds::KindSource>) -> Self {
+        self.engine.kinds = Some(kinds);
+        self
+    }
+
     pub fn model(&self) -> &Model {
         &self.engine.model
     }

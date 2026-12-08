@@ -369,6 +369,7 @@ impl StaticAccess {
             .unwrap_or_else(std::sync::PoisonError::into_inner) = stroma_actions::Audience {
             members: parse(members),
             moderators: parse(moderators),
+            invited: None,
         };
     }
 }

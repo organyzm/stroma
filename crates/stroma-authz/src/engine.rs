@@ -4,8 +4,9 @@
 //!
 //! The same rules as the compiled OpenFGA model ([`crate::compile`]):
 //!
-//! - a role given on a node holds on it and everything below it; a role
-//!   holds the roles it includes;
+//! - a role given on a node holds on it and everything below it (on that
+//!   node only for a role of `scope: here`); a role holds the roles it
+//!   includes;
 //! - a permission holds when one of its roles does, or, for the permissions
 //!   visibility opens (`view`), when the node is public, or internal and the
 //!   person is an *insider* of one of its roots (has a role somewhere in that
@@ -18,6 +19,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::sync::Arc;
 
 use stroma_actions::{AccessError, Audience, Explanation};
+use stroma_graph::kinds::MembersPolicy;
+use stroma_graph::ports::kinds::KindSource;
 use stroma_graph::ports::store::{GraphStore, GraphTx, StoreError};
 use stroma_graph::{Node, NodeKey, UserId};
 
@@ -109,6 +112,8 @@ pub struct Engine {
     pub model: Arc<Model>,
     pub graph: Arc<dyn GraphStore>,
     pub store: Arc<dyn AuthzStore>,
+    /// The active kinds (`members:` of a kind); else the model's kinds.
+    pub kinds: Option<Arc<dyn KindSource>>,
 }
 
 fn levels(d: usize) -> String {
@@ -125,7 +130,21 @@ impl Engine {
             model,
             graph,
             store,
+            kinds: None,
         }
+    }
+
+    /// Who Stroma invites to the room of a node of this kind by itself.
+    fn members_policy(&self, node: &Node) -> MembersPolicy {
+        let def = match &self.kinds {
+            Some(k) => k.kind_set().get(&node.kind).map(|d| d.members),
+            None => self
+                .model
+                .kinds
+                .as_ref()
+                .and_then(|k| k.get(&node.kind).map(|d| d.members)),
+        };
+        def.unwrap_or_default()
     }
 
     pub async fn path(&self, key: &NodeKey) -> Result<Option<Path>, AuthzError> {
@@ -196,6 +215,7 @@ impl Engine {
                 continue;
             }
             if let Some((_, d)) = p.get(&g.node)
+                && self.model.reaches(&g.role, d)
                 && best.is_none_or(|(_, bd)| d < bd)
             {
                 best = Some((g, d));
@@ -244,6 +264,12 @@ impl Engine {
             .filter_map(|g| p.get(&g.node).map(|(n, d)| (g, n, d)))
             .min_by_key(|(_, _, d)| *d)
         {
+            Some((g, n, d)) if !self.model.reaches(&g.role, d) => format!(
+                "{user} has {} on {} ({}), which holds there only, not below; {permission} needs {need} here",
+                g.role,
+                n.name,
+                levels(d)
+            ),
             Some((g, n, d)) => format!(
                 "{user} has {} on {} ({}); {permission} needs {need}",
                 g.role,
@@ -277,6 +303,10 @@ impl Engine {
             .await?
             .into_iter()
             .filter(|g| g.user == *user)
+            .filter(|g| {
+                p.get(&g.node)
+                    .is_some_and(|(_, d)| self.model.reaches(&g.role, d))
+            })
             .map(|g| g.role)
             .collect();
         Ok(self
@@ -286,18 +316,35 @@ impl Engine {
             .find(|r| roles.iter().any(|h| self.model.includes(h, r))))
     }
 
-    /// Who belongs in the room of `key`: everyone with a role on it or
-    /// above; moderators: those holding `moderate`.
+    /// Who belongs in the room of `key`: everyone with a role that holds on
+    /// it (given on it, or above it for a role of `scope: below`);
+    /// moderators: those holding `moderate`. For a kind of `members: here`,
+    /// Stroma invites by itself only those with a role on the node itself;
+    /// the others may enter on demand (`space.join`).
     pub async fn audience(&self, key: &NodeKey) -> Result<Audience, AuthzError> {
         let Some(p) = self.path(key).await? else {
             return Ok(Audience::default());
         };
         let mut out = Audience::default();
+        let here_only = self.members_policy(&p.node) == MembersPolicy::Here;
+        let mut invited = std::collections::BTreeSet::new();
         for g in self.store.grants_on(&p.keys()).await? {
+            let Some((_, d)) = p.get(&g.node) else {
+                continue;
+            };
+            if !self.model.reaches(&g.role, d) {
+                continue;
+            }
             if self.model.role_has(&g.role, "moderate") {
                 out.moderators.insert(g.user.clone());
             }
+            if d == 0 {
+                invited.insert(g.user.clone());
+            }
             out.members.insert(g.user);
+        }
+        if here_only {
+            out.invited = Some(invited);
         }
         Ok(out)
     }
@@ -314,12 +361,17 @@ impl Engine {
         let mut tx = self.graph.begin().await?;
         let mine = self.store.grants_of(user).await?;
         let mut my_roots: BTreeSet<NodeKey> = BTreeSet::new();
+        let mut expanded: BTreeSet<NodeKey> = BTreeSet::new();
         for g in &mine {
             if let Some(p) = path(tx.as_mut(), &g.node).await? {
                 my_roots.extend(p.roots());
             }
-            if viewers.contains(&g.role) && seen.insert(g.node.clone()) {
-                seen.extend(tx.descendants(&g.node).await?);
+            if viewers.contains(&g.role) {
+                seen.insert(g.node.clone());
+                // `scope: here`: the node only.
+                if self.model.scope_of(&g.role).is_below() && expanded.insert(g.node.clone()) {
+                    seen.extend(tx.descendants(&g.node).await?);
+                }
             }
         }
         if opens_view {

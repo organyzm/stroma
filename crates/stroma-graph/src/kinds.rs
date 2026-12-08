@@ -35,6 +35,24 @@ pub enum HydratePolicy {
     Never,
 }
 
+/// Who Stroma invites to the room of a node of this kind.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MembersPolicy {
+    /// Everyone with a role that holds on the node, given there or above.
+    #[default]
+    Inherited,
+    /// Only those with a role given on the node itself; the others who hold a
+    /// role there (from above) may enter on demand (`space.join`).
+    Here,
+}
+
+impl MembersPolicy {
+    pub fn is_inherited(&self) -> bool {
+        *self == Self::Inherited
+    }
+}
+
 /// One kind.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -52,6 +70,9 @@ pub struct KindDef {
     /// Encrypted room. Default: true for `room: room`, false for spaces.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub encrypted: Option<bool>,
+    /// Who Stroma invites to the room (`inherited` | `here`).
+    #[serde(default, skip_serializing_if = "MembersPolicy::is_inherited")]
+    pub members: MembersPolicy,
 }
 
 impl KindDef {

@@ -50,6 +50,30 @@ impl Visibility {
     }
 }
 
+/// Where a role given on a node holds (`roles.<r>.scope`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Scope {
+    /// On the node and everything below it (the default).
+    #[default]
+    Below,
+    /// On that node only: a member of a team is not a member of its projects.
+    Here,
+}
+
+impl Scope {
+    pub fn is_below(&self) -> bool {
+        *self == Self::Below
+    }
+
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Below => "below",
+            Self::Here => "here",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RoleDef {
@@ -58,6 +82,10 @@ pub struct RoleDef {
     /// Roles this one includes (an owner is also a member…).
     #[serde(default)]
     pub includes: Vec<String>,
+    /// `below` (default): the role holds on the node and everything below
+    /// it; `here`: on that node only. The owner is always `below`.
+    #[serde(default, skip_serializing_if = "Scope::is_below")]
+    pub scope: Scope,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -247,6 +275,10 @@ impl Model {
             if !def.summary.is_empty() {
                 e.summary = def.summary;
             }
+            // A model may narrow where a role holds (`scope: here`).
+            if !def.scope.is_below() {
+                e.scope = def.scope;
+            }
             for i in def.includes {
                 if !e.includes.contains(&i) {
                     e.includes.push(i);
@@ -306,6 +338,11 @@ impl Model {
                     return err(format!("role {r} includes unknown role {i}"));
                 }
             }
+        }
+        if self.roles.get(OWNER).is_some_and(|d| !d.scope.is_below()) {
+            return err(
+                "the owner role holds below (scope: below): every node keeps an owner".into(),
+            );
         }
         for r in self.roles.keys() {
             if self.includes_strictly(r, r) {
@@ -418,6 +455,16 @@ impl Model {
 
     pub fn has_role(&self, r: &str) -> bool {
         self.roles.contains_key(r)
+    }
+
+    /// Where a role holds (`below` for an unknown role: it holds nowhere anyway).
+    pub fn scope_of(&self, role: &str) -> Scope {
+        self.roles.get(role).map(|d| d.scope).unwrap_or_default()
+    }
+
+    /// Whether a role given `distance` levels above a node (0: on it) holds there.
+    pub fn reaches(&self, role: &str, distance: usize) -> bool {
+        distance == 0 || self.scope_of(role).is_below()
     }
 
     /// Every role that holds `permission` (directly or by including a role that does).

@@ -2,7 +2,8 @@
 # stroma/default: the authorization model every Stroma starts from (stroma-authz, 04).
 #
 # A role given on a node holds on that node and everything below it (the ancestors
-# table: one lookup at any depth). A model of your own starts with
+# table: one lookup at any depth); a model may narrow a role to the node it is
+# given on: `roles: {member: {scope: here}}` (the owner always holds below). A model of your own starts with
 # `extends: stroma/default` and may only add: roles, roles to a permission,
 # permissions, actions. These rules cannot be changed by a model:
 #   - every root always has an owner (the last owner of a root cannot be removed;
@@ -57,6 +58,9 @@ actions:
   space.hydrate: {node: contribute}
   space.adopt: {parent: contribute}
   space.set_visibility: {node: manage}
+  # Enter the room of a space on demand (kinds of `members: here`); the core also
+  # asks for a role that holds there, given on it or above.
+  space.join: {node: view}
   role.grant: {node: grant}
   role.revoke: {node: manage}
   # Declared for the chantiers that add them (requests, approval, capabilities, MCP).

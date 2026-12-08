@@ -14,6 +14,7 @@
 //!     define owner: owner_here or owner_here from ancestor
 //!     define member_here: [user]
 //!     define member: member_here or member_here from ancestor or owner
+//!     define guest: guest_here or member     # a role of `scope: here`
 //!     …
 //!     define insider: [user]            # roots: anyone with a role in the tree
 //!     define public: [user:*]
@@ -52,7 +53,11 @@ pub fn compile(model: &Model) -> Value {
         let here = format!("{role}_here");
         relations.insert(here.clone(), json!({ "this": {} }));
         meta.insert(here.clone(), direct("user"));
-        let mut children = vec![computed(&here), from("ancestor", &here)];
+        // `scope: here`: given on this node only, never from an ancestor.
+        let mut children = vec![computed(&here)];
+        if model.scope_of(role).is_below() {
+            children.push(from("ancestor", &here));
+        }
         // Roles that directly include this one hold it too.
         for (other, def) in &model.roles {
             if def.includes.contains(role) {
@@ -128,6 +133,28 @@ mod tests {
             json!({ "directly_related_user_types": [{ "type": "user", "wildcard": {} }] })
         );
         assert_eq!(
+            fingerprint(&c),
+            fingerprint(&compile(&Model::default_model()))
+        );
+    }
+
+    #[test]
+    fn a_role_of_scope_here_is_not_inherited() {
+        let m =
+            Model::from_yaml("name: x\nextends: stroma/default\nroles:\n  member: {scope: here}\n")
+                .unwrap();
+        let c = compile(&m);
+        let r = &c["type_definitions"][1]["relations"];
+        // member: here, or owner (which is inherited); never from an ancestor.
+        assert_eq!(
+            r["member"],
+            json!({ "union": { "child": [
+                { "computedUserset": { "relation": "member_here" } },
+                { "computedUserset": { "relation": "owner" } }
+            ] } })
+        );
+        assert_eq!(r["owner"]["union"]["child"].as_array().unwrap().len(), 2);
+        assert_ne!(
             fingerprint(&c),
             fingerprint(&compile(&Model::default_model()))
         );

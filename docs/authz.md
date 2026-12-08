@@ -45,6 +45,11 @@ owner when it has none (outbox subscriber `owners`, also run before each decisio
 ## Evaluation
 
 - A role given on a node holds on it and everything below; a role holds the roles it includes.
+- **Scope of a role** (`roles.<r>.scope: below | here`, default `below`, oz-stroma-02): a role of `scope: here`
+  holds on the node it is given on only (a member of a team is not a member of its projects). A model may narrow
+  a role it extends; the owner always holds below (every node keeps an owner). In OpenFGA such a role has no
+  `from ancestor` branch (`member: member_here or owner`); a refusal says so (`member on Web (1 level above), which
+  holds there only, not below`). Tests: `models/scoped.tests.yaml`, same harness as `default.tests.yaml`.
 - A permission holds when one of its roles does; `view` is also opened by **visibility**: `public` (every
   signed-in person), `internal` (the **members of the root**: anyone with a role somewhere in that root's
   tree, from any homeserver; never "accounts of our server"), `private` (default). A node is as open as the
@@ -86,6 +91,14 @@ people with a role on the node or above it belong in its room; those holding `mo
 given or removed (that person, in the rooms of the node and below), a move or a parent added or removed (the
 people with a role on the ancestors gained or lost, in the moved rooms). New rooms get their audience from the
 projection. Nobody is invited to an archived room. Adopted rooms keep their members.
+
+**Members of a kind** (`members: inherited | here` in the kind set, default `inherited`, oz-stroma-02): with
+`here`, Stroma invites to the room of a node only the people with a role given **on that node**; the others whose
+role holds there (an owner of the organisation, above) are not invited (no 200 invitations for an owner of a root
+of 200 rooms) but **belong**: they keep their level (moderators), are never removed, and enter **on demand** with
+`space.join {node}` (the app's "Open" button): Stroma invites them. `space.join` is refused to anyone without a
+role that holds there (visibility alone lets one see, not enter), for a node without a room (`space.hydrate`
+first), an archived one or an adopted room (its admins invite).
 
 **Correction after the fact** (what power levels cannot block, spike stroma-00): a moderator may invite anyone
 (`invite` 50, D23); a person without a role invited to, or joining, a room @stroma created is removed with the

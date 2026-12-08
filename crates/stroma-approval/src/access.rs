@@ -193,6 +193,7 @@ mod tests {
                     .map(|u| UserId::parse(u).unwrap())
                     .collect(),
                 moderators: BTreeSet::new(),
+                invited: None,
             })
         }
         async fn explain(

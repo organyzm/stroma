@@ -1,0 +1,225 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! The generic rules Organyzm needs (oz-stroma-02), over memory: roles of
+//! `scope: here`, kinds of `members: here`, entering a room on demand
+//! (`space.join`).
+
+mod common;
+
+use std::sync::Arc;
+
+use common::{Stores, create, user};
+use serde_json::{Value, json};
+use stroma_actions::{CallOutcome, CallRequest, Catalog, ExecutorRef, Pipeline};
+use stroma_authz::executor::{AuthzExecutor, EXECUTOR};
+use stroma_authz::rooms::Rooms;
+use stroma_authz::{Authz, Model, Write, WriteCtx};
+use stroma_graph::ports::kinds::StaticKinds;
+use stroma_graph::{Actor, KindSet, NodeKey, RoomId, RoomOrigin};
+use stroma_matrix::MatrixApi;
+use stroma_matrix::testing::FakeMatrix;
+
+const ALICE: &str = "@alice:acme.example";
+const BOB: &str = "@bob:acme.example";
+const CARLA: &str = "@carla:acme.example";
+const DAN: &str = "@dan:acme.example";
+
+/// The kind of the tests (`n`), whose rooms only invite the roles given there.
+fn kinds_here() -> KindSet {
+    KindSet::from_yaml("name: any\nversion: 1\nkinds:\n  n: {room: space, hydrate: on_demand, root: true, children: [\"*\"], members: here}\n").unwrap()
+}
+
+fn scoped() -> Model {
+    Model::from_yaml(
+        "name: test/scoped\nextends: stroma/default\nroles:\n  member: {scope: here}\n  guest: {scope: here}\n",
+    )
+    .unwrap()
+}
+
+fn authz(s: &Stores, matrix: Arc<dyn MatrixApi>, kinds: KindSet) -> Arc<Authz> {
+    Arc::new(
+        Authz::new(
+            scoped(),
+            s.graph.clone(),
+            s.feed.clone(),
+            s.authz.clone(),
+            None,
+            Some(matrix),
+        )
+        .with_kinds(Arc::new(StaticKinds::new(kinds))),
+    )
+}
+
+fn pipeline(a: &Arc<Authz>, s: &Stores) -> Pipeline {
+    let mut catalog = Catalog::builtin().unwrap();
+    stroma_authz::executor::register(&mut catalog).unwrap();
+    Pipeline::builder(
+        catalog,
+        s.graph.clone(),
+        Arc::new(StaticKinds::new(common::kinds())),
+    )
+    .authorizer(a.clone())
+    .executor(
+        ExecutorRef(EXECUTOR.into()),
+        Arc::new(AuthzExecutor::new(a.clone())),
+    )
+    .build()
+    .unwrap()
+}
+
+async fn call(p: &Pipeline, who: &str, action: &str, input: Value) -> Result<Value, String> {
+    match p
+        .call(CallRequest {
+            actor: Actor::person(user(who)),
+            action: action.into(),
+            input,
+        })
+        .await
+    {
+        Ok(CallOutcome::Done { output, .. }) => Ok(output),
+        Ok(other) => Err(format!("{other:?}")),
+        Err(f) => Err(f.to_string()),
+    }
+}
+
+async fn room_for(s: &Stores, m: &FakeMatrix, key: &NodeKey) -> RoomId {
+    let room = m
+        .create_room(
+            &json!({"room_version": "12", "creation_content": {"type": "m.space"},
+            "power_level_content_override": {"users": {}}}),
+        )
+        .await
+        .unwrap();
+    let mut tx = s.graph.begin().await.unwrap();
+    stroma_graph::actions::attach_room(tx.as_mut(), key, room.clone(), RoomOrigin::Created, 0)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    room
+}
+
+async fn grant(s: &Stores, node: &NodeKey, who: &str, role: &str) {
+    s.authz
+        .write(
+            &Write::Grant {
+                node: node.clone(),
+                user: user(who),
+                role: role.into(),
+            },
+            &WriteCtx::default(),
+        )
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn roles_of_scope_here_and_rooms_of_members_here() {
+    let mut s = common::mem();
+    let fake = FakeMatrix::new("@stroma:acme.example");
+    let matrix: Arc<dyn MatrixApi> = Arc::new(fake.clone());
+    let a = authz(&s, matrix.clone(), kinds_here());
+    let rooms = Rooms::new(a.clone(), matrix);
+    rooms.run_once(100).await.unwrap();
+    let acme = create(&mut s, ALICE, "Acme", None).await;
+    let web = create(&mut s, ALICE, "Web", Some(&acme)).await;
+    let clients = create(&mut s, ALICE, "Clients", Some(&web)).await;
+    let acme_room = room_for(&s, &fake, &acme).await;
+    let web_room = room_for(&s, &fake, &web).await;
+    let clients_room = room_for(&s, &fake, &clients).await;
+    a.catch_up_owners().await.unwrap();
+    grant(&s, &web, BOB, "member").await;
+    grant(&s, &web, CARLA, "guest").await;
+    rooms.run_once(100).await.unwrap();
+    // Bob, member of Web (scope here): invited to Web only.
+    assert_eq!(
+        fake.membership(web_room.as_str(), BOB).as_deref(),
+        Some("invite")
+    );
+    assert_eq!(fake.membership(clients_room.as_str(), BOB), None);
+    assert_eq!(fake.membership(acme_room.as_str(), BOB), None);
+    // The reason says the role holds on Web only.
+    let ex = a
+        .engine
+        .explain(&user(BOB), "contribute", &clients)
+        .await
+        .unwrap();
+    assert!(!ex.allowed);
+    assert!(ex.reason.contains("holds there only"), "{}", ex.reason);
+    // Audiences: Alice (owner of Acme, below) belongs in Web's room and moderates it,
+    // but the kind invites only the roles given on Web.
+    let aud = a.engine.audience(&web).await.unwrap();
+    assert!(aud.members.contains(&user(ALICE)) && aud.moderators.contains(&user(ALICE)));
+    assert!(!aud.to_invite().contains(&user(ALICE)));
+    assert!(aud.to_invite().contains(&user(BOB)) && aud.to_invite().contains(&user(CARLA)));
+    let aud = a.engine.audience(&clients).await.unwrap();
+    assert!(!aud.members.contains(&user(BOB)));
+    // Alice was not invited to Web's room by a role (she owns Acme, above it).
+    assert_eq!(fake.membership(web_room.as_str(), ALICE), None);
+
+    let p = pipeline(&a, &s);
+    // Allowed: Alice enters Web on demand.
+    let out = call(&p, ALICE, "space.join", json!({"node": web.to_string()}))
+        .await
+        .unwrap();
+    assert_eq!(out["invited"], true, "{out}");
+    assert_eq!(
+        fake.membership(web_room.as_str(), ALICE).as_deref(),
+        Some("invite")
+    );
+    // Again: nothing more to do.
+    let out = call(&p, ALICE, "space.join", json!({"node": web.to_string()}))
+        .await
+        .unwrap();
+    assert_eq!(out["invited"], false, "{out}");
+    // Refused: Bob into Clients (below his role of scope here), Dan anywhere.
+    let e = call(&p, BOB, "space.join", json!({"node": clients.to_string()}))
+        .await
+        .unwrap_err();
+    assert!(e.contains("refused"), "{e}");
+    let e = call(&p, DAN, "space.join", json!({"node": web.to_string()}))
+        .await
+        .unwrap_err();
+    assert!(e.contains("refused"), "{e}");
+    assert_eq!(fake.membership(clients_room.as_str(), BOB), None);
+    // Alice, who entered on demand, is not removed when roles change around her.
+    fake.set_membership(web_room.as_str(), ALICE, "join");
+    grant(&s, &web, DAN, "guest").await;
+    rooms.run_once(100).await.unwrap();
+    assert_eq!(
+        fake.membership(web_room.as_str(), ALICE).as_deref(),
+        Some("join")
+    );
+    // Bob's role removed: removed from Web.
+    s.authz
+        .write(
+            &Write::Revoke {
+                node: web.clone(),
+                user: user(BOB),
+            },
+            &WriteCtx::default(),
+        )
+        .await
+        .unwrap();
+    rooms.run_once(100).await.unwrap();
+    assert_eq!(
+        fake.membership(web_room.as_str(), BOB).as_deref(),
+        Some("leave")
+    );
+    // A node without room: open it first.
+    let bare = create(&mut s, ALICE, "Bare", Some(&web)).await;
+    let e = call(&p, ALICE, "space.join", json!({"node": bare.to_string()}))
+        .await
+        .unwrap_err();
+    assert!(e.contains("no room yet"), "{e}");
+}
+
+#[test]
+fn the_owner_always_holds_below() {
+    let e = Model::from_yaml("name: x\nextends: stroma/default\nroles:\n  owner: {scope: here}\n")
+        .unwrap_err();
+    assert!(e.message.contains("owner"), "{e}");
+    let m = scoped();
+    assert!(m.reaches("owner", 3) && m.reaches("member", 0) && !m.reaches("member", 1));
+    // stroma/default unchanged: every role holds below.
+    let d = Model::default_model();
+    assert!(d.reaches("guest", 5));
+}

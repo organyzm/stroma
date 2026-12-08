@@ -58,6 +58,7 @@ impl Access for Owners {
             .map(user)
             .collect(),
             moderators: [user("@alice:acme.example")].into_iter().collect(),
+            invited: None,
         })
     }
     async fn explain(

@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "SPDX-License-Identifier: Apache-2.0",
+  "title": "space.join",
+  "description": "Enter the room of a space on demand: Stroma invites you when a role of yours holds there (given on it, or above it). For kinds whose rooms only invite the people with a role on the space itself (members: here), e.g. an owner of the organisation opening a team.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["node"],
+  "properties": {
+    "node": { "$ref": "#/$defs/nodeRef" }
+  },
+  "$defs": {
+    "nodeRef": {
+      "type": "string",
+      "description": "A node: slug~key (any current or former slug) or the key alone. The key decides.",
+      "pattern": "^([a-z0-9]+(-[a-z0-9]+)*~)?[0-9a-hjkmnp-tv-z]{4,16}$"
+    }
+  },
+  "x-stroma": {
+    "version": 1,
+    "mutates": true,
+    "targets": [{ "role": "node", "field": "node", "permission": "view" }]
+  }
+}

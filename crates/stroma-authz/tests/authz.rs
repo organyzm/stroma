@@ -42,6 +42,9 @@ struct Check {
 #[derive(Debug, Deserialize)]
 struct ModelTests {
     model: String,
+    /// The model itself, when it is not `stroma/default`.
+    #[serde(default)]
+    model_yaml: Option<String>,
     tree: BTreeMap<String, Option<String>>,
     #[serde(default)]
     second_parents: BTreeMap<String, String>,
@@ -52,6 +55,8 @@ struct ModelTests {
 }
 
 const TESTS: &str = include_str!("../../../models/default.tests.yaml");
+/// A model whose member and guest hold on their node only (`scope: here`).
+const SCOPED_TESTS: &str = include_str!("../../../models/scoped.tests.yaml");
 
 /// Builds the tree of the test file; returns the keys by name.
 async fn build(s: &mut Stores, t: &ModelTests) -> BTreeMap<String, NodeKey> {
@@ -140,11 +145,19 @@ fn authz_with(
 }
 
 /// The model tests over the facts of `s` (and OpenFGA when given).
-async fn model_tests(mut s: Stores, fga: Option<stroma_authz::Fga>) {
-    let t: ModelTests = serde_yaml_ng::from_str(TESTS).unwrap();
-    assert_eq!(t.model, "stroma/default");
+async fn model_tests(s: Stores, fga: Option<stroma_authz::Fga>) {
+    model_tests_of(s, fga, TESTS).await;
+}
+
+async fn model_tests_of(mut s: Stores, fga: Option<stroma_authz::Fga>, text: &str) {
+    let t: ModelTests = serde_yaml_ng::from_str(text).unwrap();
+    let model = match &t.model_yaml {
+        Some(y) => Model::from_yaml(y).unwrap(),
+        None => Model::default_model(),
+    };
+    assert_eq!(t.model, model.name);
     let keys = build(&mut s, &t).await;
-    let a = authz(&s, fga.clone(), None);
+    let a = authz_with(&s, model, fga.clone(), None);
     a.start().await.unwrap();
     for c in &t.checks {
         let ex = a
@@ -242,6 +255,19 @@ async fn model_tests_in_memory_and_openfga() {
         return;
     };
     model_tests(common::mem(), Some(fga)).await;
+}
+
+#[tokio::test]
+async fn scoped_model_tests_in_memory() {
+    model_tests_of(common::mem(), None, SCOPED_TESTS).await;
+}
+
+#[tokio::test]
+async fn scoped_model_tests_on_postgres_and_openfga() {
+    let Some(s) = common::pg().await else {
+        return;
+    };
+    model_tests_of(s, common::fga().await, SCOPED_TESTS).await;
 }
 
 fn pipeline(a: &Arc<Authz>, s: &Stores) -> Pipeline {

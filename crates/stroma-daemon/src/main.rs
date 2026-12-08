@@ -149,14 +149,17 @@ async fn serve(config: Config) -> std::io::Result<()> {
     let mcp_store: Arc<dyn stroma_mcp::McpStore> =
         Arc::new(stroma_mcp::PgMcpStore::new(store.clone()));
     let store = Arc::new(store);
-    let authz = Arc::new(stroma_authz::Authz::new(
-        model,
-        store.clone(),
-        store.clone(),
-        authz_store,
-        fga,
-        Some(matrix.clone()),
-    ));
+    let authz = Arc::new(
+        stroma_authz::Authz::new(
+            model,
+            store.clone(),
+            store.clone(),
+            authz_store,
+            fga,
+            Some(matrix.clone()),
+        )
+        .with_kinds(Arc::new(kinds.clone())),
+    );
     tracing::info!(model = %authz.model().name, openfga = authz.fga().is_some(), "authorization model loaded");
     let requests = config.requests.as_ref().map(|r| {
         (

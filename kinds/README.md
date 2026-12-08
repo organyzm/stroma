@@ -17,6 +17,8 @@ kinds:
     root: false         # may be at the top level (at least one kind must)
     children: [task]    # kinds allowed directly below; "*" allows any
     encrypted: false    # encrypted room; default true for room: room, false for spaces
+    members: here       # inherited (default): everyone whose role holds there is invited;
+                        # here: only the roles given on this node; the others enter with space.join
 ```
 
 Rules enforced by `stroma-graph` on every write: a node is created only under a parent whose kind

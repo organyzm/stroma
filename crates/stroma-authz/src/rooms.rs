@@ -153,9 +153,14 @@ impl Rooms {
                 if u.as_str() == me {
                     continue;
                 }
+                // May be there (a role that holds on the node); invited by Stroma
+                // itself unless the kind says `members: here` and the role is above.
                 let want = audience.members.contains(u);
+                let invite = audience.to_invite().contains(u);
                 let now = membership(&state, u.as_str());
-                let result = if want && !archived && !matches!(now, Some("join" | "invite" | "ban"))
+                let result = if invite
+                    && !archived
+                    && !matches!(now, Some("join" | "invite" | "ban"))
                 {
                     report.invited += 1;
                     tracing::info!(room = %room, user = %u, node = %node, "authz: invited (role)");
