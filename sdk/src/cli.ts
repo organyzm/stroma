@@ -6,9 +6,9 @@
 //                                              as a module augmenting @stroma/sdk; signs in with STROMA_MATRIX_TOKEN
 //                                              (a Matrix access token) or uses STROMA_SESSION (a Stroma session token)
 
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { manifest } from "./capability.ts";
 import type { Capability } from "./capability.ts";
 import { Stroma, signInWithMatrix } from "./client.ts";
@@ -79,7 +79,17 @@ export async function main(args: string[]): Promise<number> {
   return 2;
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+/** Whether this module is the program Node runs, also through a symbolic link (`node_modules/.bin/stroma-sdk`, or a
+ * dependency installed from a path, as npm links them). */
+export function isMain(argv1: string | undefined, moduleUrl: string = import.meta.url): boolean {
+  if (!argv1) return false;
+  const real = (p: string) => {
+    try { return realpathSync(p); } catch { return resolve(p); }
+  };
+  return real(argv1) === real(fileURLToPath(moduleUrl));
+}
+
+if (isMain(process.argv[1])) {
   main(process.argv.slice(2)).then((code) => process.exit(code), (e) => {
     console.error(`stroma-sdk: ${e?.message ?? e}`);
     process.exit(1);

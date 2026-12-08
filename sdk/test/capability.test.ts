@@ -2,7 +2,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { capability, commandRoom, fail, manifest, serve, sign, toTs, verify } from "../src/index.ts";
@@ -245,4 +247,17 @@ test("JSON Schemas become TypeScript types", () => {
   decision?: "approve" | "reject";
   tags?: string[];
 }`);
+});
+
+test("stroma-sdk manifest runs through a symbolic link, as npm installs its bin (found by the cold install trial)", () => {
+  const dir = mkdtempSync(join(tmpdir(), "stroma-sdk-cli-"));
+  const src = fileURLToPath(new URL("../src/", import.meta.url));
+  writeFileSync(join(dir, "hello.ts"), `import { capability } from ${JSON.stringify(join(src, "index.ts"))};
+export default capability({ name: "hello", actions: { say: { requires: "view", input: { text: "string" }, run: ({ input }) => input } } });
+`);
+  const bin = join(dir, "stroma-sdk");
+  symlinkSync(join(src, "cli.ts"), bin);
+  const r = spawnSync(process.execPath, ["--conditions=stroma-source", bin, "manifest", join(dir, "hello.ts"), "--out", dir], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(readFileSync(join(dir, "capability.toml"), "utf8"), /name = "hello"/);
 });
