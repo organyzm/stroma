@@ -102,7 +102,7 @@ const post = async (b, sig) => {
 };
 (async () => {
   const out = {};
-  out.changed = (await post(body.replace("tickets.stats",", "tickets.stats" ,"), sign(body, now)))[0];
+  out.changed = (await post(body.replace('tickets.stats",', 'tickets.stats" ,'), sign(body, now)))[0];
   out.old = (await post(body, sign(body, now - 600)))[0];
   out.none = (await post(body, null))[0];
   out.wrong = (await post(body, "t=" + now + ",v1=" + "0".repeat(64)))[0];
