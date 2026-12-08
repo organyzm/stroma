@@ -3724,6 +3724,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "stroma-capabilities"
+version = "0.0.0"
+dependencies = [
+ "async-trait",
+ "axum",
+ "hex",
+ "reqwest",
+ "ring",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "stroma-actions",
+ "stroma-api",
+ "stroma-graph",
+ "stroma-store",
+ "thiserror 2.0.21",
+ "tokio",
+ "toml 0.9.12+spec-1.1.0",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "stroma-cli"
 version = "0.0.0"
 dependencies = [
@@ -3751,6 +3775,7 @@ dependencies = [
  "stroma-api",
  "stroma-approval",
  "stroma-authz",
+ "stroma-capabilities",
  "stroma-graph",
  "stroma-matrix",
  "stroma-requests",

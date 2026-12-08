@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# The bench's test capability (CAPABILITIES series): per-user accounts connected by OAuth (a fake provider served by
+# the same service), a call back to the graph with the person's bounded token, webhooks of changes.
+name = "echo"
+summary = "Bench: tells what it received; creates a child space for you; records the changes it is sent."
+account = "user"
+subscribe = ["node.archived", "node.renamed"]
+calls = ["space.create"]
+
+[oauth]
+scopes = ["profile"]
+
+[actions.whoami]
+summary = "Say who asked and which account fields arrived (a hash of the token, never the token)."
+requires = "view"
+mutates = false
+
+[actions.child]
+summary = "Create a space under this one, through the API, as you (bounded token); then try to archive it (refused)."
+requires = "contribute"
+[actions.child.input]
+name = "string"
+kind = "string"

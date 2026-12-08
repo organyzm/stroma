@@ -11,6 +11,7 @@ automatically.
 | Element Web | `https://element.<domain>` |
 | stroma-daemon (image from `deploy/Dockerfile`, built on the server) | `https://stroma.<domain>/_stroma/` (API, Tree widget); bench network; loopback port for checks |
 | OpenFGA, Mailpit | bench network; loopback ports for checks |
+| Capabilities `capability-send-email` (examples/capabilities/send-email) and `capability-echo` (bench/capabilities/echo) | bench network (python:3.13-alpine); loopback ports for checks |
 
 Names, ports and the SSH target are in `bench.conf`; the domain is `stroma.build.organyzm.me`.
 Secrets are generated on the server into `<home>/secrets` (root only), never in the repository.
@@ -24,7 +25,7 @@ Every command holds the bench lock shared with the Organyzm build bench (one ben
   accounts, then run the BENCH series.
 - `bench/run.sh`: the BENCH series only; `bench/run.sh --series graph` the GRAPH series, `--series authz` the
   AUTHZ and ROOMS series, `--series requests` the REQUESTS series, `--series approval` the APPROVAL series,
-  `--series all` all of them.
+  `--series capabilities` the CAPABILITIES series, `--series all` all of them.
 - `bench/reset.sh`: erase the bench's data (rooms, events, Stroma's inbox) and install it again;
   the accounts and passwords stay the same.
 - `bench/journal.sh [lines]`: the daemon's structured journal (one line per transaction and per
@@ -123,6 +124,27 @@ Result in `<home>/state/approval-last.json`; the last line is `RESUME APPROVAL: 
 
 For people testing by hand in Element: archiving by a member waits 7 days unless an owner replies; renaming waits
 75 seconds (bench delays).
+
+## CAPABILITIES series (`series/capabilities.py`, stroma-07)
+
+Two capabilities run next to the daemon, plain Python mounted from the copied repository: **mail**
+(`examples/capabilities/send-email`: SMTP through Mailpit, `approval = { by = "manage" }` in its manifest) and **echo**
+(`bench/capabilities/echo`: per-user accounts connected by OAuth with a fake provider served by the same service, a call back to
+the graph with the bounded token, webhooks of `node.archived` and `node.renamed`). Their signing secrets, the key sealing
+accounts and the fake OAuth client secret are generated into `<home>/secrets` (root only). Alice owns the run's tree
+(Caps > Clients > Dupont > Lab), Bob is a member, Carla a guest. **C1** manifests in the catalog; **C2** not enabled: denied;
+**C3** Alice enables mail on Clients with the mailbox (write-only); **C4** inherited on Dupont, field names only, Bob's dry run says
+held and which account; **C5-C7** (encrypted client) Bob asks mail.send from his verified device, held; Alice replies oui: done, Bob
+told; **C8** exactly one e-mail in Mailpit, with the call ID; **C9** replays (a second yes, the same signed call sent again): still one;
+**C10** a changed body, an old timestamp, no signature: 401; **C11** Alice sends at once, a second instance with its own sender;
+**C12** disabled below; **C13** a secret in a message refused; **C14** Bob connects echo by OAuth; **C15** his own account in his call,
+Carla without one fails; **C16** echo creates a space through the API as Bob, `space.archive` out of its token's scope; **C17** the
+archive reaches echo as a signed webhook; **C18** the secret nowhere (journal, held calls, logs, Synapse), sealed in Postgres.
+Result in `<home>/state/capabilities-last.json`; the last line is `RESUME CAPABILITIES: n/m ok`.
+
+For people testing by hand: Alice enables mail on a space through the API (`capability.enable` with `account.smtp_url =
+smtp://mailpit:1025`); Bob writes `!mail.send node=<space> to=client@example.com subject="Hello"`; Alice approves in her encrypted
+command room; the e-mail shows in Mailpit (ssh tunnel to its loopback port).
 
 ## Names on the shared network
 

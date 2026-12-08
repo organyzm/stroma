@@ -12,7 +12,7 @@ crates/
                    actions.rs (space.* actions + built-in executor), ports/{store,impacts,kinds}.rs
   stroma-store/    Postgres: migrations 0001_nodes 0002_edges 0003_ancestors 0004_slug_history
                    0005_kindsets 0006_outbox 0007_calls 0008_appservice_inbox 0009_matrix 0010_authz
-                   0011_requests 0012_held_calls; pg_store.rs, ancestors.rs,
+                   0011_requests 0012_held_calls 0013_capabilities; pg_store.rs, ancestors.rs,
                    locks.rs (advisory lock per root), outbox.rs (cursor per subscriber)
   stroma-actions/  catalog.rs, descriptor.rs, pipeline.rs, executor.rs (builtin),
                    held.rs (held calls: decisions, resume, expiry), journal.rs, ports/{authorizer,gate,access}.rs
@@ -31,14 +31,19 @@ crates/
                    device.rs (MSC4190 device, loopback proxy), client.rs (matrix-sdk device), verify.rs (page)
   stroma-approval/ gate.rs (Hold for the model's approvals), flow.rs (format stroma.flow.v1), rules.rs (rules,
                    flows, delays), runner.rs (plays the flows: ask, remind, notify, expire, cancel)
-  stroma-capabilities/ (07)  stroma-mcp/ (10)
+  stroma-capabilities/ manifest.rs (capability.toml), registry.rs, executor.rs (HTTP, signed), mgmt.rs
+                   (capability.enable/disable, account.set/connect), gate.rs (enabled here or above, reads), resolve.rs
+                   (nearest installation, instances), seal.rs (sealed accounts), sign.rs (HMAC signature), store.rs
+                   (installs, accounts: Postgres, memory), impacts.rs (secrets), relay.rs (webhooks), oauth.rs, api.rs
+  stroma-mcp/ (10)
 kinds/           simple.yaml, organyzm.yaml
 schemas/         state events, actions, flows, API (Apache-2.0)
 widgets/tree/    "Tree" widget          widgets/sdk/ (08)    sdk/ (09)
 deploy/          daemon configuration, registration example
 bench/           end-to-end series (run on the VPS)
 docs/            architecture.md, events.md, api.md, ECARTS.md, adr/
-models/          default.yaml (stroma/default), default.tests.yaml, flows/approval.yaml     examples/capabilities/ (07)
+models/          default.yaml (stroma/default), default.tests.yaml, flows/approval.yaml
+examples/        capabilities/send-email (a capability in plain Python, the bench's mail)
 ci/              checks run by the CI (dependency direction, event namespace, npm packages)
 ```
 
@@ -48,13 +53,14 @@ power-level Authorizer, since replaced), `stroma-api` (`/_stroma/v0`, OpenID sig
 `stroma-daemon` (configuration, wiring, workers, health) and `stroma-cli` (`stroma register`, API commands).
 Done (stroma-04): `stroma-authz`, the model and its two outputs (OpenFGA tuples, room membership), see
 `authz.md`. Done (stroma-05): `stroma-requests`, requests from devices, see `requests.md`. Done (stroma-06): held calls in
-`stroma-actions` and `stroma-approval`, human approval, see `approval.md`. Crates marked with a number are created by that chantier, not before. See also `events.md` and
+`stroma-actions` and `stroma-approval`, human approval, see `approval.md`. Done (stroma-07): `stroma-capabilities`, actions
+on the outside world served by signed HTTP endpoints, with their accounts, see `capabilities.md`. Crates marked with a number are created by that chantier, not before. See also `events.md` and
 `api.md`.
 
 ## Dependency direction
 
 ```
-stroma-graph  <-  stroma-store  <-  stroma-actions  <-  (stroma-matrix, stroma-api)  <-  (stroma-authz, stroma-requests, stroma-approval)  <-  stroma-daemon  <-  stroma-cli
+stroma-graph  <-  stroma-store  <-  stroma-actions  <-  (stroma-matrix, stroma-api)  <-  (stroma-authz, stroma-requests, stroma-approval, stroma-capabilities)  <-  stroma-daemon  <-  stroma-cli
 ```
 
 - `stroma-graph` depends on **no** other `stroma-*` crate: pure domain, no I/O.
@@ -67,6 +73,9 @@ stroma-graph  <-  stroma-store  <-  stroma-actions  <-  (stroma-matrix, stroma-a
   path; the device-only actions come from the model through the daemon.
 - `stroma-approval` (layer 4) knows only `stroma-actions` and `stroma-graph`: the daemon gives it the model's
   `approvals:` as rules, the access port, and Stroma's device (stroma-requests) as the notifier of its flows.
+- `stroma-capabilities` (layer 4) knows `stroma-actions` (catalog, Executor, Gate), `stroma-store` (its tables, in a
+  transaction of the graph store) and `stroma-api` (sessions: the bounded token of a call back); the daemon turns the
+  manifests' approvals into rules of stroma-approval (neither knows the other).
 - `stroma-cli` is on top: `stroma authz compare` reads the daemon's configuration.
 
 Checked by `ci/check-deps.py` (from `cargo metadata`) on every push. A new crate adds itself to
@@ -76,7 +85,8 @@ its table.
 
 Every action, built-in (`space.*`, `member.*`, …) or from a capability, goes through
 `stroma-actions`: catalog → input schema → kinds → Authorizer → Gate (Allow | Deny | Hold) →
-executor → journal + change outbox. Capabilities (07) only add an HTTP executor. Approval (06) is
+executor → journal + change outbox. Capabilities (07) only add an HTTP executor, their manifests' actions in the same
+catalog, a Gate around the others (enabled here or above) and the `secrets` impacts. Approval (06) is
 a Gate answering Hold; a flow orchestrates, it never makes a decision.
 
 - **Catalog**: one JSON Schema per action in `schemas/actions/`; its `x-stroma` member gives the
@@ -88,7 +98,10 @@ a Gate answering Hold; a flow orchestrates, it never makes a decision.
   the core settles it (`Pipeline::decide`: a person, from a verified device, holding the right, before the
   deadline; never a flow) and runs it once (`Pipeline::resume`). See `approval.md`.
 - **Executor**: the built-in one runs `space.*` in one transaction (locks, checks, writes,
-  outbox, journal entry `done`), retried on deadlock or concurrent commit.
+  outbox, journal entry `done`), retried on deadlock or concurrent commit. The HTTP executor (07) calls a
+  capability, signed, with the call ID as idempotency key, then journals `done` with its output.
+- **Secrets**: an action's write-only fields (`writeOnly` in its schema) are journaled as `[secret]`; such an action
+  is denied rather than held (a held call keeps its input).
 - **Journal** (`action_calls`): one row per call: `rejected`, `refused`, `denied`, `held`, `done`
   or `failed`, with reason and output. A held call moves to `done`/`failed` once run, or `denied` when
   rejected, expired or cancelled; decisions are calls of their own (`approval.decide`).
@@ -176,7 +189,8 @@ model's `approvals:`. The daemon wires them in `wiring.rs`: `PgStore` for the st
   same events). Stroma answers 200 only once the transaction is recorded in Postgres (`appservice_txn`
   keyed by `txnId`, `appservice_event` keyed by event ID, one SQL transaction), never after a slow
   call; processing reads that inbox asynchronously.
-- **Secrets** never appear in logs or `Debug` output (`config::Secret`).
+- **Secrets** never appear in logs or `Debug` output (`config::Secret`); the accounts of capabilities are sealed in
+  Postgres, never readable back, never journaled, never in a Matrix message.
 
 ## Build constraints
 

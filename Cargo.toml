@@ -15,7 +15,7 @@ publish = false
 
 [workspace.dependencies]
 # Internal crates. Dependency direction (checked in CI, see ci/check-deps.py):
-# stroma-graph <- stroma-store <- stroma-actions <- (stroma-matrix, stroma-api) <- (stroma-authz, stroma-requests, stroma-approval) <- stroma-daemon <- stroma-cli
+# stroma-graph <- stroma-store <- stroma-actions <- (stroma-matrix, stroma-api) <- (stroma-authz, stroma-requests, stroma-approval, stroma-capabilities) <- stroma-daemon <- stroma-cli
 stroma-graph = { path = "crates/stroma-graph" }
 stroma-store = { path = "crates/stroma-store" }
 stroma-actions = { path = "crates/stroma-actions" }
@@ -24,6 +24,7 @@ stroma-api = { path = "crates/stroma-api" }
 stroma-authz = { path = "crates/stroma-authz" }
 stroma-requests = { path = "crates/stroma-requests" }
 stroma-approval = { path = "crates/stroma-approval" }
+stroma-capabilities = { path = "crates/stroma-capabilities" }
 stroma-daemon = { path = "crates/stroma-daemon" }
 
 # External crates.
@@ -38,10 +39,13 @@ matrix-sdk = { version = "0.20", default-features = false, features = ["e2e-encr
 # Room key export format (import of exported keys on the verification page); the version matrix-sdk uses.
 matrix-sdk-crypto = { version = "0.20", default-features = false }
 futures-util = { version = "0.3", default-features = false }
+hex = "0.4"
 proptest = { version = "1", default-features = false, features = ["std"] }
 # HTTP client (homeserver, OpenID checks, CLI). TLS by rustls with the ring provider
 # (installed at start-up): no aws-lc C build on small machines.
 reqwest = { version = "0.13", default-features = false, features = ["json", "query", "rustls-no-provider"] }
+# HMAC of capability calls and sealed secrets (stroma-capabilities); already the TLS provider.
+ring = "0.17"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

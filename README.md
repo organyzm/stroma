@@ -8,7 +8,9 @@
 > Permissions come from the model (`stroma/default`, roles inherited down the tree, OpenFGA optional) and
 > room membership follows roles. Requests sent from a person's device in their encrypted command room are checked
 > by Stroma before they run (rule R3, verification by emojis on `/_stroma/verify`). Actions the model marks for
-> approval wait until someone who holds the right approves from a verified device. This README describes the target; see [Roadmap](#roadmap).
+> approval wait until someone who holds the right approves from a verified device. Capabilities (actions on the outside world,
+> any language, a manifest and a signed HTTP endpoint) run through the same path, with sealed accounts
+> ([capabilities](docs/capabilities.md), [example](examples/capabilities/send-email)). This README describes the target; see [Roadmap](#roadmap).
 
 Matrix gives you accounts, sign-in, discussion rooms, end-to-end encryption and federation. Stroma adds what an organisation needs on top:
 
@@ -54,7 +56,7 @@ That's all Acme needs. The default model gives you three roles (owner, member, g
 
 ### 2. Two capabilities
 
-A capability is an HTTP service you run, anywhere, in any language. It publishes a manifest (its actions, their inputs, the permission each requires, optional approval, the account it uses); Stroma checks every call against the model and only then calls your endpoint, passing the account to use. `@stroma/sdk` makes this short in TypeScript:
+A capability is an HTTP service you run, anywhere, in any language. Its manifest, `capability.toml`, declares its actions, their inputs, the permission each requires, optional approval and the account it uses; Stroma checks every call against the model and only then calls your endpoint, signed, passing the account to use ([format](docs/capabilities.md), [a capability in plain Python](examples/capabilities/send-email)). `@stroma/sdk` (planned) makes this short in TypeScript:
 
 ```ts
 // capabilities/github.ts
@@ -129,8 +131,12 @@ verify_code_file = "/run/secrets/stroma_verify_code"
 [approval]       # delays of the default approval flow (ask, remind, expire)
 params = { remind_after = "48h", expire_after = "7d" }
 
-# planned:
-# [[capabilities]] url = "https://caps.acme.example"
+[capabilities]   # your HTTP capabilities (docs/capabilities.md)
+secrets_key_file = "/run/secrets/stroma_capabilities_key"   # seals their accounts
+[[capabilities.services]]
+manifest = "/etc/stroma/capabilities/mail.toml"
+url = "https://caps.acme.example"
+signing_secret_file = "/run/secrets/caps_signing"
 ```
 
 ```bash
@@ -357,7 +363,7 @@ Levels 1 and 2 convince those who were there. Matrix encryption is deliberately 
 | 04 | `stroma-authz` | The model, roles, inheritance, visibility, room membership ([authorization](docs/authz.md)). **Done.** |
 | 05 | `stroma-requests` | Command rooms, device checks, identities ([requests](docs/requests.md)). **Done.** |
 | 06 | `stroma-approval` | Suspended actions and human approval ([approval](docs/approval.md)). **Done.** |
-| 07 | `stroma-capabilities` | HTTP capabilities and accounts. |
+| 07 | `stroma-capabilities` | HTTP capabilities and accounts ([capabilities](docs/capabilities.md)). **Done.** |
 | 08-09 | `widgets/sdk`, `sdk` | Widget SDK, TypeScript SDK. |
 | 10 | `stroma-mcp` | MCP server and delegations. |
 

@@ -15,7 +15,9 @@
 //! - **authz comparison**: every night at `authz.compare_hour_utc` (UTC), the
 //!   tuples rebuilt from Postgres and compared with OpenFGA (with OpenFGA);
 //! - **approval**: the flows of held calls (asks, reminders, expiry, approved
-//!   calls not run yet), every `approval.tick_secs`.
+//!   calls not run yet), every `approval.tick_secs`;
+//! - **capabilities relay**: changes sent to the capabilities that subscribe to
+//!   them (signed webhooks), every `capabilities.relay_tick_secs`.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -36,14 +38,24 @@ pub fn secs_until_hour(now: u64, hour: u32) -> u64 {
     if wait == 0 { day } else { wait }
 }
 
+/// How often the periodic workers run.
+#[derive(Debug, Clone, Copy)]
+pub struct Every {
+    /// Reconciliation of every room (`graph.reconcile_interval_secs`).
+    pub reconcile: Duration,
+    /// Approval flows (`approval.tick_secs`).
+    pub approval: Duration,
+    /// Webhooks to capabilities (`capabilities.relay_tick_secs`).
+    pub relay: Duration,
+}
+
 pub fn spawn(
     a: &Assembled,
     authz: Arc<stroma_authz::Authz>,
     authz_config: AuthzConfig,
     db: PgPool,
-    reconcile_every: Duration,
     wake: Arc<Notify>,
-    approval_every: Duration,
+    every: Every,
 ) -> Vec<JoinHandle<()>> {
     let inbound = a.inbound.clone();
     let inbox_db = db.clone();
@@ -91,7 +103,7 @@ pub fn spawn(
                 Ok((rooms, findings)) => tracing::info!(rooms, findings, "reconciliation done"),
                 Err(e) => tracing::warn!(error = %e, "reconciliation interrupted"),
             }
-            tokio::time::sleep(reconcile_every).await;
+            tokio::time::sleep(every.reconcile).await;
         }
     });
     let tuples_authz = authz.clone();
@@ -179,7 +191,7 @@ pub fn spawn(
                     "approval: flows"
                 );
             }
-            tokio::time::sleep(approval_every).await;
+            tokio::time::sleep(every.approval).await;
         }
     });
     let mut tasks = vec![
@@ -208,6 +220,17 @@ pub fn spawn(
                     ),
                     Err(e) => tracing::warn!(error = %e, "authz: nightly comparison failed"),
                 }
+            }
+        }));
+    }
+    if let Some(relay) = a.relay.clone() {
+        tasks.push(tokio::spawn(async move {
+            loop {
+                let n = relay.tick().await;
+                if n > 0 {
+                    tracing::info!(webhooks = n, "capabilities: changes relayed");
+                }
+                tokio::time::sleep(every.relay).await;
             }
         }));
     }

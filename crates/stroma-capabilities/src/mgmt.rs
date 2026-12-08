@@ -1,0 +1,271 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! The executor `capabilities`: `capability.enable`, `capability.disable`,
+//! `account.set` (a space's account, inherited below) and `account.connect`
+//! (the caller's own account). Each write and its journal entry are one
+//! transaction; account fields are sealed before they are written and the
+//! journal only sees `[secret]` (write-only fields of the schemas).
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use serde_json::{Value, json};
+use stroma_actions::{
+    Catalog, CatalogError, ExecCall, ExecError, ExecMode, ExecOutput, Executor, ExecutorRef,
+};
+use stroma_graph::NodeId;
+use stroma_graph::ports::store::{GraphStore, JournalEntry};
+
+use crate::DEFAULT_INSTANCE;
+use crate::executor::node_of;
+use crate::manifest::{AccountKind, valid_instance};
+use crate::registry::{Registry, Service};
+use crate::seal::Sealer;
+use crate::store::{CapStore, CapWrite, Install, SealedAccount, SecretScope};
+
+/// Name of this executor.
+pub const EXECUTOR: &str = "capabilities";
+pub const CAPABILITY_ENABLE: &str = "capability.enable";
+pub const CAPABILITY_DISABLE: &str = "capability.disable";
+pub const ACCOUNT_SET: &str = "account.set";
+pub const ACCOUNT_CONNECT: &str = "account.connect";
+
+pub const SCHEMAS: [(&str, &str); 4] = [
+    (
+        CAPABILITY_ENABLE,
+        include_str!("../../../schemas/actions/capability.enable.json"),
+    ),
+    (
+        CAPABILITY_DISABLE,
+        include_str!("../../../schemas/actions/capability.disable.json"),
+    ),
+    (
+        ACCOUNT_SET,
+        include_str!("../../../schemas/actions/account.set.json"),
+    ),
+    (
+        ACCOUNT_CONNECT,
+        include_str!("../../../schemas/actions/account.connect.json"),
+    ),
+];
+
+/// Adds the actions of this executor to a catalog.
+pub fn register(catalog: &mut Catalog) -> Result<(), CatalogError> {
+    for (name, text) in SCHEMAS {
+        let schema: Value = serde_json::from_str(text).map_err(|e| CatalogError::Schema {
+            action: name.to_owned(),
+            message: e.to_string(),
+        })?;
+        catalog.register(schema, ExecutorRef(EXECUTOR.to_owned()))?;
+    }
+    Ok(())
+}
+
+#[derive(Debug, Clone)]
+pub struct CapabilitiesExecutor {
+    registry: Arc<Registry>,
+    store: Arc<dyn CapStore>,
+    graph: Arc<dyn GraphStore>,
+    sealer: Option<Arc<Sealer>>,
+}
+
+impl CapabilitiesExecutor {
+    pub fn new(
+        registry: Arc<Registry>,
+        store: Arc<dyn CapStore>,
+        graph: Arc<dyn GraphStore>,
+        sealer: Option<Arc<Sealer>>,
+    ) -> Self {
+        Self {
+            registry,
+            store,
+            graph,
+            sealer,
+        }
+    }
+
+    fn service(&self, input: &Value) -> Result<&Arc<Service>, ExecError> {
+        let name = input
+            .get("capability")
+            .and_then(Value::as_str)
+            .ok_or_else(|| ExecError::Invalid("capability is required".into()))?;
+        self.registry.get(name).ok_or_else(|| {
+            let known: Vec<&str> = self
+                .registry
+                .services()
+                .map(|s| s.manifest.name.as_str())
+                .collect();
+            ExecError::NotFound(format!("capability {name} (loaded: {})", known.join(", ")))
+        })
+    }
+
+    /// Seals the `account` of the input for `scope`.
+    fn seal(
+        &self,
+        s: &Service,
+        scope: SecretScope,
+        instance: &str,
+        account: &Value,
+        by: &str,
+        at_ms: i64,
+    ) -> Result<SealedAccount, ExecError> {
+        let fields = account
+            .as_object()
+            .ok_or_else(|| ExecError::Invalid("account must be an object".into()))?;
+        if fields.is_empty() {
+            return Err(ExecError::Invalid("account has no field".into()));
+        }
+        let declared = &s.manifest.secrets;
+        // A per-user account connected by OAuth holds what the provider gave (token…).
+        let free = s.manifest.account == AccountKind::User && declared.is_empty();
+        let mut names = Vec::new();
+        let mut clean = BTreeMap::new();
+        for (k, v) in fields {
+            if !free && !declared.contains_key(k) {
+                return Err(ExecError::Invalid(format!(
+                    "{} has no account field {k} (fields: {})",
+                    s.manifest.name,
+                    declared.keys().cloned().collect::<Vec<_>>().join(", ")
+                )));
+            }
+            let v = v
+                .as_str()
+                .ok_or_else(|| ExecError::Invalid(format!("account.{k} must be a string")))?;
+            names.push(k.clone());
+            clean.insert(k.clone(), v.to_owned());
+        }
+        let sealer = self.sealer.as_ref().ok_or_else(|| {
+            ExecError::Failed("no secrets key configured ([capabilities] secrets_key_file)".into())
+        })?;
+        let plain = serde_json::to_vec(&clean).map_err(|e| ExecError::Failed(e.to_string()))?;
+        let sealed = sealer
+            .seal(
+                &SealedAccount::aad(&scope, &s.manifest.name, instance),
+                &plain,
+            )
+            .map_err(|e| ExecError::Failed(e.to_string()))?;
+        Ok(SealedAccount {
+            scope,
+            capability: s.manifest.name.clone(),
+            instance: instance.to_owned(),
+            sealed,
+            fields: names,
+            by: Some(by.to_owned()),
+            updated_at_ms: at_ms,
+        })
+    }
+}
+
+fn instance_of(input: &Value) -> Result<String, ExecError> {
+    let i = input
+        .get("instance")
+        .and_then(Value::as_str)
+        .unwrap_or(DEFAULT_INSTANCE);
+    if !valid_instance(i) {
+        return Err(ExecError::Invalid(format!(
+            "instance {i}: lowercase letters, digits, _ and -"
+        )));
+    }
+    Ok(i.to_owned())
+}
+
+#[async_trait]
+impl Executor for CapabilitiesExecutor {
+    async fn execute(
+        &self,
+        call: &ExecCall,
+        mode: ExecMode,
+        journal: &JournalEntry,
+    ) -> Result<ExecOutput, ExecError> {
+        let s = self.service(&call.input)?.clone();
+        let cap = s.manifest.name.clone();
+        let instance = instance_of(&call.input)?;
+        let by = call.actor.user.to_string();
+        let account = call.input.get("account").filter(|a| !a.is_null());
+        let mut w = CapWrite::default();
+        let mut node_id = None;
+        let output = match call.action.as_str() {
+            CAPABILITY_ENABLE | CAPABILITY_DISABLE | ACCOUNT_SET => {
+                let node = node_of(self.graph.as_ref(), &call.input).await?;
+                node_id = Some(NodeId::new(node.slug.clone(), node.key.clone()));
+                let enabled = call.action == CAPABILITY_ENABLE;
+                if call.action != ACCOUNT_SET {
+                    let settings = call
+                        .input
+                        .get("settings")
+                        .cloned()
+                        .unwrap_or_else(|| json!({}));
+                    w.install = Some(Install {
+                        node: node.key.clone(),
+                        capability: cap.clone(),
+                        instance: instance.clone(),
+                        enabled,
+                        settings,
+                        by: Some(by.clone()),
+                        updated_at_ms: call.now_ms,
+                    });
+                }
+                if let Some(a) = account {
+                    if s.manifest.account != AccountKind::Space {
+                        return Err(ExecError::Invalid(format!(
+                            "{cap} uses {} accounts: a space has none to set",
+                            s.manifest.account.as_str()
+                        )));
+                    }
+                    if call.action == CAPABILITY_DISABLE {
+                        return Err(ExecError::Invalid(
+                            "capability.disable takes no account".into(),
+                        ));
+                    }
+                    w.account = Some(self.seal(
+                        &s,
+                        SecretScope::Space(node.key.clone()),
+                        &instance,
+                        a,
+                        &by,
+                        call.now_ms,
+                    )?);
+                } else if call.action == ACCOUNT_SET {
+                    return Err(ExecError::Invalid("account is required".into()));
+                }
+                json!({
+                    "capability": cap, "instance": instance, "node": node.key.as_str(),
+                    "enabled": if call.action == ACCOUNT_SET { Value::Null } else { Value::Bool(enabled) },
+                    "account_fields": w.account.as_ref().map(|a| a.fields.clone()),
+                })
+            }
+            ACCOUNT_CONNECT => {
+                if s.manifest.account != AccountKind::User {
+                    return Err(ExecError::Invalid(format!(
+                        "{cap} uses {} accounts: nobody connects their own",
+                        s.manifest.account.as_str()
+                    )));
+                }
+                let a = account.ok_or_else(|| ExecError::Invalid("account is required".into()))?;
+                let scope = SecretScope::User(call.actor.user.clone());
+                w.account = Some(self.seal(&s, scope, DEFAULT_INSTANCE, a, &by, call.now_ms)?);
+                json!({
+                    "capability": cap, "user": by,
+                    "account_fields": w.account.as_ref().map(|a| a.fields.clone()),
+                })
+            }
+            other => return Err(ExecError::Unsupported(other.to_owned())),
+        };
+        if mode == ExecMode::DryRun {
+            return Ok(ExecOutput {
+                node: node_id,
+                changes: Vec::new(),
+                output,
+            });
+        }
+        let mut entry = journal.clone();
+        entry.status = stroma_graph::ports::store::CallStatus::Done;
+        entry.output = Some(output.clone());
+        self.store.write(&w, &entry).await?;
+        Ok(ExecOutput {
+            node: node_id,
+            changes: Vec::new(),
+            output,
+        })
+    }
+}

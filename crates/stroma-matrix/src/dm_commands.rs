@@ -263,6 +263,10 @@ pub fn parse(body: &str, catalog: &Catalog) -> Option<Command> {
         }
         name => match catalog.get(name) {
             Some(_) => match generic_input(args) {
+                // A message stays in the room's history: secrets go through the API.
+                Ok(input) if catalog.redact(name, &input) != input => Command::Bad(format!(
+                    "!{name}: secrets are never sent in a message (they would stay in the room); set them through the API (POST /_stroma/v0/actions/{name})"
+                )),
                 Ok(input) => Command::Call {
                     action: name.to_owned(),
                     input,
@@ -589,6 +593,25 @@ mod tests {
 
     fn catalog() -> Catalog {
         Catalog::builtin().unwrap()
+    }
+
+    #[test]
+    fn secrets_are_never_taken_from_a_message() {
+        let mut c = catalog();
+        c.register(
+            json!({"title": "acct.set", "type": "object",
+                   "properties": {"node": {"type": "string"}, "key": {"type": "string", "writeOnly": true}},
+                   "x-stroma": {"version": 1}}),
+            stroma_actions::ExecutorRef("x".into()),
+        )
+        .unwrap();
+        assert!(
+            matches!(parse("!acct.set node=k3x9a2 key=abc", &c), Some(Command::Bad(w)) if w.contains("secrets are never sent"))
+        );
+        assert!(matches!(
+            parse("!acct.set node=k3x9a2", &c),
+            Some(Command::Call { .. })
+        ));
     }
 
     #[test]

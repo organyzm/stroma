@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: Apache-2.0
+# A Stroma capability: send an e-mail from a shared mailbox. Served by server.py (Python, standard library only);
+# any language works: Stroma reads this manifest and calls POST <url>/actions/mail.send, signed.
+name = "mail"
+version = 1
+summary = "Send e-mails from a shared mailbox (SMTP), set on a space and inherited below it."
+# One account per space: an owner sets it with capability.enable (or account.set); spaces below use it.
+account = "space"
+
+[secrets]
+smtp_url = "smtp://[user:password@]host[:port] (smtps:// for TLS from the start)"
+
+[actions.send]
+summary = "Send an e-mail."
+# Members may ask to e-mail the client...
+requires = "contribute"
+# ...someone who holds manage on the space approves before it leaves (they run it at once themselves).
+approval = { by = "manage" }
+
+[actions.send.input]
+to = "email"
+subject = "string"
+text = "string?"

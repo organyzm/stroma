@@ -12,7 +12,11 @@
 //! checked from a device. Inside it, the approval Gate (stroma-approval)
 //! holds the actions of the model's `approvals:`; the core checks decisions
 //! with the model (access port) and the runner plays the approval flows,
-//! writing through Stroma's device.
+//! writing through Stroma's device. Capabilities (stroma-capabilities), when
+//! configured, add their actions to the same catalog with the HTTP executor, the
+//! capability Gate around the others (enabled here or above, `reads`), the
+//! `secrets` impacts, their manifests' approvals as rules (the model's rule wins
+//! for an action both name), their routes and the webhooks relay.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -26,11 +30,14 @@ use stroma_graph::UserId;
 
 use axum::{Router, routing::get};
 use sqlx::PgPool;
-use stroma_actions::{Authorizer, Catalog, Clock, ExecutorRef, Pipeline, SystemClock};
+use stroma_actions::{Authorizer, Catalog, Clock, ExecutorRef, Gate, Pipeline, SystemClock};
 use stroma_api::{ApiState, OpenIdVerifier, Sessions};
 use stroma_authz::Authz;
 use stroma_authz::executor::{AuthzExecutor, EXECUTOR};
 use stroma_authz::rooms::Rooms;
+use stroma_capabilities::executor::Callback;
+use stroma_capabilities::{CapStore, Registry, Sealer};
+use stroma_graph::ports::impacts::ImpactProvider;
 use stroma_graph::ports::kinds::KindSource;
 use stroma_graph::ports::store::{ChangeFeed, GraphStore};
 use stroma_matrix::inbound::Inbound;
@@ -70,6 +77,45 @@ pub struct Components {
     /// Approvals (stroma-approval); `None`: the model's rules with the
     /// default flow and no agents.
     pub approval: Option<ApprovalWiring>,
+    /// Capabilities (stroma-capabilities); `None`: none loaded.
+    pub capabilities: Option<CapabilitiesWiring>,
+}
+
+/// The parts of stroma-capabilities chosen by the daemon.
+#[derive(Debug, Clone)]
+pub struct CapabilitiesWiring {
+    pub registry: Arc<Registry>,
+    pub store: Arc<dyn CapStore>,
+    pub sealer: Option<Arc<Sealer>>,
+    /// The API as capabilities reach it, for their bounded tokens (`None`: no call back).
+    pub api_url: Option<String>,
+    pub token_ttl: Duration,
+    pub reads_in_encrypted: Vec<String>,
+}
+
+/// The loaded capabilities of a configuration (manifests, endpoints, signing
+/// secrets, OAuth providers).
+pub fn registry(config: &crate::config::CapabilitiesConfig) -> Result<Registry, String> {
+    let mut r = Registry::new();
+    for s in &config.services {
+        r.add(stroma_capabilities::Service {
+            manifest: s.manifest.clone(),
+            url: s.url.clone(),
+            signer: stroma_capabilities::Signer::new(s.signing_secret.expose().as_bytes()),
+            oauth: s.oauth.as_ref().map(|o| {
+                Arc::new(stroma_capabilities::HttpOAuth::new(
+                    stroma_capabilities::OAuthClient {
+                        authorize_url: o.authorize_url.clone(),
+                        token_url: o.token_url.clone(),
+                        client_id: o.client_id.clone(),
+                        client_secret: o.client_secret.expose().to_owned(),
+                        scopes: s.manifest.oauth_scopes.clone().unwrap_or_default(),
+                    },
+                )) as Arc<dyn stroma_capabilities::OAuthProvider>
+            }),
+        })?;
+    }
+    Ok(r)
 }
 
 /// The parts of stroma-approval chosen by the daemon.
@@ -87,7 +133,37 @@ pub fn approval_policy(
     flows: Flows,
     params: BTreeMap<String, String>,
 ) -> Result<Policy, String> {
+    approval_policy_with(model, &[], flows, params)
+}
+
+/// [`approval_policy`] plus the approvals of capability manifests; for an
+/// action both name, the model's rule wins (the operator's choice over the
+/// developer's).
+pub fn approval_policy_with(
+    model: &Model,
+    capabilities: &[(String, stroma_capabilities::ApprovalDecl)],
+    flows: Flows,
+    params: BTreeMap<String, String>,
+) -> Result<Policy, String> {
     let mut rules = Rules::new();
+    for (action, a) in capabilities {
+        if model.approvals.contains_key(action) {
+            tracing::info!(action, "approval: the model's rule replaces the manifest's");
+            continue;
+        }
+        rules.insert(
+            action.clone(),
+            Rule {
+                by: By::parse(&a.by),
+                when: match a.when.as_deref() {
+                    Some("agent") => When::Agent,
+                    _ => When::Always,
+                },
+                flow: a.flow.clone(),
+                params: a.params.clone(),
+            },
+        );
+    }
     for (action, spec) in &model.approvals {
         rules.insert(
             action.clone(),
@@ -157,6 +233,8 @@ pub struct Assembled {
     pub processor: Option<Arc<Processor>>,
     /// The approval flows (stroma-approval), one pass per tick.
     pub runner: Runner,
+    /// Webhooks to subscribed capabilities (stroma-capabilities), if any subscribes.
+    pub relay: Option<stroma_capabilities::Relay>,
     /// `/_stroma/v0`.
     pub api: Router,
 }
@@ -170,11 +248,21 @@ pub fn assemble(c: &Components, authorizer: Arc<dyn Authorizer>) -> Result<Assem
     if c.requests.is_some() {
         stroma_requests::vouch::register(&mut catalog).map_err(|e| e.to_string())?;
     }
+    if let Some(cw) = &c.capabilities {
+        stroma_capabilities::mgmt::register(&mut catalog).map_err(|e| e.to_string())?;
+        cw.registry
+            .register(&mut catalog)
+            .map_err(|e| e.to_string())?;
+    }
     let approval = match &c.approval {
         Some(a) => a.clone(),
         None => ApprovalWiring {
-            policy: Arc::new(approval_policy(
+            policy: Arc::new(approval_policy_with(
                 c.authz.model(),
+                &c.capabilities
+                    .as_ref()
+                    .map(|cw| cw.registry.approvals())
+                    .unwrap_or_default(),
                 Flows::with_default(),
                 BTreeMap::new(),
             )?),
@@ -182,18 +270,66 @@ pub fn assemble(c: &Components, authorizer: Arc<dyn Authorizer>) -> Result<Assem
         },
     };
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+    let sessions = Sessions::new(c.session_ttl);
     let approval_gate = ApprovalGate::new(approval.policy.clone(), c.authz.clone(), clock.clone());
-    let gate = DeviceGate::new(Arc::new(approval_gate), c.authz.model().device.clone());
+    let mut gate: Arc<dyn Gate> = Arc::new(DeviceGate::new(
+        Arc::new(approval_gate),
+        c.authz.model().device.clone(),
+    ));
+    let mut impacts: Arc<dyn ImpactProvider> = c.authz.clone();
+    if let Some(cw) = &c.capabilities {
+        gate = Arc::new(
+            stroma_capabilities::CapabilityGate::new(
+                gate,
+                cw.registry.clone(),
+                cw.store.clone(),
+                c.kinds.clone(),
+            )
+            .allow_reads_in_encrypted(cw.reads_in_encrypted.clone()),
+        );
+        impacts = Arc::new(stroma_capabilities::SecretsImpacts::new(
+            impacts,
+            cw.registry.clone(),
+            cw.store.clone(),
+        ));
+    }
     let mut builder = Pipeline::builder(catalog, c.store.clone(), c.kinds.clone())
         .authorizer(authorizer)
-        .gate(Arc::new(gate))
+        .gate(gate)
         .access(c.authz.clone())
         .clock(clock.clone())
         .executor(
             ExecutorRef(EXECUTOR.to_owned()),
             Arc::new(AuthzExecutor::new(c.authz.clone())),
         )
-        .impacts(c.authz.clone());
+        .impacts(impacts);
+    if let Some(cw) = &c.capabilities {
+        let callback = cw.api_url.as_ref().map(|u| Callback {
+            sessions: sessions.clone(),
+            api_url: u.clone(),
+            ttl: cw.token_ttl,
+        });
+        let http: Arc<dyn stroma_actions::Executor> =
+            Arc::new(stroma_capabilities::HttpExecutor::new(
+                cw.registry.clone(),
+                cw.store.clone(),
+                c.store.clone(),
+                cw.sealer.clone(),
+                callback,
+            ));
+        for s in cw.registry.services() {
+            builder = builder.executor(ExecutorRef(s.manifest.name.clone()), http.clone());
+        }
+        builder = builder.executor(
+            ExecutorRef(stroma_capabilities::MGMT_EXECUTOR.to_owned()),
+            Arc::new(stroma_capabilities::CapabilitiesExecutor::new(
+                cw.registry.clone(),
+                cw.store.clone(),
+                c.store.clone(),
+                cw.sealer.clone(),
+            )),
+        );
+    }
     if let Some(r) = &c.requests {
         builder = builder.executor(
             ExecutorRef(stroma_requests::vouch::EXECUTOR.to_owned()),
@@ -213,15 +349,32 @@ pub fn assemble(c: &Components, authorizer: Arc<dyn Authorizer>) -> Result<Assem
         public_url: c.public_url.clone(),
         access: c.authz.clone(),
     };
-    let mut api = stroma_api::router(ApiState {
+    let api_state = ApiState {
         pipeline: pipeline.clone(),
         store: c.store.clone(),
         kinds: c.kinds.clone(),
-        sessions: Sessions::new(c.session_ttl),
+        sessions,
         verifier: c.verifier.clone(),
         via: c.matrix.via().to_owned(),
         access: c.authz.clone(),
-    });
+    };
+    let mut api = stroma_api::router(api_state.clone());
+    let mut relay = None;
+    if let Some(cw) = &c.capabilities {
+        api = api.merge(stroma_capabilities::api::router(
+            stroma_capabilities::api::CapApi {
+                api: api_state,
+                registry: cw.registry.clone(),
+                store: cw.store.clone(),
+                public_url: c.public_url.clone(),
+            },
+        ));
+        let r =
+            stroma_capabilities::Relay::new(cw.registry.clone(), cw.store.clone(), c.feed.clone());
+        if r.is_needed() {
+            relay = Some(r);
+        }
+    }
     let mut inbound = Inbound::new(ctx.clone(), pipeline.clone());
     let mut processor = None;
     if let Some(r) = &c.requests {
@@ -253,6 +406,7 @@ pub fn assemble(c: &Components, authorizer: Arc<dyn Authorizer>) -> Result<Assem
     .with_agents(approval.agents.clone());
     Ok(Assembled {
         runner,
+        relay,
         projection: Projection::new(ctx.clone(), c.feed.clone()),
         inbound,
         processor,

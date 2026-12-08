@@ -116,6 +116,36 @@ async fn serve(config: Config) -> std::io::Result<()> {
     };
     let matrix: Arc<dyn stroma_matrix::MatrixApi> = Arc::new(matrix);
     let authz_store = Arc::new(stroma_authz::PgAuthzStore::new(store.clone()));
+    let cap_registry =
+        Arc::new(wiring::registry(&config.capabilities).map_err(std::io::Error::other)?);
+    let capabilities = if cap_registry.is_empty() {
+        None
+    } else {
+        let sealer = match &config.capabilities.secrets_key {
+            Some(k) => Some(Arc::new(
+                stroma_capabilities::Sealer::from_hex(k.expose()).map_err(std::io::Error::other)?,
+            )),
+            None => None,
+        };
+        tracing::info!(
+            capabilities = %cap_registry.services().map(|s| s.manifest.name.as_str()).collect::<Vec<_>>().join(","),
+            "capabilities loaded"
+        );
+        Some(wiring::CapabilitiesWiring {
+            registry: cap_registry.clone(),
+            store: Arc::new(stroma_capabilities::PgCapStore::new(store.clone())),
+            sealer,
+            api_url: config.capabilities.api_url.clone().or_else(|| {
+                config
+                    .api
+                    .public_url
+                    .as_ref()
+                    .map(|u| format!("{u}/_stroma/v0"))
+            }),
+            token_ttl: Duration::from_secs(config.capabilities.token_ttl_secs),
+            reads_in_encrypted: config.capabilities.reads_in_encrypted.clone(),
+        })
+    };
     let store = Arc::new(store);
     let authz = Arc::new(stroma_authz::Authz::new(
         model,
@@ -164,10 +194,12 @@ async fn serve(config: Config) -> std::io::Result<()> {
         session_ttl: Duration::from_secs(config.api.session_ttl_secs),
         authz: authz.clone(),
         requests: requests.as_ref().map(|(w, _)| w.clone()),
+        capabilities,
         approval: Some(wiring::ApprovalWiring {
             policy: Arc::new(
-                wiring::approval_policy(
+                wiring::approval_policy_with(
                     authz.model(),
+                    &cap_registry.approvals(),
                     config
                         .approval
                         .load_flows()
@@ -198,6 +230,7 @@ async fn serve(config: Config) -> std::io::Result<()> {
     let wake = Arc::new(Notify::new());
     let reconcile_every = Duration::from_secs(config.graph.reconcile_interval_secs);
     let approval_every = Duration::from_secs(config.approval.tick_secs);
+    let relay_every = Duration::from_secs(config.capabilities.relay_tick_secs);
     let authz_config = config.authz.clone();
     let state = wiring::AppState {
         config: Arc::new(config),
@@ -208,9 +241,12 @@ async fn serve(config: Config) -> std::io::Result<()> {
         authz,
         authz_config,
         db,
-        reconcile_every,
         wake.clone(),
-        approval_every,
+        workers::Every {
+            reconcile: reconcile_every,
+            approval: approval_every,
+            relay: relay_every,
+        },
     );
     let listener = tokio::net::TcpListener::bind(&bind).await?;
     axum::serve(

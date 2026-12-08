@@ -74,6 +74,7 @@ fn components() -> (Components, MemStore) {
         authz,
         requests: None,
         approval: None,
+        capabilities: None,
     };
     (c, store)
 }

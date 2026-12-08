@@ -100,6 +100,7 @@ impl From<ExecError> for CallError {
             ExecError::NotFound(s) => Self::NotFound(s),
             ExecError::Rule(r) => Self::Rule(r),
             ExecError::Store(s) => Self::Store(s),
+            ExecError::Failed(s) => Self::Executor(s),
         }
     }
 }
@@ -266,7 +267,8 @@ impl Pipeline {
         match self.run(&req, &call_id, now).await {
             Ok(outcome) => Ok(outcome),
             Err(error) => {
-                let mut e = journal::entry(&call_id, &req.action, &req.actor, &req.input, now);
+                let logged = self.catalog.redact(&req.action, &req.input);
+                let mut e = journal::entry(&call_id, &req.action, &req.actor, &logged, now);
                 e.status = error.status();
                 e.reason = Some(error.to_string());
                 if let Err(je) = journal::record(self.store.as_ref(), &e).await {
@@ -295,10 +297,18 @@ impl Pipeline {
                 targets: targets.clone(),
             })
             .await;
-        let entry = journal::entry(call_id, &req.action, &req.actor, &req.input, now);
+        let logged = self.catalog.redact(&req.action, &req.input);
+        let entry = journal::entry(call_id, &req.action, &req.actor, &logged, now);
         match gate {
             GateDecision::Allow => {}
             GateDecision::Deny { reason } => return Err(CallError::Denied(reason)),
+            GateDecision::Hold(_) if self.catalog.has_secrets(&req.action) => {
+                // A held call keeps its input until it runs: secrets never wait.
+                return Err(CallError::Denied(format!(
+                    "{} carries secrets: it never waits for an approval (ask someone who may run it at once)",
+                    req.action
+                )));
+            }
             GateDecision::Hold(hold) => {
                 return self.hold(req, call_id, now, entry, hold, &targets).await;
             }
@@ -473,7 +483,8 @@ impl Pipeline {
     ) -> Result<CallOutcome, CallError> {
         let desc = self.admit(req).await?;
         let exec = self.executor_for(desc)?;
-        let entry = journal::entry(call_id, &req.action, &req.actor, &req.input, at_ms);
+        let logged = self.catalog.redact(&req.action, &req.input);
+        let entry = journal::entry(call_id, &req.action, &req.actor, &logged, at_ms);
         let call = ExecCall {
             call_id: call_id.to_owned(),
             actor: req.actor.clone(),

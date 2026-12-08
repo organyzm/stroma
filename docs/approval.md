@@ -21,7 +21,8 @@ approvals:
 - `when`: `always` (default) or `agent` (only calls made by an agent).
 - A **person who already holds `by`** runs at once (Lea is her own approver). **An agent always waits**, even
   for an action its person could run: an agent never approves.
-- From stroma-07, a capability's manifest declares `approval` the same way.
+- A capability's manifest declares `approval` the same way, per action (`capabilities.md`); the daemon adds it to the
+  rules. When the model also names that action, the model's rule wins (the operator over the developer).
 
 ## The core: held calls (stroma-actions)
 

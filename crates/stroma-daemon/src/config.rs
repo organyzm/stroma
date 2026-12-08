@@ -80,7 +80,213 @@ struct RawConfig {
     #[serde(default)]
     agents: AgentsConfig,
     #[serde(default)]
+    capabilities: RawCapabilities,
+    #[serde(default)]
     log: LogConfig,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawCapabilities {
+    secrets_key: Option<Secret>,
+    secrets_key_file: Option<PathBuf>,
+    api_url: Option<String>,
+    #[serde(default = "default_token_ttl")]
+    token_ttl_secs: u64,
+    #[serde(default = "default_relay_tick")]
+    relay_tick_secs: u64,
+    #[serde(default)]
+    reads_in_encrypted: Vec<String>,
+    #[serde(default)]
+    services: Vec<RawCapService>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawCapService {
+    manifest: PathBuf,
+    url: String,
+    signing_secret: Option<Secret>,
+    signing_secret_file: Option<PathBuf>,
+    oauth: Option<RawOAuth>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawOAuth {
+    authorize_url: String,
+    token_url: String,
+    client_id: String,
+    client_secret: Option<Secret>,
+    client_secret_file: Option<PathBuf>,
+}
+
+impl Default for RawCapabilities {
+    fn default() -> Self {
+        Self {
+            secrets_key: None,
+            secrets_key_file: None,
+            api_url: None,
+            token_ttl_secs: default_token_ttl(),
+            relay_tick_secs: default_relay_tick(),
+            reads_in_encrypted: Vec::new(),
+            services: Vec::new(),
+        }
+    }
+}
+
+fn default_token_ttl() -> u64 {
+    300
+}
+fn default_relay_tick() -> u64 {
+    5
+}
+
+/// Capabilities (stroma-capabilities): the HTTP services the daemon calls, the
+/// key that seals their accounts, how they call the API back.
+#[derive(Debug, Clone, Default)]
+pub struct CapabilitiesConfig {
+    /// 64 hexadecimal characters (or `STROMA_CAPABILITIES_KEY`); required as soon
+    /// as a capability uses an account.
+    pub secrets_key: Option<Secret>,
+    /// The API as capabilities reach it (default: `[api] public_url` + `/_stroma/v0`).
+    pub api_url: Option<String>,
+    /// Lifetime of the bounded token a capability gets to call the API back.
+    pub token_ttl_secs: u64,
+    /// Seconds between two passes of the webhooks relay.
+    pub relay_tick_secs: u64,
+    /// Capabilities allowed to read messages in encrypted rooms (none by default).
+    pub reads_in_encrypted: Vec<String>,
+    pub services: Vec<CapServiceConfig>,
+}
+
+#[derive(Debug, Clone)]
+pub struct CapServiceConfig {
+    pub manifest_path: PathBuf,
+    pub manifest: stroma_capabilities::Manifest,
+    /// Base URL: Stroma calls `<url>/actions/<action>` and `<url>/events`.
+    pub url: String,
+    /// Shared with the capability, which checks `Stroma-Signature` with it.
+    pub signing_secret: Secret,
+    pub oauth: Option<CapOAuthConfig>,
+}
+
+#[derive(Debug, Clone)]
+pub struct CapOAuthConfig {
+    pub authorize_url: String,
+    pub token_url: String,
+    pub client_id: String,
+    pub client_secret: Secret,
+}
+
+impl RawCapabilities {
+    fn resolve(self, env: &dyn Env) -> Result<CapabilitiesConfig, ConfigError> {
+        let secrets_key = secret(
+            env,
+            "STROMA_CAPABILITIES_KEY",
+            "capabilities.secrets_key",
+            self.secrets_key,
+            self.secrets_key_file,
+        )?;
+        if let Some(k) = &secrets_key {
+            stroma_capabilities::Sealer::from_hex(k.expose())
+                .map_err(|e| ConfigError(format!("capabilities.secrets_key: {e}")))?;
+        }
+        if let Some(u) = &self.api_url {
+            validate_url("capabilities.api_url", u)?;
+        }
+        if self.token_ttl_secs == 0 || self.relay_tick_secs == 0 {
+            return err("capabilities.token_ttl_secs and relay_tick_secs must be at least 1");
+        }
+        let mut services = Vec::new();
+        let mut names = std::collections::BTreeSet::new();
+        for (i, s) in self.services.into_iter().enumerate() {
+            let key = format!("capabilities.services[{i}]");
+            let text = std::fs::read_to_string(&s.manifest).map_err(|e| {
+                ConfigError(format!(
+                    "{key}.manifest: cannot read {}: {e}",
+                    s.manifest.display()
+                ))
+            })?;
+            let manifest = stroma_capabilities::Manifest::from_toml(&text)
+                .map_err(|e| ConfigError(format!("{key}.manifest: {e}")))?;
+            if !names.insert(manifest.name.clone()) {
+                return err(format!(
+                    "{key}: capability {} is loaded twice",
+                    manifest.name
+                ));
+            }
+            validate_url(&format!("{key}.url"), &s.url)?;
+            let signing_secret = secret(
+                env,
+                "",
+                &format!("{key}.signing_secret"),
+                s.signing_secret,
+                s.signing_secret_file,
+            )?
+            .ok_or_else(|| ConfigError(format!("{key}.signing_secret is required")))?;
+            if signing_secret.expose().len() < 32 {
+                return err(format!(
+                    "{key}.signing_secret must be at least 32 characters"
+                ));
+            }
+            if manifest.account != stroma_capabilities::AccountKind::None && secrets_key.is_none() {
+                return err(format!(
+                    "capability {} uses accounts: capabilities.secrets_key is required",
+                    manifest.name
+                ));
+            }
+            let oauth = match (s.oauth, manifest.oauth_scopes.is_some()) {
+                (None, false) => None,
+                (None, true) => {
+                    return err(format!(
+                        "{key}: capability {} connects accounts by OAuth: add [oauth]",
+                        manifest.name
+                    ));
+                }
+                (Some(_), false) => {
+                    return err(format!(
+                        "{key}.oauth: capability {} declares no [oauth]",
+                        manifest.name
+                    ));
+                }
+                (Some(o), true) => {
+                    validate_url(&format!("{key}.oauth.authorize_url"), &o.authorize_url)?;
+                    validate_url(&format!("{key}.oauth.token_url"), &o.token_url)?;
+                    Some(CapOAuthConfig {
+                        authorize_url: o.authorize_url,
+                        token_url: o.token_url,
+                        client_id: o.client_id,
+                        client_secret: secret(
+                            env,
+                            "",
+                            &format!("{key}.oauth.client_secret"),
+                            o.client_secret,
+                            o.client_secret_file,
+                        )?
+                        .ok_or_else(|| {
+                            ConfigError(format!("{key}.oauth.client_secret is required"))
+                        })?,
+                    })
+                }
+            };
+            services.push(CapServiceConfig {
+                manifest_path: s.manifest,
+                manifest,
+                url: s.url.trim_end_matches('/').to_owned(),
+                signing_secret,
+                oauth,
+            });
+        }
+        Ok(CapabilitiesConfig {
+            secrets_key,
+            api_url: self.api_url.map(|u| u.trim_end_matches('/').to_owned()),
+            token_ttl_secs: self.token_ttl_secs,
+            relay_tick_secs: self.relay_tick_secs,
+            reads_in_encrypted: self.reads_in_encrypted,
+            services,
+        })
+    }
 }
 
 /// Human approval (stroma-approval): flows and their delays.
@@ -265,6 +471,7 @@ pub struct Config {
     pub requests: Option<RequestsConfig>,
     pub approval: ApprovalConfig,
     pub agents: AgentsConfig,
+    pub capabilities: CapabilitiesConfig,
     pub log: LogConfig,
 }
 
@@ -635,6 +842,7 @@ impl Config {
             stroma_graph::UserId::parse(u)
                 .map_err(|e| ConfigError(format!("agents.users: {e}")))?;
         }
+        let capabilities = raw.capabilities.resolve(env)?;
         let r = raw.requests;
         let requests = if r.enabled {
             validate_localpart("requests.device_localpart", &r.device_localpart)?;
@@ -694,6 +902,7 @@ impl Config {
             requests,
             approval: raw.approval,
             agents: raw.agents,
+            capabilities,
             log: raw.log,
         })
     }
@@ -707,7 +916,7 @@ fn secret(
     inline: Option<Secret>,
     file: Option<PathBuf>,
 ) -> Result<Option<Secret>, ConfigError> {
-    if let Some(value) = env.var(var) {
+    if let Some(value) = (!var.is_empty()).then(|| env.var(var)).flatten() {
         return Ok(Some(Secret(value)));
     }
     if let Some(path) = file {
@@ -848,6 +1057,52 @@ mod tests {
         ]));
         let c = Config::parse(text, &env).unwrap();
         assert!(c.openfga.is_some());
+    }
+
+    #[test]
+    fn capabilities_section() {
+        let c = parse(MINIMAL).unwrap();
+        assert!(c.capabilities.services.is_empty() && c.capabilities.token_ttl_secs == 300);
+        let dir = std::env::temp_dir().join(format!("stroma-caps-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let m = dir.join("mail.toml");
+        std::fs::write(
+            &m,
+            include_str!("../../../examples/capabilities/send-email/capability.toml"),
+        )
+        .unwrap();
+        let signing = "s".repeat(40);
+        let svc = format!(
+            "[[capabilities.services]]\nmanifest = {m:?}\nurl = \"http://send-email:8090\"\nsigning_secret = \"{signing}\"\n"
+        );
+        // A capability with an account needs the key that seals accounts.
+        let e = parse(&format!("{MINIMAL}\n{svc}")).unwrap_err();
+        assert!(e.0.contains("secrets_key"), "{e}");
+        let key = "ab".repeat(32);
+        let c = parse(&format!(
+            "{MINIMAL}\n[capabilities]\nsecrets_key = \"{key}\"\n{svc}"
+        ))
+        .unwrap();
+        assert_eq!(c.capabilities.services[0].manifest.name, "mail");
+        let debug = format!("{c:?}");
+        assert!(
+            !debug.contains(&key) && !debug.contains(&signing),
+            "secrets never in Debug"
+        );
+        assert!(
+            parse(&format!(
+                "{MINIMAL}\n[capabilities]\nsecrets_key = \"abcd\"\n{svc}"
+            ))
+            .is_err()
+        );
+        let short = svc.replace(&signing, "short");
+        assert!(
+            parse(&format!(
+                "{MINIMAL}\n[capabilities]\nsecrets_key = \"{key}\"\n{short}"
+            ))
+            .is_err()
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

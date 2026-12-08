@@ -5,8 +5,9 @@
 #   --deploy     copy the committed tree (git archive HEAD) to the server and install it (builds the daemon's image there)
 #   --reset      erase the bench's data and install it again (same accounts)
 #   (default)    run the BENCH series (bench/series/bench.py) on the server; --no-series to skip it
-#   --series graph|bench|authz|requests|approval|all   which series (default bench; graph = series/graph.py, stroma-03;
-#                authz = series/authz.py, stroma-04; requests = series/requests.py, stroma-05; approval = series/approval.py, stroma-06)
+#   --series graph|bench|authz|requests|approval|capabilities|all   which series (default bench; graph = series/graph.py,
+#                stroma-03; authz = series/authz.py, stroma-04; requests = series/requests.py, stroma-05;
+#                approval = series/approval.py, stroma-06; capabilities = series/capabilities.py, stroma-07)
 # Examples: bench/run.sh --deploy      bench/run.sh --series all      bench/run.sh --reset --no-series
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -15,8 +16,8 @@ DEPLOY=0; RESET=0; SERIES=1; WHICH=bench
 while [ $# -gt 0 ]; do
   case "$1" in
     --deploy) DEPLOY=1 ;; --reset) RESET=1 ;; --no-series) SERIES=0 ;;
-    --series) shift; WHICH=${1:-}; case "$WHICH" in bench|graph|authz|requests|approval|all) ;; *) echo "--series bench|graph|authz|requests|approval|all" >&2; exit 2 ;; esac ;;
-    *) echo "usage: bench/run.sh [--deploy] [--reset] [--no-series] [--series bench|graph|authz|requests|approval|all]" >&2; exit 2 ;;
+    --series) shift; WHICH=${1:-}; case "$WHICH" in bench|graph|authz|requests|approval|capabilities|all) ;; *) echo "--series bench|graph|authz|requests|approval|capabilities|all" >&2; exit 2 ;; esac ;;
+    *) echo "usage: bench/run.sh [--deploy] [--reset] [--no-series] [--series bench|graph|authz|requests|approval|capabilities|all]" >&2; exit 2 ;;
   esac
   shift
 done
@@ -55,5 +56,6 @@ if [ "$SERIES" = 1 ]; then
   if [ "$WHICH" = authz ] || [ "$WHICH" = all ]; then $SSH "sudo python3 $REMOTE/bench/series/authz.py" || rc=1; fi
   if [ "$WHICH" = requests ] || [ "$WHICH" = all ]; then $SSH "sudo python3 $REMOTE/bench/series/requests.py" || rc=1; fi
   if [ "$WHICH" = approval ] || [ "$WHICH" = all ]; then $SSH "sudo python3 $REMOTE/bench/series/approval.py" || rc=1; fi
+  if [ "$WHICH" = capabilities ] || [ "$WHICH" = all ]; then $SSH "sudo python3 $REMOTE/bench/series/capabilities.py" || rc=1; fi
   exit $rc
 fi

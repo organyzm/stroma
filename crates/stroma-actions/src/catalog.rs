@@ -67,6 +67,46 @@ pub enum CatalogError {
 struct Entry {
     descriptor: ActionDescriptor,
     schema: SchemaIndex,
+    /// Paths of the input's write-only fields (`writeOnly: true`): secrets,
+    /// never journaled nor held.
+    secrets: Vec<Vec<String>>,
+}
+
+/// What a secret field becomes in the journal.
+pub const REDACTED: &str = "[secret]";
+
+fn write_only_paths(schema: &Value, prefix: &mut Vec<String>, out: &mut Vec<Vec<String>>) {
+    let Some(props) = schema.get("properties").and_then(Value::as_object) else {
+        return;
+    };
+    for (k, v) in props {
+        prefix.push(k.clone());
+        if v.get("writeOnly").and_then(Value::as_bool) == Some(true) {
+            out.push(prefix.clone());
+        } else {
+            write_only_paths(v, prefix, out);
+        }
+        prefix.pop();
+    }
+}
+
+fn redact_path(value: &mut Value, path: &[String]) {
+    let Some((first, rest)) = path.split_first() else {
+        return;
+    };
+    let Some(obj) = value.as_object_mut() else {
+        return;
+    };
+    let Some(v) = obj.get_mut(first) else {
+        return;
+    };
+    if rest.is_empty() {
+        if !v.is_null() {
+            *v = Value::String(REDACTED.to_owned());
+        }
+    } else {
+        redact_path(v, rest);
+    }
 }
 
 /// The catalog of actions.
@@ -140,6 +180,8 @@ impl Catalog {
         let index = compiler
             .compile(&url, &mut self.schemas)
             .map_err(|e| err(e.to_string()))?;
+        let mut secrets = Vec::new();
+        write_only_paths(&schema, &mut Vec::new(), &mut secrets);
         let descriptor = ActionDescriptor {
             name: name.clone(),
             version: meta.version,
@@ -159,6 +201,7 @@ impl Catalog {
             Entry {
                 descriptor,
                 schema: index,
+                secrets,
             },
         );
         Ok(())
@@ -166,6 +209,25 @@ impl Catalog {
 
     pub fn get(&self, name: &str) -> Option<&ActionDescriptor> {
         self.entries.get(name).map(|e| &e.descriptor)
+    }
+
+    /// Whether the input of `name` carries secrets (write-only fields).
+    pub fn has_secrets(&self, name: &str) -> bool {
+        self.entries
+            .get(name)
+            .is_some_and(|e| !e.secrets.is_empty())
+    }
+
+    /// The input as journaled: every write-only field replaced by
+    /// [`REDACTED`]. Unknown actions are returned unchanged.
+    pub fn redact(&self, name: &str, input: &Value) -> Value {
+        let mut out = input.clone();
+        if let Some(e) = self.entries.get(name) {
+            for p in &e.secrets {
+                redact_path(&mut out, p);
+            }
+        }
+        out
     }
 
     pub fn list(&self) -> impl Iterator<Item = &ActionDescriptor> {
@@ -181,5 +243,38 @@ impl Catalog {
         self.schemas
             .validate(input, entry.schema)
             .map_err(|e| format!("{e}"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn write_only_fields_are_redacted() {
+        let mut c = Catalog::builtin().unwrap();
+        c.register(
+            json!({"title": "x.set", "type": "object",
+                   "properties": {"node": {"type": "string"},
+                                  "account": {"type": "object", "writeOnly": true},
+                                  "nested": {"type": "object", "properties": {"pin": {"type": "string", "writeOnly": true}}}},
+                   "x-stroma": {"version": 1}}),
+            ExecutorRef("x".into()),
+        )
+        .unwrap();
+        assert!(c.has_secrets("x.set"));
+        assert!(!c.has_secrets("space.create"));
+        let input =
+            json!({"node": "k3x9a2", "account": {"k": "v"}, "nested": {"pin": "1234", "keep": 1}});
+        assert_eq!(
+            c.redact("x.set", &input),
+            json!({"node": "k3x9a2", "account": REDACTED, "nested": {"pin": REDACTED, "keep": 1}})
+        );
+        assert_eq!(
+            c.redact("x.set", &json!({"node": "k3x9a2"})),
+            json!({"node": "k3x9a2"})
+        );
+        assert_eq!(c.redact("unknown", &input), input);
     }
 }

@@ -9,7 +9,7 @@ use axum::response::{IntoResponse, Response};
 use serde_json::{Value, json};
 use stroma_actions::{CallOutcome, CallRequest};
 
-use super::{actor, call_status, input_of};
+use super::{actor, actor_for, call_status, input_of};
 use crate::ApiState;
 
 pub async fn list(State(state): State<ApiState>, headers: HeaderMap) -> Response {
@@ -34,7 +34,7 @@ pub async fn call(
     headers: HeaderMap,
     Json(body): Json<Value>,
 ) -> Response {
-    let actor = match actor(&state, &headers) {
+    let actor = match actor_for(&state, &headers, &name) {
         Ok(a) => a,
         Err(r) => return r,
     };

@@ -51,6 +51,10 @@ pub enum ExecError {
     Rule(#[from] RuleViolation),
     #[error(transparent)]
     Store(#[from] StoreError),
+    /// The executor ran and the call failed (e.g. a capability answered an
+    /// error): journaled as failed.
+    #[error("{0}")]
+    Failed(String),
 }
 
 impl From<ActionError> for ExecError {

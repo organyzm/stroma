@@ -54,6 +54,20 @@ the person may `view` (stroma-authz); a hidden node answers 404.
   the last owner of a root would go.
 - `GET /can?user=<@id or localpart>&permission=<p>&node=<ref>`: `{user, permission, node, allowed, reason, path[]}`.
 
+## Capabilities (stroma-capabilities)
+
+See `capabilities.md`. A capability's actions are in `GET /actions` and run with `POST /actions/{name}` like the others.
+
+- `POST /actions/capability.enable` `{node, capability, instance?, settings?, account?}`, `capability.disable`
+  `{node, capability, instance?}`, `account.set` `{node, capability, instance?, account}`, `account.connect`
+  `{capability, account}`: `account` is write-only (journaled as `[secret]`, never answered back).
+- `GET /capabilities`: the loaded manifests. `GET /capabilities/at/{node}` (needs `view`): each instance holding there,
+  enabled or not, where, its settings, and its account (where it was set, field names).
+- `GET /accounts`: your own accounts (capability, field names). `POST /accounts/{capability}/connect`:
+  `{authorize_url, redirect_uri}` (OAuth); `GET /accounts/callback?state&code`: the provider's redirect.
+- A **bounded token** (`stcap_…`, handed to a capability with a call) reads like any session but calls only the actions
+  its capability declared (`calls`): any other answers `403 {code: "out_of_scope"}`.
+
 ## Command line
 
 `stroma tree | call <action> '<json>' | preview <action> '<json>' | kinds | whoami | can <user> <permission> <node>` with `--api`

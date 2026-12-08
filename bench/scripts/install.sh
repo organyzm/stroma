@@ -28,6 +28,11 @@ gen STROMA_HS_TOKEN "$(openssl rand -hex 32)"
 # stroma-requests: sign-in code of the verification page, passphrase of the device's crypto store.
 gen STROMA_VERIFY_CODE "$(openssl rand -base64 24 | tr -dc 'A-Za-z0-9' | cut -c1-20)"
 gen STROMA_REQUESTS_PASSPHRASE "$(openssl rand -hex 32)"
+# stroma-capabilities: the key sealing accounts, the signing secrets shared with each capability, the fake OAuth client.
+gen STROMA_CAPABILITIES_KEY "$(openssl rand -hex 32)"
+gen CAPABILITY_MAIL_SIGNING "$(openssl rand -hex 32)"
+gen CAPABILITY_ECHO_SIGNING "$(openssl rand -hex 32)"
+gen CAPABILITY_ECHO_OAUTH "$(openssl rand -hex 24)"
 for a in $ACCOUNTS; do
   u=${a%%:*}; gen "PASSWORD_${u^^}" "$(openssl rand -base64 24 | tr -dc 'A-Za-z0-9' | cut -c1-20)"
 done
@@ -63,6 +68,15 @@ secret_file database_url "postgres://bench:$POSTGRES_PASSWORD@postgres:5432/stro
 secret_file openfga_token "$OPENFGA_KEY"
 secret_file verify_code "$STROMA_VERIFY_CODE"
 secret_file requests_passphrase "$STROMA_REQUESTS_PASSPHRASE"
+secret_file capabilities_key "$STROMA_CAPABILITIES_KEY"
+secret_file capability_mail_signing "$CAPABILITY_MAIL_SIGNING"
+secret_file capability_echo_signing "$CAPABILITY_ECHO_SIGNING"
+secret_file capability_echo_oauth "$CAPABILITY_ECHO_OAUTH"
+# The capabilities' own copies (their containers run as root, read-only mounts).
+install -d -m 700 "$RUN/capabilities" "$RUN/capabilities/mail" "$RUN/capabilities/echo" "$H/data/capability-send-email"
+( umask 077; printf '%s' "$CAPABILITY_MAIL_SIGNING" > "$RUN/capabilities/mail/signing_secret"
+  printf '%s' "$CAPABILITY_ECHO_SIGNING" > "$RUN/capabilities/echo/signing_secret"
+  printf '%s' "$CAPABILITY_ECHO_OAUTH" > "$RUN/capabilities/echo/oauth_client_secret" )
 
 # The daemon's image, built here from the copied repository (never on a developer machine).
 SHA=$(cat "$SRC/.source-sha" 2>/dev/null || echo unknown)
@@ -97,10 +111,14 @@ $R "$B/config/stroma.toml.in" "$RUN/stroma/stroma.toml" 640 0 10001
 # The bench's model and test flow (APPROVAL series).
 install -m 640 -o 0 -g 10001 "$B/config/model.yaml" "$RUN/stroma/model.yaml"
 install -m 640 -o 0 -g 10001 "$B/config/flow-decides.yaml" "$RUN/stroma/flow-decides.yaml"
+# The manifests of the capabilities (CAPABILITIES series).
+install -d -m 750 -o 0 -g 10001 "$RUN/stroma/capabilities"
+install -m 640 -o 0 -g 10001 "$SRC/examples/capabilities/send-email/capability.toml" "$RUN/stroma/capabilities/mail.toml"
+install -m 640 -o 0 -g 10001 "$B/capabilities/echo/capability.toml" "$RUN/stroma/capabilities/echo.toml"
 
 dc up -d --remove-orphans
 # A changed configuration needs a restart (up -d only recreates changed services; files are replaced, not edited).
-dc restart synapse mas element stroma >/dev/null
+dc restart synapse mas element stroma capability-send-email capability-echo >/dev/null
 
 # Ready: through Traefik, as a client would see it.
 wait_url() { for _ in $(seq 90); do curl -fsS -o /dev/null "$1" 2>/dev/null && return 0; sleep 2; done; echo "not ready: $1" >&2; return 1; }
@@ -136,6 +154,7 @@ done
     printf '%-6s @%s:%s  role: %-7s password: %s\n' "$name" "$u" "$STROMA_BENCH_DOMAIN" "$role" "${!var}"
   done
   echo "Mailpit: ssh tunnel to 127.0.0.1:$STROMA_MAILPIT_LOCAL_PORT"
+  echo "Capabilities: mail (send-email, through Mailpit), echo (bench; fake OAuth at 127.0.0.1:$STROMA_ECHO_LOCAL_PORT)"
 } > "$SEC/test-accounts.txt"
 chmod 600 "$SEC/test-accounts.txt"
 echo "stroma bench installed: https://element.$STROMA_BENCH_DOMAIN (source $SHA)"

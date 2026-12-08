@@ -91,6 +91,32 @@ tick_secs = 15
 [agents]
 users = []
 
+# Capabilities (stroma-capabilities): actions on the outside world, served by your HTTP endpoints (any language),
+# declared by a manifest (capability.toml). Stroma signs every call (Stroma-Signature) with the secret it shares with
+# that endpoint and sends the call ID as idempotency key. Accounts (secrets) are sealed with secrets_key (64 hex
+# characters, or STROMA_CAPABILITIES_KEY) and never readable back.
+# [capabilities]
+# secrets_key_file = "/run/secrets/stroma_capabilities_key"
+# api_url = "https://stroma.acme.example/_stroma/v0"   # how capabilities call the API back (default: public_url)
+# token_ttl_secs = 300                                 # lifetime of the bounded token a call carries
+# relay_tick_secs = 5                                  # webhooks of changes to subscribed capabilities
+# reads_in_encrypted = []                              # capabilities allowed to read messages in encrypted rooms
+#
+# [[capabilities.services]]
+# manifest = "/etc/stroma/capabilities/send-email/capability.toml"
+# url = "http://send-email:8090"
+# signing_secret_file = "/run/secrets/mail_signing"
+#
+# [[capabilities.services]]                            # per-user accounts connected by OAuth
+# manifest = "/etc/stroma/capabilities/github/capability.toml"
+# url = "http://caps:8091"
+# signing_secret_file = "/run/secrets/github_signing"
+# [capabilities.services.oauth]
+# authorize_url = "https://github.com/login/oauth/authorize"
+# token_url = "https://github.com/login/oauth/access_token"
+# client_id = "Iv1.0123456789"
+# client_secret_file = "/run/secrets/github_client_secret"
+
 [log]
 # "json" (default) or "pretty". STROMA_LOG overrides the filter.
 format = "json"

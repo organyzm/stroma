@@ -11,7 +11,7 @@ use axum::response::{IntoResponse, Response};
 use serde_json::{Value, json};
 use stroma_actions::CallRequest;
 
-use super::{actor, call_status, input_of};
+use super::{actor_for, call_status, input_of};
 use crate::ApiState;
 
 pub async fn preview(
@@ -20,7 +20,7 @@ pub async fn preview(
     headers: HeaderMap,
     Json(body): Json<Value>,
 ) -> Response {
-    let actor = match actor(&state, &headers) {
+    let actor = match actor_for(&state, &headers, &name) {
         Ok(a) => a,
         Err(r) => return r,
     };

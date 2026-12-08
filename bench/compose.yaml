@@ -115,6 +115,35 @@ services:
     mem_limit: 64m
     networks: [bench]
 
+  # Capabilities (stroma-07): HTTP services Stroma calls, signed. Plain Python, mounted from the copied repository.
+  # send-email sends through Mailpit; echo is the bench's test capability and its fake OAuth provider. Loopback ports
+  # for the series (replays, tampered signatures, the fake provider's authorize page, the webhooks received).
+  capability-send-email:
+    <<: *service
+    image: python:3.13-alpine
+    command: ["python3", "-u", "/app/server.py"]
+    environment: {PORT: "8090", STATE_DIR: /data, STROMA_SIGNING_SECRET_FILE: /run/stroma/signing_secret}
+    volumes:
+      - ${STROMA_BENCH_HOME}/src/examples/capabilities/send-email:/app:ro
+      - ${STROMA_BENCH_HOME}/run/capabilities/mail:/run/stroma:ro
+      - ${STROMA_BENCH_HOME}/data/capability-send-email:/data
+    ports: ["127.0.0.1:${STROMA_SENDMAIL_LOCAL_PORT:-28191}:8090"]
+    mem_limit: 64m
+    networks: [bench]
+
+  capability-echo:
+    <<: *service
+    image: python:3.13-alpine
+    command: ["python3", "-u", "/app/server.py"]
+    environment: {PORT: "8090", STROMA_SIGNING_SECRET_FILE: /run/stroma/signing_secret,
+                  OAUTH_CLIENT_SECRET_FILE: /run/stroma/oauth_client_secret}
+    volumes:
+      - ${STROMA_BENCH_HOME}/src/bench/capabilities/echo:/app:ro
+      - ${STROMA_BENCH_HOME}/run/capabilities/echo:/run/stroma:ro
+    ports: ["127.0.0.1:${STROMA_ECHO_LOCAL_PORT:-28190}:8090"]
+    mem_limit: 64m
+    networks: [bench]
+
   element:
     <<: *service
     image: vectorim/element-web:v1.12.36

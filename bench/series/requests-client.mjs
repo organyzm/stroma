@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // REQUESTS and APPROVAL series, encrypted part (stroma-05, stroma-06): a Matrix client with end-to-end encryption
 // (matrix-js-sdk with its Rust crypto, the code Element Web runs) acting as the test accounts against the bench.
-// Started by requests.py / approval.py in a node container (host network); prints one JSON line per check, then
+// Started by requests.py / approval.py / capabilities.py in a node container (host network); prints one JSON line per check, then
 // {"facts": …}. PLAN.mode: "requests" (Bob, Carla, Dan) or "approval" (Alice, Bob, Eve).
 // Inputs (environment): DOMAIN, RUN, VERIFY_CODE, PASSWORD_<USER>, PLAN (JSON from the series: rooms, nodes),
 // STATE (directory kept between runs, root only: the recovery keys of the test accounts' identities).
@@ -436,8 +436,56 @@ async function approvalScenario() {
 
 }
 
+// ---- CAPABILITIES series (stroma-07): Bob asks mail.send from his verified device, Alice approves, the e-mail leaves once.
+async function capabilitiesScenario() {
+  const alice = await login("alice", "A1");
+  await identity(alice, "alice");
+  await join(alice, R.alice);
+  const av = await ensureVerified(alice, R.alice);
+  const bob = await login("bob", "B1");
+  await identity(bob, "bob");
+  await join(bob, R.bob);
+  const bv = await ensureVerified(bob, R.bob);
+  await sleep(3000);
+  const warmA = await warm(alice, R.alice);
+  const warmB = await warm(bob, R.bob);
+  check("C5", "set-up: Alice and Bob verified by Stroma, both pass rule R3 in their encrypted command rooms",
+    warmA?.status === "read" && warmB?.status === "read", { av, bv, warmA, warmB });
+
+  // Bob (member) asks to send an e-mail on Dupont: held for someone who holds manage (the manifest's approval).
+  const id = "mail-" + RUN;
+  await structured(bob, R.bob, ".request.v1", { id, action: "mail.send",
+    input: { node: PLAN.dupont, to: PLAN.to, subject: PLAN.subject, text: "Sent by the CAPABILITIES series." } }, "mail.send");
+  const asked = await answer(bob, R.bob, id);
+  const call = asked?.call_id;
+  facts.mail_call = call;
+  const sol = await stromaAbout(alice, R.alice, call, "solicit").catch(() => null);
+  check("C6", "Bob (member, verified device) asks mail.send on Dupont: held by the manifest's approval (by manage), Alice asked",
+    asked?.status === "held" && call && sol && sol.content[NS + ".approval.v1"].action === "mail.send", { asked, sol: sol?.content });
+
+  // Alice approves from her verified device: the capability is called, once.
+  const yes = await reply(alice, R.alice, sol?.event_id ?? "$none", "oui");
+  const yesA = await answer(alice, R.alice, yes, 90000);
+  facts.decision_call = yesA?.call_id;
+  const told = await stromaAbout(bob, R.bob, call, "notify", 90000).catch(() => null);
+  check("C7", "Alice replies oui: approved, mail.send run by the HTTP executor (done); Bob is told",
+    yesA?.status === "done" && yesA?.output?.state === "done" && told && /done/.test(told.content.body),
+    { yesA, told: told?.content });
+
+  // The same yes again: answered as the first, nothing runs twice.
+  const again = await reply(alice, R.alice, sol?.event_id ?? "$none", "oui");
+  facts.again = await answer(alice, R.alice, again, 90000);
+
+  // A secret in a message is refused (it would stay in the room's history).
+  const secretId = "secret-" + RUN;
+  await structured(bob, R.bob, ".request.v1", { id: secretId, action: "account.set",
+    input: { node: PLAN.dupont, capability: "mail", account: { smtp_url: "smtp://never:in-a-message@x" } } }, "account.set");
+  facts.secret_answer = await answer(bob, R.bob, secretId);
+}
+
 try {
   if (PLAN.mode === "approval") await approvalScenario();
+  else if (PLAN.mode === "capabilities") await capabilitiesScenario();
   else await requestsScenario();
   out({ facts });
 } catch (e) {

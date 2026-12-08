@@ -174,3 +174,29 @@ before any code. Each line: what changed, why, and where it is decided.
 - **Witnesses (level 2) are not done**: the solicitation already reaches each approver's own encrypted room.
 - **Answers in a command room are cut at 24 KB** (found by the bench: `tree` for a person who sees thousands of
   spaces made an encrypted event over the homeserver's 64 KiB, and no answer came); the HTML is dropped then.
+
+## Capabilities (stroma-07)
+
+- **Manifests are files the daemon loads** (`[[capabilities.services]] manifest`, `capability.toml`), not fetched from the
+  endpoint: the operator decides which actions exist; the endpoint and its signing secret sit next to it in the
+  configuration. Changing a manifest restarts the daemon.
+- **Signature by a shared secret per capability** (HMAC-SHA256, `Stroma-Signature: t=…,v1=…`, 5-minute window), not an
+  asymmetric key: a few lines in any language, and each capability verifies with its own secret. The same header signs
+  webhooks.
+- **The model's approval wins over the manifest's** for an action both name (a-trancher D39).
+- **"Not enabled here" is a Gate decision** (`CapabilityGate` around the daemon's Gate): a call outside every enabled space
+  is denied before any approval is asked, never held then failed (D40).
+- **Secrets are write-only fields** (`writeOnly` in the action schemas): the journal records `[secret]`, an action carrying
+  them is denied rather than held (a held call keeps its input), and a Matrix message carrying them is refused, in the
+  direct message and in the encrypted command room (it would stay in the room's history): accounts are set through the
+  API (D40).
+- **Accounts are sealed in Postgres** (ChaCha20-Poly1305, `[capabilities] secrets_key`, bound to their row; migration
+  `0013_capabilities`), opened only to be sent in the call. No external vault in v0.
+- **Per-user accounts by OAuth** use the authorization-code flow behind a trait (`OAuthProvider`); without `[oauth]`, a
+  person sets their own with `account.connect` (an API key). Tokens are not refreshed yet (the provider's refresh token
+  is kept sealed).
+- **The bounded token** of a call back is an API session of the person (never their device proof), limited to the
+  manifest's `calls` and `token_ttl_secs`; device-only actions stay out of reach.
+- **Webhooks are at least once**, per capability cursor of the change feed; a failing endpoint holds its own cursor only.
+- **The bench's OAuth provider is fake** (`bench/capabilities/echo`, the same service as the test capability), reached on the
+  loopback by the series: a person testing by hand in a browser cannot complete it (D41).

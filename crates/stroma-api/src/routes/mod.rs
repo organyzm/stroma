@@ -65,6 +65,27 @@ pub fn actor(state: &ApiState, headers: &HeaderMap) -> Result<Actor, Response> {
     }
 }
 
+/// The actor of the request's session, if that session may call `action`
+/// (a bounded token of a capability may call only the actions it lists).
+pub fn actor_for(state: &ApiState, headers: &HeaderMap, action: &str) -> Result<Actor, Response> {
+    let a = actor(state, headers)?;
+    let token = headers
+        .get(AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .map(str::trim)
+        .unwrap_or_default();
+    if state.sessions.allows(token, action) {
+        Ok(a)
+    } else {
+        Err(error(
+            StatusCode::FORBIDDEN,
+            "out_of_scope",
+            format!("this token may not call {action}"),
+        ))
+    }
+}
+
 /// HTTP status and stable code of a call error.
 pub fn call_status(e: &CallError) -> (StatusCode, String) {
     match e {

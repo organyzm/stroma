@@ -190,6 +190,12 @@ pub fn parse(content: &Value, catalog: &stroma_actions::Catalog) -> Parsed {
         let input = r.get("input").cloned().unwrap_or_else(|| json!({}));
         let id = r.get("id").and_then(Value::as_str).map(str::to_owned);
         return match action {
+            // A message stays in the room's history: secrets go through the API.
+            Some(a) if input.is_object() && catalog.redact(a, &input) != input => {
+                Parsed::Bad(format!(
+                    "{a}: secrets are never sent in a message (they would stay in the room); set them through the API"
+                ))
+            }
             Some(a) if input.is_object() => Parsed::Call {
                 request_id: id,
                 action: a.to_owned(),

@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+[package]
+name = "stroma-capabilities"
+description = "Stroma capabilities: actions on the outside world declared by a manifest (capability.toml) and served by signed HTTP endpoints, with their accounts and secrets."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+stroma-graph.workspace = true
+stroma-store.workspace = true
+stroma-actions.workspace = true
+stroma-api.workspace = true
+async-trait.workspace = true
+axum.workspace = true
+hex.workspace = true
+reqwest = { workspace = true, features = ["form"] }
+ring.workspace = true
+rustls.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+toml.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true
+uuid.workspace = true

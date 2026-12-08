@@ -1,0 +1,125 @@
+# Capabilities (stroma-capabilities)
+
+A **capability** is an action on the outside world (send an e-mail, open an issue, create an invoice), written by a
+developer in **any language** as an HTTP service and declared by a **manifest**, `capability.toml`. Its actions join
+the one catalog of Stroma: same pipeline as `space.*` (input schema, kinds, the model's Authorizer, the Gate with
+approvals, the journal), same commands in Matrix, same preview, same API. Example:
+[`examples/capabilities/send-email`](../examples/capabilities/send-email) (Python, standard library only).
+
+## The manifest
+
+```toml
+name = "mail"                     # prefix of its actions: mail.send
+summary = "Send e-mails from a shared mailbox."
+account = "space"                 # none | space (set on a space, inherited below) | user (each person's own)
+reads = []                        # ["messages"]: reads a space's messages (refused in encrypted rooms by default)
+subscribe = ["node.archived"]     # changes of the graph relayed to POST <url>/events, signed
+calls = ["space.create"]          # actions it may call back through the API, for the person (bounded token)
+
+[secrets]                         # the account's fields: write-only, sent at call time, never readable back
+smtp_url = "smtp://user:password@host:port"
+
+[oauth]                           # account = "user" connected by OAuth (endpoints and client in the daemon's config)
+scopes = ["repo"]
+
+[actions.send]
+summary = "Send an e-mail."
+requires = "contribute"           # permission on the space the call names (the model may override it)
+approval = { by = "manage" }      # optional: by = <permission> | "self", when = "always" | "agent", flow, params
+kinds = ["project", "task"]       # optional: offered only in these kinds
+[actions.send.input]              # short form: string, integer, number, boolean, object, array, email; "?" = optional
+to = "email"                      # or a JSON Schema object (type = "object", properties, required)
+subject = "string"
+text = "string?"
+```
+
+Every action gets two more fields: `node` (required: the space it runs in, its target in the role `node` with the
+permission `requires`) and `instance` (optional, see below). `approval` becomes a rule of the approval policy, exactly
+like the model's `approvals:`; when the model names the same action, **the model's rule wins** (the operator over the
+developer, a-trancher D39). A manifest declaring `reads = ["messages"]` is refused by the Gate in a space whose kind is
+`encrypted`, unless `[capabilities] reads_in_encrypted` names it (designed for, not tested: decision 9).
+
+## Installation, instances, accounts
+
+- `capability.enable { node, capability, instance?, settings?, account? }` (needs `manage`): the capability holds on
+  that space and **everything below**; the nearest installation above a space decides, so `capability.disable` lower
+  down turns it off there. A call outside every enabled space is **denied** by the capability Gate, before any
+  approval is asked.
+- **Several instances** live side by side (`instance = "support"`, default `default`): each with its settings and
+  account. A call names one with `instance=`; without it, `default` if it holds there, else the only one enabled, else
+  the call is refused as ambiguous.
+- **Space accounts** (`account = "space"`): set with `capability.enable` or `account.set { node, capability, instance?,
+  account }`, inherited below (the nearest one decides).
+- **User accounts** (`account = "user"`): each person's own. With `[oauth]`, `POST /_stroma/v0/accounts/{capability}/connect`
+  answers the provider's `authorize_url`; the provider sends the person back to `/_stroma/v0/accounts/callback`, where
+  Stroma exchanges the code and stores the answer as the person's account (`account.connect`, through the write path).
+  Without OAuth, a person sets theirs with `account.connect { capability, account }` (an API key).
+- **Secrets** are the account's fields. They are **write-only**: the schemas mark them `writeOnly`, the journal records
+  `[secret]` in their place, an action carrying them never waits for an approval (it is denied instead of held), a
+  Matrix message carrying them is refused (it would stay in the room's history: use the API), and they are **sealed**
+  in Postgres (ChaCha20-Poly1305 with `[capabilities] secrets_key`, bound to their row). No route reads them back:
+  `GET /_stroma/v0/capabilities/at/{node}` and `GET /_stroma/v0/accounts` give field names, where and when they were set.
+
+## The call
+
+Once the pipeline lets a call through (or once it is approved), the HTTP executor calls
+`POST <url>/actions/<action>`:
+
+```json
+{ "v": 1, "call_id": "0193…", "action": "mail.send", "capability": "mail", "instance": "default",
+  "node": { "id": "dupont~k3x9a2", "key": "k3x9a2", "name": "Dupont", "kind": "project" },
+  "actor": { "user": "@tom:acme.example", "kind": "person" },
+  "input": { "node": "dupont~k3x9a2", "to": "contact@bakery.fr", "subject": "Your homepage" },
+  "settings": { "from": "studio@acme.example" },
+  "account": { "smtp_url": "smtp://…" },
+  "api": { "url": "https://stroma.acme.example/_stroma/v0", "token": "stcap_…", "expires_in": 300, "calls": ["space.create"] },
+  "at_ms": 1765160000000 }
+```
+
+- **Signed**: `Stroma-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256 of "<t>." + body>` with the secret shared with that
+  capability (`signing_secret` in the daemon's configuration). The capability refuses a missing or wrong signature, or
+  one older than 5 minutes.
+- **Idempotent**: `call_id` (also `Stroma-Call-Id` and `Idempotency-Key`) is the same on every retry and after an
+  approval; a capability whose effect is not idempotent keeps the calls it did and answers a replay with the first
+  result (the example does). The core runs an approved call once (`Pipeline::resume`).
+- **Answer**: 2xx `{ "output": … }` → done, journaled with the output; 4xx `{ "error": … }` → failed, not retried; 5xx
+  or no answer → retried twice with the same call ID, then failed.
+- **Calling the graph back**: with `calls` in the manifest, `api.token` is a bounded token: the person (never their
+  device proof), only those actions, a few minutes (`token_ttl_secs`). The capability calls
+  `POST <api.url>/actions/space.create` with it like any client; anything else answers `403 out_of_scope`.
+- **Preview** (dry run) never calls the capability: it says where the capability is enabled, what it would call, and,
+  as `secrets` impacts, which account would be used (`secrets.used`, `secrets.missing`) or which spaces an account set
+  would serve (`secrets.set`); field names only.
+
+## Webhooks
+
+A capability with `subscribe` is a subscriber of the change feed (`capability:<name>`, its own cursor). A change of a
+subscribed type on a space where it is enabled is sent to `POST <url>/events` (`{ v, capability, seq, change }`, signed
+the same way, `Stroma-Call-Id: change-<seq>`). At least once: the cursor moves only after a 2xx answer.
+
+## Configuration
+
+```toml
+[capabilities]
+secrets_key_file = "/run/secrets/stroma_capabilities_key"   # 64 hex characters (or STROMA_CAPABILITIES_KEY)
+api_url = "https://stroma.acme.example/_stroma/v0"          # default: [api] public_url
+token_ttl_secs = 300
+relay_tick_secs = 5
+reads_in_encrypted = []
+
+[[capabilities.services]]
+manifest = "/etc/stroma/capabilities/send-email/capability.toml"
+url = "http://send-email:8090"
+signing_secret_file = "/run/secrets/mail_signing"           # at least 32 characters, shared with the service
+
+[capabilities.services.oauth]                               # only for a manifest with [oauth]
+authorize_url = "https://provider.example/oauth/authorize"
+token_url = "https://provider.example/oauth/token"
+client_id = "…"
+client_secret_file = "/run/secrets/provider_client_secret"
+```
+
+## Federation and encryption: designed for, not tested
+
+Actors and accounts are full Matrix IDs from any homeserver; nothing reads the messages of a space's room. A
+capability that would (`reads = ["messages"]`) is refused by default in encrypted rooms (unit test only).

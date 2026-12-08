@@ -50,6 +50,30 @@ tick_secs = 5
 [agents]
 users = ["@eve:${STROMA_BENCH_DOMAIN}"]
 
+# Capabilities (stroma-capabilities): send-email through Mailpit, and the bench's echo capability with its fake
+# OAuth provider (CAPABILITIES series). They call the API back on the bench network.
+[capabilities]
+secrets_key_file = "/config/capabilities_key"
+api_url = "http://stroma:8009/_stroma/v0"
+relay_tick_secs = 2
+
+[[capabilities.services]]
+manifest = "/config/capabilities/mail.toml"
+url = "http://capability-send-email:8090"
+signing_secret_file = "/config/capability_mail_signing"
+
+[[capabilities.services]]
+manifest = "/config/capabilities/echo.toml"
+url = "http://capability-echo:8090"
+signing_secret_file = "/config/capability_echo_signing"
+
+[capabilities.services.oauth]
+# The person's browser goes here (the series, on the server); Stroma exchanges the code on the bench network.
+authorize_url = "http://127.0.0.1:${STROMA_ECHO_LOCAL_PORT}/oauth/authorize"
+token_url = "http://capability-echo:8090/oauth/token"
+client_id = "stroma-bench"
+client_secret_file = "/config/capability_echo_oauth"
+
 [graph]
 kinds = "organyzm"
 reconcile_interval_secs = 300
