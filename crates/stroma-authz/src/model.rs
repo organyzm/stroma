@@ -141,6 +141,24 @@ pub struct ApprovalSpec {
     /// Values of the flow's parameters for this action (`remind_after: 48h`).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub params: BTreeMap<String, String>,
+    /// Ask lower than run (oz-stroma-02): who holds this permission on the
+    /// target `on` may *propose* the action without holding what it asks;
+    /// the call then waits for someone who holds `by`, and runs with the
+    /// authority of who approved it (recorded). E.g. `role.grant: {by: grant,
+    /// ask: contribute}`: a member proposes a person, an owner accepts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ask: Option<String>,
+    /// The target (its role in the call) `ask` replaces the permission of
+    /// (default `node`); the other targets keep theirs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on: Option<String>,
+}
+
+impl ApprovalSpec {
+    /// The target `ask` applies to.
+    pub fn ask_on(&self) -> &str {
+        self.on.as_deref().unwrap_or("node")
+    }
 }
 
 /// The model as written.
@@ -410,6 +428,25 @@ impl Model {
                     spec.by
                 ));
             }
+            if let Some(ask) = &spec.ask {
+                if !self.permissions.contains_key(ask) {
+                    return err(format!(
+                        "approvals: {a}: ask names unknown permission {ask}"
+                    ));
+                }
+                if spec.by == "self" {
+                    return err(format!(
+                        "approvals: {a}: ask needs someone who holds a permission (by), not self"
+                    ));
+                }
+            }
+            if let Some(on) = &spec.on
+                && (spec.ask.is_none() || !valid_name(on))
+            {
+                return err(format!(
+                    "approvals: {a}: on {on:?} needs ask and a target name"
+                ));
+            }
             if spec.flow.as_deref().is_some_and(|f| f.trim().is_empty()) {
                 return err(format!("approvals: {a}: empty flow name"));
             }
@@ -484,6 +521,23 @@ impl Model {
         self.permissions
             .get(permission)
             .is_some_and(|direct| direct.iter().any(|d| self.includes(role, d)))
+    }
+
+    /// The approval rule of `action`: its exact name first, then the longest
+    /// matching `prefix.*` (as the approval Gate finds it).
+    pub fn approval_for(&self, action: &str) -> Option<&ApprovalSpec> {
+        if let Some(s) = self.approvals.get(action) {
+            return Some(s);
+        }
+        self.approvals
+            .iter()
+            .filter_map(|(p, s)| {
+                let prefix = p.strip_suffix(".*")?;
+                let rest = action.strip_prefix(prefix)?;
+                rest.starts_with('.').then_some((prefix.len(), s))
+            })
+            .max_by_key(|(n, _)| *n)
+            .map(|(_, s)| s)
     }
 
     /// The permission asked on the target `role` of `action`, if the model says.

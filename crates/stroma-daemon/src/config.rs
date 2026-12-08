@@ -457,6 +457,15 @@ pub struct ApprovalConfig {
     /// expiry).
     #[serde(default = "default_approval_tick")]
     pub tick_secs: u64,
+    /// The least identity a decision on a held call comes from: `verified`
+    /// (default: emojis on Stroma's page, or a vouch) or `tofu` (pinned on the
+    /// person's first encrypted request; a vouch still needs `verified`).
+    #[serde(default = "default_decision_identity")]
+    pub identity: String,
+}
+
+fn default_decision_identity() -> String {
+    "verified".into()
 }
 
 fn default_approval_tick() -> u64 {
@@ -469,11 +478,23 @@ impl Default for ApprovalConfig {
             flows: Vec::new(),
             params: std::collections::BTreeMap::new(),
             tick_secs: default_approval_tick(),
+            identity: default_decision_identity(),
         }
     }
 }
 
 impl ApprovalConfig {
+    /// `identity`, parsed.
+    pub fn decision_identity(&self) -> Result<stroma_graph::IdentityTrust, ConfigError> {
+        match self.identity.as_str() {
+            "verified" => Ok(stroma_graph::IdentityTrust::Verified),
+            "tofu" => Ok(stroma_graph::IdentityTrust::Tofu),
+            other => Err(ConfigError(format!(
+                "approval.identity must be verified or tofu, not {other:?}"
+            ))),
+        }
+    }
+
     /// The default flow and the configured ones.
     pub fn load_flows(&self) -> Result<stroma_approval::Flows, ConfigError> {
         let mut flows = stroma_approval::Flows::with_default();
@@ -1002,6 +1023,7 @@ impl Config {
             return err("approval.tick_secs must be at least 1");
         }
         raw.approval.load_flows()?;
+        raw.approval.decision_identity()?;
         for v in raw.approval.params.values() {
             stroma_approval::flow::parse_duration(v)
                 .map_err(|e| ConfigError(format!("approval.params: {e}")))?;
@@ -1294,6 +1316,21 @@ mod tests {
         ] {
             assert!(parse(&format!("{MINIMAL}\n{bad}")).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn approval_identity() {
+        let c = parse(MINIMAL).unwrap();
+        assert_eq!(
+            c.approval.decision_identity().unwrap(),
+            stroma_graph::IdentityTrust::Verified
+        );
+        let t = parse(&format!("{MINIMAL}\n[approval]\nidentity = \"tofu\"\n")).unwrap();
+        assert_eq!(
+            t.approval.decision_identity().unwrap(),
+            stroma_graph::IdentityTrust::Tofu
+        );
+        assert!(parse(&format!("{MINIMAL}\n[approval]\nidentity = \"maybe\"\n")).is_err());
     }
 
     #[test]

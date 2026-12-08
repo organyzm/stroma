@@ -253,6 +253,10 @@ async fn serve(config: Config) -> std::io::Result<()> {
                 .iter()
                 .filter_map(|u| UserId::parse(u).ok())
                 .collect(),
+            decision_identity: config
+                .approval
+                .decision_identity()
+                .map_err(std::io::Error::other)?,
         }),
     };
     let assembled = wiring::assemble(&components, wiring::authorizer(&components))

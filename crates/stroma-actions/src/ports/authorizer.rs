@@ -36,7 +36,15 @@ pub struct AuthzRequest {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AuthzDecision {
     Permit,
-    Refuse { reason: String },
+    /// The actor may only *propose* the call (a model's `approvals.<a>.ask`):
+    /// it never runs on the actor's authority; the Gate must hold it, and it
+    /// runs with the authority of who approves it.
+    Propose {
+        reason: String,
+    },
+    Refuse {
+        reason: String,
+    },
 }
 
 #[async_trait]

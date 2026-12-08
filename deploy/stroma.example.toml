@@ -86,6 +86,10 @@ flows = []
 params = { remind_after = "48h", expire_after = "7d" }
 # Seconds between two passes over the held calls.
 tick_secs = 15
+# The least identity a decision comes from: "verified" (emojis on Stroma's page, or a vouch) or "tofu" (the identity
+# pinned on the person's first encrypted request; for deployments without an operator to verify everyone). Vouches
+# (member.vouch) always need "verified".
+identity = "verified"
 
 # Accounts that are agents: they never approve and are never asked to (full Matrix IDs, any homeserver). A fallback
 # since stroma-10: accounts of the namespace @<user_prefix>agent_* are agents, and any account may register itself as

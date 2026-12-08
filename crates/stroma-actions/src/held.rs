@@ -7,7 +7,9 @@
 //!
 //! - the decider is a person, never an agent;
 //! - the decision comes from their device, checked by rule R3 (stroma-requests)
-//!   with an identity Stroma **verified**: `Proof::Device { identity: Verified }`;
+//!   with an identity Stroma **verified**: `Proof::Device { identity: Verified }`
+//!   (or only pinned on first use, `Tofu`, when the deployment says
+//!   `[approval] identity = "tofu"`, oz-stroma-02, D42);
 //! - the decider holds the permission `by` on the node (`Access::explain`), or is
 //!   the person the call waits for (`by: self`);
 //! - the deadline has not passed (else the call expires);
@@ -15,7 +17,9 @@
 //!   recorded.
 //!
 //! A decision is itself an action, `approval.decide`, through the same write path
-//! (journaled like any call; device-only in `stroma/default`). Once approved, the call
+//! (journaled like any call; device-only in `stroma/default`). A call its requester
+//! could only *propose* (`approvals.<a>.ask` of the model) runs with the authority
+//! of who approved it, checked again then (`authority` in its output). Once approved, the call
 //! runs through [`Pipeline::resume`], at most once: `approved` → `running` (claimed
 //! under the row lock) → `done` | `failed`; a `running` call left by a crash is
 //! settled from the journal, never run twice.
@@ -306,6 +310,10 @@ impl Pipeline {
                 identity: IdentityTrust::Verified,
                 ..
             } => {}
+            Proof::Device {
+                identity: IdentityTrust::Tofu,
+                ..
+            } if self.decision_identity == IdentityTrust::Tofu => {}
             Proof::Device { .. } => {
                 return Err("a decision must come from an identity Stroma verified (emojis on its page, or a vouch), not only pinned on first use".into());
             }
@@ -412,8 +420,8 @@ impl Pipeline {
             action: h.action.clone(),
             input: h.input.clone(),
         };
-        let result = match self.recheck(&req).await {
-            Ok(()) => self.execute(&req, call_id, h.held_at_ms).await,
+        let result = match self.recheck(&req, h.decided_by.as_ref()).await {
+            Ok(authority) => self.execute(&req, &authority, call_id, h.held_at_ms).await,
             Err(e) => Err(e),
         };
         let end = self.clock.now_ms();

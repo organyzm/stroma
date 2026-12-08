@@ -584,8 +584,9 @@ impl Processor {
                 } else {
                     (
                         format!(
-                            "✅ {action} {id}: {} change(s) — call {call_id}, from your verified device",
-                            changes.len()
+                            "✅ {action} {id}: {} change(s) — call {call_id}, {}",
+                            changes.len(),
+                            device_label(&actor)
                         ),
                         None,
                     )
@@ -823,6 +824,17 @@ impl Processor {
         {
             tracing::warn!(room = %room, error = %e, "cannot write the journal line");
         }
+    }
+}
+
+/// How the answer names the device a request came from: an identity pinned on
+/// first use is not a verified one (oz-stroma-00 H2: "identity pinned", never
+/// "verified device", in `tofu` mode).
+pub fn device_label(actor: &Actor) -> &'static str {
+    match actor.proof.identity() {
+        Some(IdentityTrust::Verified) => "from your verified device",
+        Some(IdentityTrust::Tofu) => "from your device (identity pinned on first use)",
+        None => "from your session",
     }
 }
 

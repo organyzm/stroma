@@ -23,6 +23,13 @@ approvals:
   for an action its person could run: an agent never approves.
 - A capability's manifest declares `approval` the same way, per action (`capabilities.md`); the daemon adds it to the
   rules. When the model also names that action, the model's rule wins (the operator over the developer).
+- **Ask lower than run** (`ask`, `on`; oz-stroma-02): `role.grant: {by: grant, ask: contribute}` lets who holds
+  `contribute` on the target `on` (default `node`) *propose* the call without holding what it asks (the
+  Authorizer answers `Propose` instead of refusing); the call always waits (a proposal never runs on the proposer's
+  authority: without a Hold it is refused) and, once approved, **runs with the authority of who approved it**: the
+  Authorizer checks the approver for every right the call asks (e.g. "nobody grants a role they do not hold" on the
+  approver), the executor acts as the approver, and the output says `authority` and `proposed_by`; the journal keeps
+  the proposer as the caller. The other rules still hold for the proposer (a member proposes no more than member).
 
 ## The core: held calls (stroma-actions)
 
@@ -44,7 +51,10 @@ approval.decide]`). The core (`Pipeline::decide`) accepts it only when **all** h
 1. the decider is a person, never an agent;
 2. the decision comes from their device, checked by rule R3, with an identity Stroma **verified**
    (`Proof::Device { identity: verified }`: emojis on the verification page or a vouch), never the server's
-   word, never a `tofu` pin;
+   word, never a `tofu` pin, unless the deployment says `[approval] identity = "tofu"` (oz-stroma-02, D42: for
+   deployments without an operator to verify every person; the identity pinned on the person's first encrypted
+   request then decides; a vouch, `member.vouch`, still needs a verified identity: a pin never turns into a
+   verification by the back door);
 3. the decider holds `by` on the node now (the model, through the `Access` port), or is the person of `by: self`;
 4. the call is pending and its deadline has not passed (else it expires);
 5. a flow never decides: `Decider::Flow` is always refused.
@@ -129,6 +139,7 @@ answers `gate: { decision: "hold", reason, approver: "manage", approvers: ["@ali
 flows = ["/etc/stroma/flows/two-owners.yaml"]   # besides stroma/default/approval
 params = { remind_after = "48h", expire_after = "7d" }
 tick_secs = 15
+identity = "verified"                          # or "tofu": who decides needs only an identity pinned on first use
 
 [agents]
 users = ["@tom-agent:acme.example"]   # a fallback since stroma-10: agents are @<prefix>agent_* or register themselves

@@ -9,12 +9,15 @@ use std::sync::Arc;
 
 use common::{Stores, create, user};
 use serde_json::{Value, json};
-use stroma_actions::{CallOutcome, CallRequest, Catalog, ExecutorRef, Pipeline};
+use stroma_actions::{
+    CallOutcome, CallRequest, Catalog, ExecutorRef, Gate, GateDecision, GateRequest, Hold, Pipeline,
+};
 use stroma_authz::executor::{AuthzExecutor, EXECUTOR};
 use stroma_authz::rooms::Rooms;
 use stroma_authz::{Authz, Model, Write, WriteCtx};
+use stroma_graph::ports::held::Approver;
 use stroma_graph::ports::kinds::StaticKinds;
-use stroma_graph::{Actor, KindSet, NodeKey, RoomId, RoomOrigin};
+use stroma_graph::{Actor, IdentityTrust, KindSet, NodeKey, RoomId, RoomOrigin};
 use stroma_matrix::MatrixApi;
 use stroma_matrix::testing::FakeMatrix;
 
@@ -222,4 +225,124 @@ fn the_owner_always_holds_below() {
     // stroma/default unchanged: every role holds below.
     let d = Model::default_model();
     assert!(d.reaches("guest", 5));
+}
+
+/// The approval Gate in short: `role.grant` waits for someone who holds
+/// `grant` unless the caller holds it (stroma-approval's Gate does this from
+/// the model's `approvals:`).
+#[derive(Debug)]
+struct GrantWaitsForGrant(Arc<Authz>);
+
+#[async_trait::async_trait]
+impl Gate for GrantWaitsForGrant {
+    async fn check(&self, r: &GateRequest) -> GateDecision {
+        let node = r.targets.iter().find_map(|t| t.node.clone());
+        let Some(node) = node else {
+            return GateDecision::Allow;
+        };
+        if r.action != "role.grant"
+            || self
+                .0
+                .allowed(&r.actor.user, "grant", &node)
+                .await
+                .unwrap_or(false)
+        {
+            return GateDecision::Allow;
+        }
+        GateDecision::Hold(Hold {
+            reason: "waits for grant".into(),
+            by: Approver::Permission("grant".into()),
+            node: Some(node),
+            expires_at_ms: i64::MAX / 2,
+            flow: "test".into(),
+        })
+    }
+}
+
+#[tokio::test]
+async fn a_member_proposes_and_an_owner_approves_with_her_own_authority() {
+    let mut s = common::mem();
+    let fake = FakeMatrix::new("@stroma:acme.example");
+    let matrix: Arc<dyn MatrixApi> = Arc::new(fake.clone());
+    let model = Model::from_yaml(
+        "name: test/ask\nextends: stroma/default\nroles:\n  member: {scope: here}\napprovals:\n  role.grant: {by: grant, ask: contribute}\n",
+    )
+    .unwrap();
+    let a = Arc::new(Authz::new(
+        model,
+        s.graph.clone(),
+        s.feed.clone(),
+        s.authz.clone(),
+        None,
+        Some(matrix),
+    ));
+    let mut catalog = Catalog::builtin().unwrap();
+    stroma_authz::executor::register(&mut catalog).unwrap();
+    let p = Pipeline::builder(
+        catalog,
+        s.graph.clone(),
+        Arc::new(StaticKinds::new(common::kinds())),
+    )
+    .authorizer(a.clone())
+    .gate(Arc::new(GrantWaitsForGrant(a.clone())))
+    .access(a.clone())
+    .executor(
+        ExecutorRef(EXECUTOR.into()),
+        Arc::new(AuthzExecutor::new(a.clone())),
+    )
+    .build()
+    .unwrap();
+    let acme = create(&mut s, ALICE, "Acme", None).await;
+    let web = create(&mut s, ALICE, "Web", Some(&acme)).await;
+    let clients = create(&mut s, ALICE, "Clients", Some(&web)).await;
+    a.catch_up_owners().await.unwrap();
+    grant(&s, &web, BOB, "member").await;
+    grant(&s, &web, CARLA, "guest").await;
+    let propose = |who: &'static str, node: &NodeKey, role: &str| CallRequest {
+        actor: Actor::person(user(who)),
+        action: "role.grant".into(),
+        input: json!({"node": node.to_string(), "user": DAN, "role": role}),
+    };
+    // Bob, member of Web, proposes Dan as member of Web: held, not run.
+    let held = match p.call(propose(BOB, &web, "member")).await.unwrap() {
+        CallOutcome::Held { call_id, .. } => call_id,
+        other => panic!("expected held: {other:?}"),
+    };
+    assert!(a.engine.role_of(&user(DAN), &web).await.unwrap().is_none());
+    // Refused: Bob proposes more than he holds; Bob proposes in Clients (his role holds in
+    // Web only); Carla (guest) cannot propose at all.
+    for (who, node, role, why) in [
+        (BOB, &web, "owner", "nobody grants a role they do not hold"),
+        (BOB, &clients, "member", "holds there only"),
+        (CARLA, &web, "member", "grant needs"),
+    ] {
+        let f = p.call(propose(who, node, role)).await.unwrap_err();
+        assert!(
+            matches!(&f.error, stroma_actions::CallError::Refused(r) if r.contains(why)),
+            "{who} {role}: {:?}",
+            f.error
+        );
+    }
+    // Bob cannot approve his own proposal (he does not hold grant).
+    let decide = |who: &'static str| CallRequest {
+        actor: Actor::person(user(who)).from_device("D", IdentityTrust::Verified),
+        action: "approval.decide".into(),
+        input: json!({"call": held, "decision": "approve"}),
+    };
+    assert!(p.call(decide(BOB)).await.is_err());
+    // Alice (owner of Acme, above) approves: it runs with her authority.
+    let out = match p.call(decide(ALICE)).await.unwrap() {
+        CallOutcome::Done { output, .. } => output,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(out["state"], "done", "{out}");
+    assert_eq!(out["result"]["authority"], ALICE, "{out}");
+    assert_eq!(out["result"]["proposed_by"], BOB, "{out}");
+    assert_eq!(
+        a.engine.role_of(&user(DAN), &web).await.unwrap().as_deref(),
+        Some("member")
+    );
+    // Without an approval rule, a member who may not grant is refused, as before.
+    let plain = Model::default_model();
+    assert!(plain.approval_for("role.grant").is_none());
 }

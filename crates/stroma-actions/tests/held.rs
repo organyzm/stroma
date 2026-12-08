@@ -291,6 +291,50 @@ async fn only_a_verified_holder_releases_a_held_call_and_it_runs_once() {
 }
 
 #[tokio::test]
+async fn with_identity_tofu_a_pinned_identity_decides_but_an_agent_still_never_does() {
+    // [approval] identity = "tofu" (oz-stroma-02, D42): for deployments without an
+    // operator to verify every person; the decision still comes from a device.
+    let store = MemStore::new();
+    let clock = Arc::new(TestClock(AtomicI64::new(START)));
+    let kinds =
+        Arc::new(StaticKinds::from_yaml(include_str!("../../../kinds/organyzm.yaml")).unwrap());
+    let p = Pipeline::builder(Catalog::builtin().unwrap(), Arc::new(store.clone()), kinds)
+        .authorizer(Arc::new(PermitAll))
+        .gate(Arc::new(ArchiveNeedsManage))
+        .access(Arc::new(Owners))
+        .clock(clock)
+        .decision_identity(IdentityTrust::Tofu)
+        .build()
+        .unwrap();
+    let acme = create(&p, "Acme", None).await;
+    let dupont = create(&p, "Dupont", Some(&acme)).await;
+    let call = ask_archive(&p, verified("@bob:other.example"), &dupont).await;
+    let agent = Actor::agent(user("@alice:acme.example")).from_device("A", IdentityTrust::Tofu);
+    for (who, why) in [
+        (agent, "agent never approves"),
+        (person("@alice:acme.example"), "own device"),
+        (
+            person("@carla:acme.example").from_device("C", IdentityTrust::Tofu),
+            "does not hold manage",
+        ),
+    ] {
+        let f = p
+            .call(decide_req(who.clone(), &call, "approve"))
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(&f.error, CallError::Denied(r) if r.contains(why)),
+            "{who:?}: {:?}",
+            f.error
+        );
+    }
+    let tofu = person("@alice:acme.example").from_device("T", IdentityTrust::Tofu);
+    let out = p.call(decide_req(tofu, &call, "approve")).await.unwrap();
+    assert!(matches!(out, CallOutcome::Done { .. }), "{out:?}");
+    assert!(store.node(&dupont).unwrap().archived);
+}
+
+#[tokio::test]
 async fn rejected_and_expired_calls_never_run() {
     let (store, p, clock) = setup();
     let acme = create(&p, "Acme", None).await;

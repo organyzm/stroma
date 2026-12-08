@@ -151,6 +151,8 @@ pub struct ApprovalWiring {
     pub policy: Arc<Policy>,
     /// Accounts that are agents (`[agents] users`).
     pub agents: BTreeSet<UserId>,
+    /// The least identity a decision comes from (`[approval] identity`).
+    pub decision_identity: stroma_graph::IdentityTrust,
 }
 
 /// The approval policy of a model: its `approvals:`, with the flows known
@@ -303,6 +305,7 @@ pub fn assemble(c: &Components, authorizer: Arc<dyn Authorizer>) -> Result<Assem
                 BTreeMap::new(),
             )?),
             agents: BTreeSet::new(),
+            decision_identity: stroma_graph::IdentityTrust::Verified,
         },
     };
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
@@ -376,6 +379,7 @@ pub fn assemble(c: &Components, authorizer: Arc<dyn Authorizer>) -> Result<Assem
         .gate(gate)
         .access(c.authz.clone())
         .clock(clock.clone())
+        .decision_identity(approval.decision_identity)
         .executor(
             ExecutorRef(EXECUTOR.to_owned()),
             Arc::new(AuthzExecutor::new(c.authz.clone())),

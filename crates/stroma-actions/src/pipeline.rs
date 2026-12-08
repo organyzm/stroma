@@ -16,7 +16,7 @@ use stroma_graph::ports::impacts::{ImpactProvider, NoImpacts};
 use stroma_graph::ports::kinds::KindSource;
 use stroma_graph::ports::store::{CallStatus, GraphStore, StoreError};
 use stroma_graph::preview::{GatePreview, Preview, StructurePreview};
-use stroma_graph::{Actor, ChangeEvent, NodeId, NodeKey, NodeRef, RuleViolation};
+use stroma_graph::{Actor, ChangeEvent, IdentityTrust, NodeId, NodeKey, NodeRef, RuleViolation};
 
 use crate::catalog::Catalog;
 use crate::descriptor::{ActionDescriptor, ExecutorRef};
@@ -141,6 +141,9 @@ pub struct Pipeline {
     /// Who holds a permission where: checks the deciders of held calls.
     pub(crate) access: Option<Arc<dyn Access>>,
     pub(crate) clock: Arc<dyn Clock>,
+    /// The least identity a decision on a held call comes from
+    /// (`[approval] identity`): `Verified` (default) or `Tofu`.
+    pub(crate) decision_identity: IdentityTrust,
 }
 
 /// Builds a [`Pipeline`]. The Authorizer has no default: it must be chosen.
@@ -154,6 +157,7 @@ pub struct PipelineBuilder {
     executors: HashMap<ExecutorRef, Arc<dyn Executor>>,
     access: Option<Arc<dyn Access>>,
     clock: Arc<dyn Clock>,
+    decision_identity: IdentityTrust,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -197,6 +201,15 @@ impl PipelineBuilder {
         self
     }
 
+    /// The least identity a decision comes from: `Verified` (default: emojis
+    /// on Stroma's page, or a vouch) or `Tofu` (the identity pinned on the
+    /// person's first encrypted request, for deployments without an operator
+    /// to verify everyone). A decision still comes from the person's device.
+    pub fn decision_identity(mut self, t: IdentityTrust) -> Self {
+        self.decision_identity = t;
+        self
+    }
+
     pub fn build(self) -> Result<Pipeline, BuildError> {
         let authorizer = self.authorizer.ok_or(BuildError::NoAuthorizer)?;
         for d in self.catalog.list() {
@@ -216,6 +229,7 @@ impl PipelineBuilder {
             executors: self.executors,
             access: self.access,
             clock: self.clock,
+            decision_identity: self.decision_identity,
         })
     }
 }
@@ -253,6 +267,7 @@ impl Pipeline {
             executors,
             access: None,
             clock: Arc::new(SystemClock),
+            decision_identity: IdentityTrust::Verified,
         }
     }
 
@@ -287,7 +302,7 @@ impl Pipeline {
         now: i64,
     ) -> Result<CallOutcome, CallError> {
         let desc = self.admit(req).await?;
-        let targets = self.authorize(desc, req).await?;
+        let (targets, proposed) = self.authorize(desc, req).await?;
         let gate = self
             .gate
             .check(&GateRequest {
@@ -301,6 +316,13 @@ impl Pipeline {
         let logged = self.catalog.redact(&req.action, &req.input);
         let entry = journal::entry(call_id, &req.action, &req.actor, &logged, now);
         match gate {
+            // A proposal never runs on the proposer's authority.
+            GateDecision::Allow if proposed.is_some() => {
+                return Err(CallError::Refused(format!(
+                    "{} (no approval rule holds it: nothing to propose)",
+                    proposed.unwrap_or_default()
+                )));
+            }
             GateDecision::Allow => {}
             GateDecision::Deny { reason } => return Err(CallError::Denied(reason)),
             GateDecision::Hold(_) if self.catalog.has_secrets(&req.action) => {
@@ -341,7 +363,7 @@ impl Pipeline {
     pub async fn preview(&self, req: CallRequest) -> Result<Preview, CallError> {
         let req = self.canonical(req).await;
         let desc = self.admit(&req).await?;
-        let targets = self.authorize(desc, &req).await?;
+        let (targets, proposed) = self.authorize(desc, &req).await?;
         let gate = self
             .gate
             .check(&GateRequest {
@@ -353,6 +375,12 @@ impl Pipeline {
             })
             .await;
         let gate = match gate {
+            GateDecision::Allow if proposed.is_some() => {
+                return Err(CallError::Refused(format!(
+                    "{} (no approval rule holds it: nothing to propose)",
+                    proposed.unwrap_or_default()
+                )));
+            }
             GateDecision::Allow => None,
             GateDecision::Deny { reason } => Some(GatePreview {
                 decision: "deny".into(),
@@ -469,17 +497,50 @@ impl Pipeline {
     }
 
     /// Re-checks a held call before it runs: catalog, schema, kinds and the
-    /// Authorizer, as at the time of the call (rights may have changed).
-    pub(crate) async fn recheck(&self, req: &CallRequest) -> Result<(), CallError> {
+    /// Authorizer, as at the time of the call (rights may have changed). The
+    /// actor whose authority it runs with: the requester, or, for a call they
+    /// could only propose (`ask`), the person who approved it, who must hold
+    /// every right the call asks (checked like their own call).
+    pub(crate) async fn recheck(
+        &self,
+        req: &CallRequest,
+        approver: Option<&Actor>,
+    ) -> Result<Actor, CallError> {
         let desc = self.admit(req).await?;
-        self.authorize(desc, req).await?;
-        Ok(())
+        let (_, proposed) = self.authorize(desc, req).await?;
+        if proposed.is_none() {
+            return Ok(req.actor.clone());
+        }
+        let Some(approver) = approver else {
+            return Err(CallError::Refused(
+                "a proposal runs only with the authority of who approved it".into(),
+            ));
+        };
+        let as_approver = CallRequest {
+            actor: approver.clone(),
+            action: req.action.clone(),
+            input: req.input.clone(),
+        };
+        match self.authorize(desc, &as_approver).await {
+            Ok((_, None)) => Ok(approver.clone()),
+            Ok((_, Some(_))) => Err(CallError::Refused(format!(
+                "{} approved it but may only propose it too: it runs with the authority of someone who holds every right it asks",
+                approver.user
+            ))),
+            Err(CallError::Refused(r)) => Err(CallError::Refused(format!(
+                "{} approved it but cannot run it now: {r}",
+                approver.user
+            ))),
+            Err(e) => Err(e),
+        }
     }
 
-    /// Runs a call with its executor (commit), journaled as done under `call_id`.
+    /// Runs a call with its executor (commit), journaled as done under `call_id`
+    /// (as the requester's call), with the authority of `authority`.
     pub(crate) async fn execute(
         &self,
         req: &CallRequest,
+        authority: &Actor,
         call_id: &str,
         at_ms: i64,
     ) -> Result<CallOutcome, CallError> {
@@ -489,17 +550,30 @@ impl Pipeline {
         let entry = journal::entry(call_id, &req.action, &req.actor, &logged, at_ms);
         let call = ExecCall {
             call_id: call_id.to_owned(),
-            actor: req.actor.clone(),
+            actor: authority.clone(),
             action: req.action.clone(),
             input: req.input.clone(),
             now_ms: self.clock.now_ms(),
         };
         let out = exec.execute(&call, ExecMode::Commit, &entry).await?;
+        let mut output = out.output;
+        if authority.user != req.actor.user
+            && let Some(o) = output.as_object_mut()
+        {
+            o.insert(
+                "authority".into(),
+                Value::String(authority.user.to_string()),
+            );
+            o.insert(
+                "proposed_by".into(),
+                Value::String(req.actor.user.to_string()),
+            );
+        }
         Ok(CallOutcome::Done {
             call_id: call_id.to_owned(),
             node: out.node,
             changes: out.changes,
-            output: out.output,
+            output,
         })
     }
 
@@ -559,12 +633,13 @@ impl Pipeline {
         Ok(desc)
     }
 
-    /// Targets resolved, kinds, Authorizer.
+    /// Targets resolved, kinds, Authorizer; with why the actor may only
+    /// propose the call (`AuthzDecision::Propose`), if so.
     async fn authorize(
         &self,
         desc: &ActionDescriptor,
         req: &CallRequest,
-    ) -> Result<Vec<AuthzTarget>, CallError> {
+    ) -> Result<(Vec<AuthzTarget>, Option<String>), CallError> {
         let targets = self.resolve_targets(desc, &req.input).await?;
         if let (Some(allowed), Some(main)) =
             (&desc.kinds, targets.first().and_then(|t| t.kind.as_ref()))
@@ -582,7 +657,8 @@ impl Pipeline {
             input: req.input.clone(),
         };
         match self.authorizer.authorize(&request).await {
-            AuthzDecision::Permit => Ok(targets),
+            AuthzDecision::Permit => Ok((targets, None)),
+            AuthzDecision::Propose { reason } => Ok((targets, Some(reason))),
             AuthzDecision::Refuse { reason } => Err(CallError::Refused(reason)),
         }
     }

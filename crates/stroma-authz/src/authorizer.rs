@@ -30,8 +30,25 @@ use crate::store::AuthzError;
 pub const ADOPT_LEVEL: i64 = 50;
 
 impl Authz {
-    /// `None`: permitted; `Some(reason)`: refused.
-    pub async fn decide(&self, req: &AuthzRequest) -> Result<Option<String>, AuthzError> {
+    /// Permitted, refused (with the reason), or only proposed (`ask`).
+    pub async fn decide(&self, req: &AuthzRequest) -> Result<AuthzDecision, AuthzError> {
+        let refuse = |reason: String| Ok(AuthzDecision::Refuse { reason });
+        let mut proposed: Option<String> = None;
+        match self.decide_checks(req, &mut proposed).await? {
+            Some(reason) => refuse(reason),
+            None => Ok(match proposed {
+                Some(reason) => AuthzDecision::Propose { reason },
+                None => AuthzDecision::Permit,
+            }),
+        }
+    }
+
+    /// `None`: permitted (or proposed, then `proposed` says why); `Some(reason)`: refused.
+    async fn decide_checks(
+        &self,
+        req: &AuthzRequest,
+        proposed: &mut Option<String>,
+    ) -> Result<Option<String>, AuthzError> {
         self.catch_up_owners().await?;
         let user = &req.actor.user;
         let input_user = req
@@ -59,6 +76,18 @@ impl Authz {
                 let ex = self.engine.explain(user, &permission, node).await?;
                 if ex.allowed {
                     // The tuples moved meanwhile: Postgres decides.
+                    continue;
+                }
+                // Ask lower than run: who holds `ask` there may propose it.
+                if let Some(spec) = self.model().approval_for(&req.action)
+                    && let Some(ask) = &spec.ask
+                    && spec.ask_on() == t.role
+                    && self.engine.explain(user, ask, node).await?.allowed
+                {
+                    *proposed = Some(format!(
+                        "{} may propose {} ({ask}); it runs once someone who holds {} approves",
+                        user, req.action, spec.by
+                    ));
                     continue;
                 }
                 return Ok(Some(format!(
@@ -147,8 +176,7 @@ impl Authz {
 impl Authorizer for Authz {
     async fn authorize(&self, request: &AuthzRequest) -> AuthzDecision {
         match self.decide(request).await {
-            Ok(None) => AuthzDecision::Permit,
-            Ok(Some(reason)) => AuthzDecision::Refuse { reason },
+            Ok(d) => d,
             Err(AuthzError::NotFound(what)) => AuthzDecision::Refuse {
                 reason: format!("not found: {what}"),
             },
