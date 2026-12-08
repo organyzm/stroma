@@ -134,7 +134,11 @@ services:
     ports: ["127.0.0.1:${STROMA_SENDMAIL_LOCAL_PORT:-28191}:8090"]
     mem_limit: 64m
     # Its widget (stroma-08) is public at mail.<domain>/widget/ only: the actions stay on the bench network.
-    networks: [bench, traefik]
+    # On the shared traefik network another bench has a capability-send-email too: the daemon calls this one by a name
+    # of its own.
+    networks:
+      bench: {aliases: ["${STROMA_BENCH_NAME:-stroma-bench}-capability-send-email"]}
+      traefik: {}
     labels:
       - traefik.enable=true
       - traefik.docker.network=traefik
@@ -175,7 +179,8 @@ services:
       - 'traefik.http.services.${STROMA_BENCH_NAME:-stroma-bench}-element.loadbalancer.server.port=80'
 
   # Stroma: the image built on the server from deploy/Dockerfile (install.sh), its configuration and secret files
-  # rendered by install.sh. The homeserver reaches it at http://stroma:8009 (registration written by stroma register).
+  # rendered by install.sh. The homeserver reaches it at http://<STROMA_BENCH_NAME>-stroma:8009 (registration written by
+  # stroma register): on the shared traefik network another bench answers to "stroma" too.
   stroma:
     <<: *service
     image: stroma-daemon:${STROMA_BENCH_NAME:-stroma-bench}
@@ -187,7 +192,9 @@ services:
     ports: ["127.0.0.1:${STROMA_DAEMON_LOCAL_PORT:-28109}:8009"]
     depends_on: {postgres: {condition: service_healthy}}
     mem_limit: 384m
-    networks: [bench, traefik]
+    networks:
+      bench: {aliases: ["${STROMA_BENCH_NAME:-stroma-bench}-stroma"]}
+      traefik: {}
     labels:
       - traefik.enable=true
       - traefik.docker.network=traefik

@@ -82,12 +82,14 @@ install -d -m 700 "$RUN/capabilities" "$RUN/capabilities/mail" "$RUN/capabilitie
 SHA=$(cat "$SRC/.source-sha" 2>/dev/null || echo unknown)
 if [ "$(docker image inspect "$IMAGE" --format '{{index .Config.Labels "stroma.source"}}' 2>/dev/null)" != "$SHA" ] || [ "$SHA" = unknown ]; then
   echo "building $IMAGE from $SHA"
-  docker build -q -f "$SRC/deploy/Dockerfile" --build-arg CARGO_BUILD_JOBS=2 --label "stroma.source=$SHA" -t "$IMAGE" "$SRC" >/dev/null
+  # One image build at a time on the server (each bench builds its own image; two Rust builds at once would not fit in
+  # its memory): the second waits for the first.
+  flock -w 7200 /tmp/stroma-image-build.lock docker build -q -f "$SRC/deploy/Dockerfile" --build-arg CARGO_BUILD_JOBS=2 --label "stroma.source=$SHA" -t "$IMAGE" "$SRC" >/dev/null
 fi
 
 # The registration file, written by `stroma register` from the image itself.
 docker run --rm --entrypoint stroma -e STROMA_AS_TOKEN -e STROMA_HS_TOKEN "$IMAGE" register \
-  --server-name "$STROMA_BENCH_DOMAIN" --url http://stroma:8009 > "$RUN/synapse/stroma-registration.yaml.tmp"
+  --server-name "$STROMA_BENCH_DOMAIN" --url "http://$STROMA_BENCH_NAME-stroma:8009" > "$RUN/synapse/stroma-registration.yaml.tmp"
 chown 0:991 "$RUN/synapse/stroma-registration.yaml.tmp"; chmod 640 "$RUN/synapse/stroma-registration.yaml.tmp"
 mv -f "$RUN/synapse/stroma-registration.yaml.tmp" "$RUN/synapse/stroma-registration.yaml"
 

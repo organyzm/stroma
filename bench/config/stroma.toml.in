@@ -54,12 +54,12 @@ users = ["@eve:${STROMA_BENCH_DOMAIN}"]
 # OAuth provider (CAPABILITIES series). They call the API back on the bench network.
 [capabilities]
 secrets_key_file = "/config/capabilities_key"
-api_url = "http://stroma:8009/_stroma/v0"
+api_url = "http://${STROMA_BENCH_NAME}-stroma:8009/_stroma/v0"
 relay_tick_secs = 2
 
 [[capabilities.services]]
 manifest = "/config/capabilities/mail.toml"
-url = "http://capability-send-email:8090"
+url = "http://${STROMA_BENCH_NAME}-capability-send-email:8090"
 signing_secret_file = "/config/capability_mail_signing"
 # Its widget (stroma-08), published by Traefik at mail.<domain>/widget/ only.
 public_url = "https://mail.${STROMA_BENCH_DOMAIN}"

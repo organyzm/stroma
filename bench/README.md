@@ -13,12 +13,27 @@ automatically.
 | OpenFGA, Mailpit | bench network; loopback ports for checks |
 | Capabilities `capability-send-email` (examples/capabilities/send-email) and `capability-echo` (bench/capabilities/echo) | bench network (python:3.13-alpine); loopback ports for checks; the e-mail widget only at `https://mail.<domain>/widget/` |
 
-Names, ports and the SSH target are in `bench.conf`; the domain is `stroma.build.organyzm.me`.
+Names, ports, the SSH target and the lock are in `bench.conf`; the domain is `stroma.build.organyzm.me`.
+
+## Two benches side by side
+
+| Bench | Conf | Domain | Home on the server | Lock (operations machine) |
+|---|---|---|---|---|
+| Stroma | `bench/bench.conf` (default) | `stroma.build.organyzm.me` | `/opt/stroma-bench` | `/tmp/stroma-bench.lock` |
+| Organyzm on Stroma | `bench/oz-stroma.conf` | `oz-stroma.build.organyzm.me` | `/opt/oz-stroma-bench` | `/tmp/oz-stroma-bench.lock` |
+
+Same tooling, another conf: `bench/run.sh --conf bench/oz-stroma.conf …` (or `STROMA_BENCH_CONF=bench/oz-stroma.conf`,
+also read by `bench/journal.sh`). `--deploy` puts the chosen conf into the deployed copy as `bench/bench.conf`, so the
+server's scripts and series need nothing else; a series refuses to run on a copy deployed for another bench. Each bench
+holds only its own lock: one run at a time per bench, the two benches at the same time. Their daemons' images are
+built one at a time on the server (`flock /tmp/stroma-image-build.lock` in `install.sh`). On the shared `traefik`
+network every service another bench also has gets a name of its own (see below). The old Organyzm build bench keeps
+`/tmp/organyzm-bench.lock`.
 Secrets are generated on the server into `<home>/secrets` (root only), never in the repository.
 
 ## Commands (operations machine)
 
-Every command holds the bench lock shared with the Organyzm build bench (one bench run at a time).
+Every command holds its bench's lock (one run at a time on that bench; another bench runs meanwhile).
 
 - `bench/run.sh --deploy`: copy the committed tree (`git archive HEAD`) to the server, build the
   daemon's image there, write the registration with `stroma register`, start the stack, create the
@@ -176,11 +191,14 @@ Synapse and MAS are also on the server's `traefik` network, where another bench 
 or `mas`: the bench network gives ours names of their own (`<STROMA_BENCH_NAME>-synapse`, `<STROMA_BENCH_NAME>-mas`),
 and the configurations use them (found by stroma-04: the daemon reached the Organyzm bench's Synapse). The same for
 Mailpit (`<STROMA_BENCH_NAME>-mailpit`), since capability-send-email joined the `traefik` network for its widget
-(found by stroma-08).
+(found by stroma-08); and for the daemon (`<STROMA_BENCH_NAME>-stroma`, in the registration and the capabilities'
+call-back URL) and capability-send-email (`<STROMA_BENCH_NAME>-capability-send-email`), both on `traefik`, since the
+second bench has them too.
 
 ## One server, ready for more
 
 The bench runs one homeserver and tests neither federation nor encryption. Nothing assumes it:
-names come from `bench.conf` (a second bench is another copy with another name, domain and home),
+names come from `bench.conf` (a second bench is another copy with another name, domain, home, ports and lock:
+`oz-stroma.conf`),
 the daemon gets `server_name` and `homeserver_url` separately, and `stroma register` takes the
 server name as an argument.
