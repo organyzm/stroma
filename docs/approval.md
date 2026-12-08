@@ -1,0 +1,140 @@
+# Human approval (stroma-approval)
+
+A sensitive action waits for someone who holds the right. The **core** (stroma-actions) keeps the suspended call
+and its invariants; a **flow** (stroma-approval) orchestrates the wait: who is asked, reminders, delays. A flow can
+be replaced without touching the security; it never makes a decision (decision 8).
+
+## Which actions wait
+
+The model lists them under `approvals:` (`models/default.yaml`; none in `stroma/default`):
+
+```yaml
+approvals:
+  space.archive: {by: manage}                               # an owner approves
+  mail.send: {by: manage, params: {expire_after: 3d}}         # shorter deadline for this action
+  github.createIssue: {by: self, when: agent}               # an agent's call waits for its person
+  space.set_kind: {by: manage, flow: acme/two-owners}         # another flow (a file of [approval] flows)
+```
+
+- `by`: a permission of the model, held on the call's node (its target in the role `node`, else its first
+  target), or `self`: the person the caller acts for (an agent's user).
+- `when`: `always` (default) or `agent` (only calls made by an agent).
+- A **person who already holds `by`** runs at once (Lea is her own approver). **An agent always waits**, even
+  for an action its person could run: an agent never approves.
+- From stroma-07, a capability's manifest declares `approval` the same way.
+
+## The core: held calls (stroma-actions)
+
+The Gate answers `Allow | Deny(reason) | Hold(condition)`. On Hold, the pipeline records, in one transaction,
+the journal entry (`action_calls.status = held`) and the held call (`held_calls`): who asked (with the device
+proof), the input, the node, `by`, the deadline, the flow. States:
+
+```
+pending ──approve──▶ approved ──▶ running ──▶ done | failed
+   ├──reject──▶ rejected        (journal: denied, "rejected by …")
+   ├──deadline──▶ expired       (journal: denied, "expired …")
+   └──flow──▶ cancelled         (journal: denied, "cancelled by flow:… ")
+```
+
+A **decision** is the action `approval.decide` (`{ call, decision: approve | reject, note? }`), through the same
+write path, journaled like any call and device-only in `stroma/default` (`device: [member.vouch,
+approval.decide]`). The core (`Pipeline::decide`) accepts it only when **all** hold, whoever calls:
+
+1. the decider is a person, never an agent;
+2. the decision comes from their device, checked by rule R3, with an identity Stroma **verified**
+   (`Proof::Device { identity: verified }`: emojis on the verification page or a vouch), never the server's
+   word, never a `tofu` pin;
+3. the decider holds `by` on the node now (the model, through the `Access` port), or is the person of `by: self`;
+4. the call is pending and its deadline has not passed (else it expires);
+5. a flow never decides: `Decider::Flow` is always refused.
+
+Every refused decision is recorded in the call's history (`held_log`: `refused`, by whom, why) and changes
+nothing. The same decision twice answers as the first (idempotent); another decision on a settled call is refused.
+
+**Execution after approval** (`Pipeline::resume`): the call is claimed (`approved` → `running`) under the row
+lock, the request is checked again (catalog, schema, kinds, Authorizer: the requester must still be allowed to ask),
+then run by its executor under its own call ID (journal `held` → `done`). It runs at most once: a second resume
+answers the stored output, a call running elsewhere is not run again, and a `running` call left by a crash is
+settled from the journal (done if the executor committed), never run twice. The runner resumes approved calls the
+decision itself did not run.
+
+Tables (`0012_held_calls.sql`): `held_calls`, `held_log` (history), `held_solicitations` (the messages that
+asked someone; a reply to one of them is a decision on that call).
+
+## Flows: the format (`schemas/flows/flow.v1.schema.json`)
+
+Only what approval needs; stroma-flows will open it to developers.
+
+```yaml
+format: stroma.flow.v1
+name: stroma/default/approval            # models/flows/approval.yaml
+params: {remind_after: 48h, expire_after: 7d}
+deadline: expire_after                   # the core's deadline of the held call
+on:
+  held:                                  # run in order once the call is held; a wait stops until its time
+    - solicit: approvers                 # each holder of `by` (never an agent), in their encrypted command room
+    - wait: remind_after
+    - remind: approvers
+    - wait: deadline
+    - expire                             # accepted by the core only once the deadline has passed
+  settled:                               # once, when done, failed, rejected, expired or cancelled
+    - notify: requester
+  graph:                                 # a change of the graph on the call's space (an archive: also below)
+    changes: [node.archived]
+    steps: [{cancel: the space was archived}, {notify: requester}]
+```
+
+Steps: `solicit`, `remind`, `notify` (`approvers` or `requester`), `wait` (a duration `30s`, `15m`, `48h`,
+`7d`, a parameter, or `deadline`), `expire`, `cancel`. Delays: the flow's `params`, overridden by the
+daemon's `[approval.params]` (every flow), overridden by an approval rule's `params` (that action). The format has
+**no step that decides**; a flow naming one (`decide`, `approve`, `reject`, outside the schema) is still loaded and
+the runner hands it to the core, which refuses it and records the attempt: the guarantee is the core's, whatever
+flow runs (the bench's `bench/config/flow-decides.yaml` checks it).
+
+The **runner** (`stroma_approval::Runner`, a worker of the daemon, every `[approval] tick_secs`) plays the flows:
+the `held` steps of each pending call from where it stopped (`held_calls.flow_state`), the `graph` triggers
+(outbox subscriber `approval`), the core's deadline whatever the flow (`expire_due`), approved calls not run yet,
+and the `settled` steps once.
+
+## From Element
+
+Bob writes `archive dupont~k3x9a2` in his encrypted command room → *⏸ space.archive held (needs an approval:
+waiting for @alice:… (manage)) — call …*. Alice gets, in hers:
+
+> 🔔 Approval asked: @bob:… asks space.archive on "Dupont" (dupont~k3x9a2): {"node":"dupont~k3x9a2"}. Reply approve or
+> reject to this message (from a device of yours that Stroma verified). Without a decision it expires on … Call ….
+
+A decision is, in the person's encrypted command room:
+
+- a **reply** to that message: `approve`, `yes`, `ok`, `oui`… or `reject`, `no`, `non`… (a note may follow);
+- the same words followed by the call ID (`reject 0193… not this week`);
+- a bare `yes` / `oui` when exactly one call waits for this person;
+- a structured `EVENT_NS.approval.v1` `{ call_id, decision, note? }` (with a text body).
+
+Never a reaction: reactions are not encrypted and the server could forge them. Bob is told the outcome in his
+command room; the decision's journal line goes to the space's room (`approval.decide by … — done (approved)`).
+Stroma's messages about a held call carry `EVENT_NS.approval.v1` `{ v, kind: solicit | remind | notify, call_id,
+action, requester, node, by, state, expires_at_ms }`.
+
+## Preview
+
+`POST /_stroma/v0/preview/{action}` (and `Pipeline::preview`) asks the Gate without effect: a call that would wait
+answers `gate: { decision: "hold", reason, approver: "manage", approvers: ["@alice:…"] }`.
+
+## Configuration
+
+```toml
+[approval]
+flows = ["/etc/stroma/flows/two-owners.yaml"]   # besides stroma/default/approval
+params = { remind_after = "48h", expire_after = "7d" }
+tick_secs = 15
+
+[agents]
+users = ["@tom-agent:acme.example"]   # until stroma-mcp (10) registers agents with their delegations
+```
+
+## Federation and encryption (designed for, not tested)
+
+Approvers are full Matrix IDs from any homeserver; their decisions are checked by rule R3 like any request (their
+server can delay a decision, never forge one). Only command rooms are read; nothing depends on the rooms of spaces.
+Witnesses (level 2) are left for later: the solicitation already goes to each approver's own room.

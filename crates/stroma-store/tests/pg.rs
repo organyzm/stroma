@@ -634,3 +634,116 @@ async fn reads_for_the_projection_and_adoption() {
         assert_eq!(n, 1, "{t}");
     }
 }
+
+#[tokio::test]
+async fn held_calls_their_history_and_solicitations() {
+    use stroma_graph::ports::held::{Approver, HeldCall, HeldEvent, HeldState, Solicitation};
+    use stroma_graph::{IdentityTrust, UserId};
+    let Some(store) = fresh_store().await else {
+        return;
+    };
+    let bob = UserId::parse("@bob:other.example").unwrap();
+    let held = HeldCall {
+        call_id: "c-held".into(),
+        action: "space.archive".into(),
+        actor: stroma_graph::Actor::person(bob.clone()).from_device("B1", IdentityTrust::Verified),
+        input: json!({"node": "k3x9a2"}),
+        node: Some(NodeKey::parse("k3x9a2").unwrap()),
+        by: Approver::Permission("manage".into()),
+        reason: "waits".into(),
+        state: HeldState::Pending,
+        held_at_ms: 1_000,
+        expires_at_ms: 2_000,
+        decided_by: None,
+        decided_at_ms: None,
+        note: None,
+        output: None,
+        flow: "stroma/default/approval".into(),
+        flow_state: json!({}),
+        updated_at_ms: 1_000,
+    };
+    let mut entry = JournalEntry {
+        call_id: "c-held".into(),
+        action: "space.archive".into(),
+        actor: held.actor.clone(),
+        input: held.input.clone(),
+        status: CallStatus::Held,
+        reason: Some("waits".into()),
+        output: None,
+        at_ms: 1_000,
+    };
+    let mut tx = store.begin().await.unwrap();
+    tx.journal(&entry).await.unwrap();
+    tx.insert_held(&held).await.unwrap();
+    tx.held_event(&HeldEvent {
+        call_id: "c-held".into(),
+        at_ms: 1_000,
+        event: "held".into(),
+        by: Some(bob.to_string()),
+        detail: None,
+    })
+    .await
+    .unwrap();
+    tx.add_solicitation(&Solicitation {
+        event_id: "$ask".into(),
+        call_id: "c-held".into(),
+        user: UserId::parse("@alice:acme.example").unwrap(),
+        room_id: "!room:acme.example".into(),
+        at_ms: 1_100,
+    })
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    let mut tx = store.begin().await.unwrap();
+    assert!(tx.insert_held(&held).await.is_err(), "a call is held once");
+    tx.rollback().await.unwrap();
+
+    let mut tx = store.begin().await.unwrap();
+    let mut h = tx.held("c-held").await.unwrap().unwrap();
+    assert_eq!(h, held);
+    assert_eq!(
+        tx.call_status("c-held").await.unwrap(),
+        Some(CallStatus::Held)
+    );
+    assert_eq!(tx.call_status("nope").await.unwrap(), None);
+    h.state = HeldState::Approved;
+    h.decided_by = Some(
+        stroma_graph::Actor::person(UserId::parse("@alice:acme.example").unwrap())
+            .from_device("A1", IdentityTrust::Verified),
+    );
+    h.decided_at_ms = Some(1_500);
+    h.flow_state = json!({"step": 1});
+    h.updated_at_ms = 1_500;
+    tx.update_held(&h).await.unwrap();
+    entry.status = CallStatus::Done;
+    tx.journal(&entry).await.unwrap();
+    tx.commit().await.unwrap();
+
+    let mut tx = store.begin().await.unwrap();
+    assert_eq!(tx.held("c-held").await.unwrap().unwrap(), h);
+    assert_eq!(
+        tx.call_status("c-held").await.unwrap(),
+        Some(CallStatus::Done)
+    );
+    let pending = tx.held_calls(&[HeldState::Pending], 0, 10).await.unwrap();
+    assert!(pending.is_empty());
+    let open = tx
+        .held_calls(&[HeldState::Approved, HeldState::Running], 0, 10)
+        .await
+        .unwrap();
+    assert_eq!(open.len(), 1);
+    assert!(
+        tx.held_calls(&[HeldState::Approved], 1_501, 10)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(tx.held_events("c-held").await.unwrap().len(), 1);
+    let s = tx.solicitation("$ask").await.unwrap().unwrap();
+    assert_eq!(s.call_id, "c-held");
+    let alice = UserId::parse("@alice:acme.example").unwrap();
+    assert_eq!(tx.solicitations_of(&alice, 10).await.unwrap(), vec![s]);
+    assert!(tx.solicitation("$other").await.unwrap().is_none());
+    tx.rollback().await.unwrap();
+}

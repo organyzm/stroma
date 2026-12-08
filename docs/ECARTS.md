@@ -152,3 +152,23 @@ before any code. Each line: what changed, why, and where it is decided.
   `request_log` and `action_calls.actor_proof` keep everything.
 - **Automatic room-key forwarding is off** in Stroma's device (matrix-sdk feature not enabled): keys reach it only
   by Olm from the sender; an operator may import exported keys on the page, and what they decrypt is refused.
+
+## Human approval (stroma-06)
+
+- **A decision is an action** (`approval.decide`, executor `core`, run by the pipeline itself), not a separate entry:
+  it goes through the single write path, is journaled like any call (refusals too) and is device-only through the
+  model's `device:` list. The core checks the invariants in `Pipeline::decide` whoever calls it.
+- **Held calls live in the graph store's transactions** (`GraphTx`: `held_calls`, `held_log`,
+  `held_solicitations`, migration 0012): the held call and its journal entry are written together.
+- **A flow never decides, checked by the core**: the format has no decision step; a flow that names one (`decide`,
+  outside the schema) is loaded anyway and handed to the core as `Decider::Flow`, always refused and recorded. The
+  bench's test flow does exactly that.
+- **Expiry is enforced by the core** (no decision after the deadline, `expire_due` on every pass) even if a flow has no
+  `expire` step; a flow may cancel a wait, never expire it early.
+- **An agent always waits** for an approval-listed action, even when its person holds `by` (an agent never
+  approves, not even implicitly). Agents are declared in the configuration (`[agents] users`) until stroma-mcp (10)
+  registers them with delegations (a-trancher D35).
+- **The approver must have a verified identity**, not only a pinned one (`tofu`), as for `member.vouch` (D36).
+- **Delays are parameters** of the flow (`remind_after`, `expire_after`), overridable by the configuration and per
+  action in the model (`params`); the bench uses seconds for `space.rename` to see the reminder and the expiry.
+- **Witnesses (level 2) are not done**: the solicitation already reaches each approver's own encrypted room.

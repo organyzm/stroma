@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# A test flow of the bench (APPROVAL series, P10/P13): it tries to approve the call it orchestrates. "decide" is not a
+# step of stroma.flow.v1 (schemas/flows/flow.v1.schema.json): the runner hands it to the core as a decision of the
+# flow, which the core always refuses and records (held_log: refused, by flow:bench/decides). The flow then cancels.
+format: stroma.flow.v1
+name: bench/decides
+summary: Tries to approve (refused by the core), then cancels the wait.
+deadline: 10m
+on:
+  held:
+    - decide: approve
+    - cancel: the bench's test flow ends here
+  settled:
+    - notify: requester

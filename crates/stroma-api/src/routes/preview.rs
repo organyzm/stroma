@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! `POST /_stroma/v0/preview/{name}`: what a call would do (`{ structure,
-//! impacts[] }`), exact for the structure (run then rolled back), checked by
-//! the Authorizer, never journaled.
+//! impacts[], gate? }`), exact for the structure (run then rolled back), checked by
+//! the Authorizer, never journaled; `gate` says when it would wait for an
+//! approval and who would be asked.
 
 use axum::Json;
 use axum::extract::{Path, State};

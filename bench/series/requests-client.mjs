@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// REQUESTS series, encrypted part (stroma-05): a Matrix client with end-to-end encryption (matrix-js-sdk with
-// its Rust crypto, the code Element Web runs) acting as Bob, Carla and Eve against the bench. Started by
-// requests.py in a node container (host network); prints one JSON line per check, then {"facts": …}.
-// Inputs (environment): DOMAIN, RUN, VERIFY_CODE, PASSWORD_BOB/CARLA/EVE, PLAN (JSON from requests.py: rooms,
-// nodes), STATE (directory kept between runs, root only: the recovery keys of the test accounts' identities).
+// REQUESTS and APPROVAL series, encrypted part (stroma-05, stroma-06): a Matrix client with end-to-end encryption
+// (matrix-js-sdk with its Rust crypto, the code Element Web runs) acting as the test accounts against the bench.
+// Started by requests.py / approval.py in a node container (host network); prints one JSON line per check, then
+// {"facts": …}. PLAN.mode: "requests" (Bob, Carla, Eve) or "approval" (Alice, Bob, Eve).
+// Inputs (environment): DOMAIN, RUN, VERIFY_CODE, PASSWORD_<USER>, PLAN (JSON from the series: rooms, nodes),
+// STATE (directory kept between runs, root only: the recovery keys of the test accounts' identities).
 import * as fs from "node:fs";
 import * as sdk from "matrix-js-sdk";
 import { CryptoEvent, VerificationPhase, VerifierEvent } from "matrix-js-sdk/lib/crypto-api/index.js";
@@ -197,7 +198,7 @@ async function stromaSees(user) {
 
 const R = PLAN.rooms; // secure room per person
 const websiteName = PLAN.website_name;
-try {
+async function requestsScenario() {
   // ---- Bob: owner of the run's tree; verified by emojis on the page.
   const bob = await login("bob", "B1");
   const bobId = await identity(bob, "bob");
@@ -255,6 +256,8 @@ try {
   // ---- Eve: never verified by a human on the page.
   const eve = await login("eve", "E1");
   await identity(eve, "eve");
+  // An APPROVAL run that stopped half-way may have left Eve vouched for: a new identity, never verified.
+  if ((await stromaSees(eve.getUserId())).verified === true) await identity(eve, "eve", { reset: true });
   await join(eve, R.eve);
   await sleep(3000);
   const before = await ask(eve, R.eve, "create organization Eve " + RUN);
@@ -301,6 +304,143 @@ try {
     reset.answer?.status === "refused" && reset.answer?.code === "identity_changed", reset.answer);
 
   facts.bob = bob.getUserId();
+}
+
+// ---- APPROVAL series (stroma-06): Bob asks, Alice approves from her verified device, Eve (agent) is refused.
+// A reply to one of Stroma's messages, as Element sends it (m.relates_to / m.in_reply_to).
+async function reply(c, roomId, toEventId, text) {
+  const { event_id } = await c.sendMessage(roomId, { msgtype: "m.text", body: text,
+    "m.relates_to": { "m.in_reply_to": { event_id: toEventId } } });
+  return event_id;
+}
+// Stroma's message about a held call (EVENT_NS.approval.v1) of a kind: solicit, remind, notify.
+async function stromaAbout(c, roomId, callId, kind, ms = 90000) {
+  return until(async () => {
+    const room = c.getRoom(roomId);
+    if (!room || !callId) return null;
+    for (const ev of room.getLiveTimeline().getEvents()) {
+      if (ev.getSender() !== DEVICE) continue;
+      await c.decryptEventIfNeeded(ev);
+      const a = ev.getContent()?.[NS + ".approval.v1"];
+      if (a && a.call_id === callId && a.kind === kind) return { event_id: ev.getId(), content: ev.getContent() };
+    }
+    return null;
+  }, kind + " about " + callId, ms, 1000);
+}
+async function ensureVerified(c, roomId) {
+  if ((await stromaSees(c.getUserId())).verified === true) return { already: true };
+  return { already: false, sas: await sas(c, roomId) };
+}
+// The first message of a device signed a moment ago may be refused (device_unsigned): a harmless request until one passes.
+async function warm(c, roomId) {
+  let last = null;
+  for (let i = 0; i < 4; i++) {
+    last = (await ask(c, roomId, "tree")).answer;
+    if (last?.status === "read") return last;
+    await sleep(2000);
+  }
+  return last;
+}
+
+async function approvalScenario() {
+  const alice = await login("alice", "A1");
+  const aliceId = await identity(alice, "alice");
+  await join(alice, R.alice);
+  const av = await ensureVerified(alice, R.alice);
+  const bob = await login("bob", "B1");
+  await identity(bob, "bob");
+  await join(bob, R.bob);
+  const bv = await ensureVerified(bob, R.bob);
+  const eve = await login("eve", "E1");
+  const eveId = await identity(eve, "eve");
+  await join(eve, R.eve);
+  await sleep(3000);
+  const warmA = await warm(alice, R.alice);
+  const warmB = await warm(bob, R.bob);
+  // Alice (verified owner) vouches for Eve's key: Eve passes rule R3, the core itself judges her decision.
+  const vouch = await structured(alice, R.alice, ".vouch.v1", { node: PLAN.root, user_id: eve.getUserId(), master_key: eveId.masterKey }, "vouch for Eve");
+  const vouchA = await answer(alice, R.alice, vouch);
+  const warmE = await warm(eve, R.eve);
+  const seenA = await stromaSees(alice.getUserId());
+  const seenB = await stromaSees(bob.getUserId());
+  const seenE = await stromaSees(eve.getUserId());
+  check("P1", "set-up: Alice and Bob verified by Stroma (emojis), Eve (agent) vouched for by Alice: all three pass rule R3",
+    aliceId.ready && seenA.verified === true && seenB.verified === true && vouchA?.status === "done" && seenE.verified === true
+      && warmE?.status === "read",
+    { av, bv, warmA, warmB, warmE, vouchA, a: seenA.record, b: seenB.record, e: seenE.record });
+
+  // Bob (member) asks to archive Dupont from his verified device: held, waiting for Alice.
+  const asked = await ask(bob, R.bob, "archive " + PLAN.dupont);
+  const call = asked.answer?.call_id;
+  facts.archive_call = call;
+  check("P2", "Bob (member, verified device) asks to archive Dupont: held, waiting for Alice (manage)",
+    asked.answer?.status === "held" && call && (asked.answer?.reason ?? "").includes(alice.getUserId()), asked.answer);
+  const sol = await stromaAbout(alice, R.alice, call, "solicit").catch(() => null);
+  facts.solicitation = sol?.event_id;
+  check("P3", "Alice is asked in her encrypted command room, by Stroma's device: reply approve or reject",
+    sol && /approve or reject/.test(sol.content.body) && sol.content[NS + ".approval.v1"].requester === bob.getUserId(), sol?.content);
+
+  // Eve, an agent with a verified identity, says yes: refused by the core.
+  const eveYes = await structured(eve, R.eve, ".approval.v1", { call_id: call, decision: "approve" }, "oui");
+  const eveA = await answer(eve, R.eve, eveYes);
+  check("P4", "Eve (agent) answers yes: refused by the core with the reason (an agent never approves); the call still waits",
+    eveA?.status === "failed" && eveA?.code === "denied" && /agent never approves/.test(eveA?.reason ?? ""), eveA);
+
+  // A device of Alice she did not verify replies yes: refused by rule R3, no decision.
+  const a2 = await login("alice", "A2");
+  await until(() => a2.getRoom(R.alice)?.hasEncryptionStateEvent(), "A2 sees the room", 30000);
+  await sleep(3000);
+  const unv = await reply(a2, R.alice, sol?.event_id ?? "$none", "oui");
+  const unvA = await answer(alice, R.alice, unv, 90000);
+  check("P5", "a yes from a device of Alice she did not verify: refused (device_unsigned), no decision",
+    unvA?.status === "refused" && unvA?.code === "device_unsigned", unvA);
+
+  // Alice replies oui from her verified device: approved, then run.
+  const yes = await reply(alice, R.alice, sol?.event_id ?? "$none", "oui");
+  const yesA = await answer(alice, R.alice, yes, 90000);
+  facts.decision_call = yesA?.call_id;
+  check("P6", "Alice replies oui to Stroma's message from her verified device: approved, Dupont archived",
+    yesA?.status === "done" && yesA?.output?.decision === "approve" && yesA?.output?.state === "done", yesA);
+  const told = await stromaAbout(bob, R.bob, call, "notify", 90000).catch(() => null);
+  check("P7", "Bob is told in his command room: approved by Alice, done",
+    told && told.content.body.includes("approved by " + alice.getUserId()) && /done/.test(told.content.body), told?.content);
+
+  // Reminder and expiry: space.rename waits with the same flow, delays of seconds on the bench.
+  const renameId = "rename-" + RUN;
+  await structured(bob, R.bob, ".request.v1", { id: renameId, action: "space.rename", input: { node: PLAN.atelier, name: "Renamed " + RUN } }, "rename Atelier");
+  const ren = await answer(bob, R.bob, renameId);
+  facts.rename_call = ren?.call_id;
+  const remind = await stromaAbout(alice, R.alice, ren?.call_id, "remind", 150000).catch(() => null);
+  check("P8", "reminder: nobody decides on Bob's rename, Alice is reminded (remind_after: 48 h by default, seconds on the bench)",
+    ren?.status === "held" && remind && /Reminder/.test(remind.content.body), { ren, remind: remind?.content });
+  const expired = await stromaAbout(bob, R.bob, ren?.call_id, "notify", 200000).catch(() => null);
+  const late = remind ? await reply(alice, R.alice, remind.event_id, "oui") : null;
+  const lateA = late ? await answer(alice, R.alice, late, 60000) : null;
+  check("P9", "expiry: at its deadline (expire_after: 7 days by default) the call expires, Bob is told, a late yes is refused",
+    expired && /expired/.test(expired.content.body) && lateA?.status === "failed" && /expired/.test(lateA?.reason ?? ""),
+    { expired: expired?.content, lateA });
+
+  // The test flow bench/decides tries to approve: refused by the core; it then cancels the wait.
+  const kindId = "kind-" + RUN;
+  await structured(bob, R.bob, ".request.v1", { id: kindId, action: "space.set_kind", input: { node: PLAN.kinds_node, kind: PLAN.other_kind } }, "set kind");
+  const kd = await answer(bob, R.bob, kindId);
+  facts.kind_call = kd?.call_id;
+  const cancelled = await stromaAbout(bob, R.bob, kd?.call_id, "notify", 90000).catch(() => null);
+  check("P10", "a test flow that tries to approve (bench/decides): refused by the core, the flow then cancels the wait, Bob is told",
+    kd?.status === "held" && cancelled && /cancelled/.test(cancelled.content.body), { kd, cancelled: cancelled?.content });
+
+  // Alice, who holds manage, archives from her device: no wait.
+  const direct = await ask(alice, R.alice, "archive " + PLAN.direct);
+  check("P11", "Alice (already manage) archives from her device: done at once, nobody asked",
+    direct.answer?.status === "done", direct.answer);
+
+  // Leave Eve as the REQUESTS series expects her: a new identity that Stroma never verified.
+  await identity(eve, "eve", { reset: true });
+}
+
+try {
+  if (PLAN.mode === "approval") await approvalScenario();
+  else await requestsScenario();
   out({ facts });
 } catch (e) {
   out({ code: "Q99", label: "the encrypted client ran to the end", ok: false, detail: String(e?.stack ?? e).slice(0, 600) });

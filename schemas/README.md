@@ -9,6 +9,9 @@ clients and capabilities can use them under any license.
   the call, and the permission the Authorizer is asked for on it). Capabilities (stroma-07) declare
   their actions the same way.
 - `events/`: Stroma's state events, `<EVENT_NS>.node` and `<EVENT_NS>.kinds` (see `docs/events.md`).
+- `flows/`: the flow format, `flow.v1.schema.json` (`stroma.flow.v1`, stroma-06): what happens while a call waits
+  for an approval (ask, wait, remind, notify, expire, cancel); never a decision. The default approval flow is
+  `models/flows/approval.yaml` (see `docs/approval.md`).
 - The HTTP API (`/_stroma/v0`) is described by `GET /_stroma/v0/openapi.json` and `docs/api.md`.
 
 The change format published in the outbox is versioned in `crates/stroma-graph/src/change.rs`

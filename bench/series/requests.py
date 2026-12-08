@@ -94,10 +94,11 @@ def node_client():
                        check=True, capture_output=True, text=True, timeout=600)
 
 
-def run_client(plan):
+def run_client(plan, users=("bob", "carla", "eve")):
+    """Runs the encrypted client (requests-client.mjs) with `plan` (its `mode`: requests by default, or approval)."""
     env = {"DOMAIN": b.DOMAIN, "RUN": RUN, "VERIFY_CODE": b.SECRETS["STROMA_VERIFY_CODE"], "PLAN": json.dumps(plan),
            "STATE": "/state"}
-    for u in ("bob", "carla", "eve"):
+    for u in users:
         env["PASSWORD_" + u.upper()] = b.SECRETS["PASSWORD_" + u.upper()]
     args = ["docker", "run", "--rm", "--network", "host", "-v", HERE + ":/w:ro", "-v", STATE + ":/state"]
     for k in env:
@@ -172,6 +173,8 @@ def main():
               (rooms, create_ev and create_ev.get("sender"), enc))
 
         node_client()
+        # Eve is never verified in this series (an APPROVAL run vouches for her, then has Stroma forget her).
+        b.sql("DELETE FROM request_identities WHERE user_id = %s" % b.q(eve.id))
         plan = {"ns": g.NS, "rooms": rooms, "root": root, "website": website, "website_name": website_name}
         facts = run_client(plan)
 

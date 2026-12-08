@@ -14,10 +14,11 @@ use std::fmt;
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
-use crate::actor::Actor;
+use crate::actor::{Actor, UserId};
 use crate::change::Change;
 use crate::ids::{NodeKey, NodeRef, Resolved, Slug};
 use crate::node::{Node, RoomId};
+use crate::ports::held::{HeldCall, HeldEvent, HeldState, Solicitation};
 
 /// A store failure.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -61,6 +62,19 @@ impl CallStatus {
             Self::Done => "done",
             Self::Failed => "failed",
         }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        [
+            Self::Rejected,
+            Self::Refused,
+            Self::Denied,
+            Self::Held,
+            Self::Done,
+            Self::Failed,
+        ]
+        .into_iter()
+        .find(|x| x.as_str() == s)
     }
 }
 
@@ -144,6 +158,40 @@ pub trait GraphTx: Send + fmt::Debug {
     async fn append_change(&mut self, change: &Change) -> Result<i64, StoreError>;
     /// Inserts or updates a journal entry (by `call_id`).
     async fn journal(&mut self, entry: &JournalEntry) -> Result<(), StoreError>;
+
+    /// The journaled status of a call, if it was journaled.
+    async fn call_status(&mut self, call_id: &str) -> Result<Option<CallStatus>, StoreError>;
+
+    /// Records a held call (stroma-06), with the journal entry of the call
+    /// in the same transaction.
+    async fn insert_held(&mut self, held: &HeldCall) -> Result<(), StoreError>;
+    /// A held call, locked until the end of the transaction (Postgres:
+    /// `FOR UPDATE`), so that two decisions on it are serial.
+    async fn held(&mut self, call_id: &str) -> Result<Option<HeldCall>, StoreError>;
+    /// Updates the state, decision, output and flow state of a held call.
+    async fn update_held(&mut self, held: &HeldCall) -> Result<(), StoreError>;
+    /// Held calls in one of `states`, changed at or after `since_ms`,
+    /// oldest first.
+    async fn held_calls(
+        &mut self,
+        states: &[HeldState],
+        since_ms: i64,
+        limit: u32,
+    ) -> Result<Vec<HeldCall>, StoreError>;
+    /// Appends a line to the history of a held call.
+    async fn held_event(&mut self, event: &HeldEvent) -> Result<(), StoreError>;
+    /// The history of a held call, in order.
+    async fn held_events(&mut self, call_id: &str) -> Result<Vec<HeldEvent>, StoreError>;
+    /// Remembers a message asking a person to decide.
+    async fn add_solicitation(&mut self, s: &Solicitation) -> Result<(), StoreError>;
+    /// The solicitation sent as event `event_id`, if any.
+    async fn solicitation(&mut self, event_id: &str) -> Result<Option<Solicitation>, StoreError>;
+    /// Solicitations sent to `user`, newest first.
+    async fn solicitations_of(
+        &mut self,
+        user: &UserId,
+        limit: u32,
+    ) -> Result<Vec<Solicitation>, StoreError>;
 
     async fn commit(self: Box<Self>) -> Result<(), StoreError>;
     async fn rollback(self: Box<Self>) -> Result<(), StoreError>;

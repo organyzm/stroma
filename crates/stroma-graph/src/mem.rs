@@ -10,12 +10,14 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use async_trait::async_trait;
 
+use crate::actor::UserId;
 use crate::ancestors::Closure;
 use crate::change::Change;
 use crate::ids::{NodeId, NodeKey, NodeRef, Resolved, Slug, SlugMatch};
 use crate::node::{Node, RoomId};
+use crate::ports::held::{HeldCall, HeldEvent, HeldState, Solicitation};
 use crate::ports::store::{
-    ChangeFeed, FeedItem, FeedStart, GraphStore, GraphTx, JournalEntry, StoreError,
+    CallStatus, ChangeFeed, FeedItem, FeedStart, GraphStore, GraphTx, JournalEntry, StoreError,
 };
 
 #[derive(Debug, Clone, Default)]
@@ -26,6 +28,9 @@ struct MemState {
     former_slugs: BTreeMap<NodeKey, BTreeSet<Slug>>,
     outbox: Vec<FeedItem>,
     journal: BTreeMap<String, JournalEntry>,
+    held: BTreeMap<String, HeldCall>,
+    held_log: Vec<HeldEvent>,
+    solicitations: BTreeMap<String, Solicitation>,
     cursors: BTreeMap<String, i64>,
     generation: u64,
 }
@@ -73,6 +78,16 @@ impl MemStore {
 
     pub fn journal_entries(&self) -> Vec<JournalEntry> {
         self.lock().journal.values().cloned().collect()
+    }
+
+    /// Every held call (any state).
+    pub fn held_entries(&self) -> Vec<HeldCall> {
+        self.lock().held.values().cloned().collect()
+    }
+
+    /// The history of every held call, in order.
+    pub fn held_log(&self) -> Vec<HeldEvent> {
+        self.lock().held_log.clone()
     }
 }
 
@@ -377,6 +392,93 @@ impl GraphTx for MemTx {
             .journal
             .insert(entry.call_id.clone(), entry.clone());
         Ok(())
+    }
+
+    async fn call_status(&mut self, call_id: &str) -> Result<Option<CallStatus>, StoreError> {
+        Ok(self.state.journal.get(call_id).map(|e| e.status))
+    }
+
+    async fn insert_held(&mut self, held: &HeldCall) -> Result<(), StoreError> {
+        if self.state.held.contains_key(&held.call_id) {
+            return Err(StoreError::Conflict(format!("held call {}", held.call_id)));
+        }
+        self.state.held.insert(held.call_id.clone(), held.clone());
+        Ok(())
+    }
+
+    async fn held(&mut self, call_id: &str) -> Result<Option<HeldCall>, StoreError> {
+        Ok(self.state.held.get(call_id).cloned())
+    }
+
+    async fn update_held(&mut self, held: &HeldCall) -> Result<(), StoreError> {
+        match self.state.held.get_mut(&held.call_id) {
+            Some(h) => {
+                *h = held.clone();
+                Ok(())
+            }
+            None => Err(StoreError::NotFound(format!("held call {}", held.call_id))),
+        }
+    }
+
+    async fn held_calls(
+        &mut self,
+        states: &[HeldState],
+        since_ms: i64,
+        limit: u32,
+    ) -> Result<Vec<HeldCall>, StoreError> {
+        let mut out: Vec<HeldCall> = self
+            .state
+            .held
+            .values()
+            .filter(|h| states.contains(&h.state) && h.updated_at_ms >= since_ms)
+            .cloned()
+            .collect();
+        out.sort_by(|a, b| (a.held_at_ms, &a.call_id).cmp(&(b.held_at_ms, &b.call_id)));
+        out.truncate(limit as usize);
+        Ok(out)
+    }
+
+    async fn held_event(&mut self, event: &HeldEvent) -> Result<(), StoreError> {
+        self.state.held_log.push(event.clone());
+        Ok(())
+    }
+
+    async fn held_events(&mut self, call_id: &str) -> Result<Vec<HeldEvent>, StoreError> {
+        Ok(self
+            .state
+            .held_log
+            .iter()
+            .filter(|e| e.call_id == call_id)
+            .cloned()
+            .collect())
+    }
+
+    async fn add_solicitation(&mut self, s: &Solicitation) -> Result<(), StoreError> {
+        self.state
+            .solicitations
+            .insert(s.event_id.clone(), s.clone());
+        Ok(())
+    }
+
+    async fn solicitation(&mut self, event_id: &str) -> Result<Option<Solicitation>, StoreError> {
+        Ok(self.state.solicitations.get(event_id).cloned())
+    }
+
+    async fn solicitations_of(
+        &mut self,
+        user: &UserId,
+        limit: u32,
+    ) -> Result<Vec<Solicitation>, StoreError> {
+        let mut out: Vec<Solicitation> = self
+            .state
+            .solicitations
+            .values()
+            .filter(|s| &s.user == user)
+            .cloned()
+            .collect();
+        out.sort_by_key(|s| std::cmp::Reverse(s.at_ms));
+        out.truncate(limit as usize);
+        Ok(out)
     }
 
     async fn commit(self: Box<Self>) -> Result<(), StoreError> {

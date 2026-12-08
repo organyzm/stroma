@@ -1,17 +1,22 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Gate: once authorized, may the call run now?
 //!
-//! `Allow` runs it; `Deny` refuses it; `Hold` keeps it suspended (journaled
-//! as `held`, with its input) until something decides. v0: [`OpenGate`]
-//! always allows. stroma-approval (06) answers Hold for actions that need a
-//! human approval; a flow orchestrates the approval, it never makes the
-//! decision itself.
+//! `Allow` runs it; `Deny` refuses it; `Hold` suspends it: the core records the
+//! call (`held_calls`, journal status `held`) with the condition that releases it (who
+//! may decide, until when) and runs it only once that condition is met (see
+//! `Pipeline::decide` and `Pipeline::resume`). stroma-approval (06) answers Hold for
+//! actions that need a human approval; a flow orchestrates the approval, it
+//! never makes the decision itself.
+//!
+//! A Gate is also asked for previews: `check` must have no side effect.
 
 use std::fmt;
 
 use async_trait::async_trait;
 use serde_json::Value;
 use stroma_graph::Actor;
+use stroma_graph::NodeKey;
+use stroma_graph::ports::held::Approver;
 
 use super::authorizer::AuthzTarget;
 
@@ -24,11 +29,26 @@ pub struct GateRequest {
     pub targets: Vec<AuthzTarget>,
 }
 
+/// The condition that releases a held call.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Hold {
+    /// For people: why it waits, and for whom.
+    pub reason: String,
+    /// Who may decide.
+    pub by: Approver,
+    /// The node the decision is about; `None`: the first target naming one.
+    pub node: Option<NodeKey>,
+    /// No decision is accepted from this instant on (milliseconds since the epoch).
+    pub expires_at_ms: i64,
+    /// The flow that orchestrates the wait (its name).
+    pub flow: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GateDecision {
     Allow,
     Deny { reason: String },
-    Hold { reason: String },
+    Hold(Hold),
 }
 
 #[async_trait]

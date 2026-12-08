@@ -1,0 +1,225 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "SPDX-License-Identifier: Apache-2.0",
+  "$id": "https://stroma.invalid/flows/flow.v1.schema.json",
+  "title": "stroma.flow.v1",
+  "description": "A Stroma flow (stroma-06): what happens while a call waits for an approval. A flow orchestrates (asks, reminds, notifies, expires, cancels); it never decides: the core accepts a decision only from a person who holds the right, from a device Stroma verified. Only what approval needs; stroma-flows will extend the format.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "name",
+    "deadline",
+    "on"
+  ],
+  "properties": {
+    "format": {
+      "const": "stroma.flow.v1"
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_./-]{0,99}$",
+      "description": "How approval rules name it, e.g. stroma/default/approval."
+    },
+    "summary": {
+      "type": "string"
+    },
+    "params": {
+      "type": "object",
+      "description": "Named delays, overridable by the daemon's configuration and by an approval rule.",
+      "additionalProperties": {
+        "$ref": "#/$defs/duration"
+      }
+    },
+    "deadline": {
+      "$ref": "#/$defs/delay",
+      "description": "Time from the hold to the core's deadline: after it, no decision is accepted and the call expires."
+    },
+    "on": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "held": {
+          "description": "Run in order once the call is held; a wait stops the flow until its time comes.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/step"
+          }
+        },
+        "settled": {
+          "description": "Run once, when the call is done, failed, rejected, expired or cancelled.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/notify"
+          }
+        },
+        "graph": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "changes",
+            "steps"
+          ],
+          "properties": {
+            "changes": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "node.archived",
+                  "node.moved",
+                  "node.restored",
+                  "node.kind_changed",
+                  "node.parent_added",
+                  "node.parent_removed",
+                  "node.renamed"
+                ]
+              }
+            },
+            "steps": {
+              "type": "array",
+              "items": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/cancel"
+                  },
+                  {
+                    "$ref": "#/$defs/notify"
+                  },
+                  {
+                    "$ref": "#/$defs/solicit"
+                  }
+                ]
+              }
+            }
+          },
+          "description": "Run for each waiting call on the changed space (an archive also covers the spaces below it)."
+        }
+      }
+    }
+  },
+  "$defs": {
+    "duration": {
+      "type": "string",
+      "pattern": "^[0-9]+(s|m|h|d)?$",
+      "description": "Seconds, or a number with s, m, h or d."
+    },
+    "delay": {
+      "type": "string",
+      "description": "A duration, or the name of a parameter."
+    },
+    "audience": {
+      "enum": [
+        "approvers",
+        "requester"
+      ]
+    },
+    "solicit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "solicit"
+      ],
+      "properties": {
+        "solicit": {
+          "$ref": "#/$defs/audience"
+        }
+      },
+      "description": "Ask: a message in each person's encrypted command room; a reply approve or reject to it is a decision (checked by the core)."
+    },
+    "remind": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "remind"
+      ],
+      "properties": {
+        "remind": {
+          "$ref": "#/$defs/audience"
+        }
+      }
+    },
+    "notify": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "notify"
+      ],
+      "properties": {
+        "notify": {
+          "$ref": "#/$defs/audience"
+        }
+      }
+    },
+    "wait": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "wait"
+      ],
+      "properties": {
+        "wait": {
+          "description": "A delay since the previous step, or deadline.",
+          "type": "string"
+        }
+      }
+    },
+    "cancel": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "cancel"
+      ],
+      "properties": {
+        "cancel": {
+          "type": "string",
+          "description": "Why, for the people concerned."
+        }
+      }
+    },
+    "expire": {
+      "oneOf": [
+        {
+          "const": "expire"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "expire"
+          ],
+          "properties": {
+            "expire": {
+              "type": [
+                "null",
+                "object"
+              ]
+            }
+          }
+        }
+      ],
+      "description": "Ask the core to expire the call: accepted only once its deadline has passed."
+    },
+    "step": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/solicit"
+        },
+        {
+          "$ref": "#/$defs/remind"
+        },
+        {
+          "$ref": "#/$defs/notify"
+        },
+        {
+          "$ref": "#/$defs/wait"
+        },
+        {
+          "$ref": "#/$defs/cancel"
+        },
+        {
+          "$ref": "#/$defs/expire"
+        }
+      ]
+    }
+  }
+}

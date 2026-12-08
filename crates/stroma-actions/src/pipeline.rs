@@ -10,19 +10,22 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use serde_json::Value;
+use serde_json::{Value, json};
+use stroma_graph::ports::held::{HeldCall, HeldEvent, HeldState};
 use stroma_graph::ports::impacts::{ImpactProvider, NoImpacts};
 use stroma_graph::ports::kinds::KindSource;
 use stroma_graph::ports::store::{CallStatus, GraphStore, StoreError};
-use stroma_graph::preview::{Preview, StructurePreview};
-use stroma_graph::{Actor, ChangeEvent, NodeId, NodeRef, RuleViolation};
+use stroma_graph::preview::{GatePreview, Preview, StructurePreview};
+use stroma_graph::{Actor, ChangeEvent, NodeId, NodeKey, NodeRef, RuleViolation};
 
 use crate::catalog::Catalog;
 use crate::descriptor::{ActionDescriptor, ExecutorRef};
 use crate::executor::{BuiltinExecutor, ExecCall, ExecError, ExecMode, Executor};
+use crate::held::{self as core_held, CORE_EXECUTOR};
 use crate::journal;
+use crate::ports::access::Access;
 use crate::ports::authorizer::{Authorizer, AuthzDecision, AuthzRequest, AuthzTarget};
-use crate::ports::gate::{Gate, GateDecision, GateRequest, OpenGate};
+use crate::ports::gate::{Gate, GateDecision, GateRequest, Hold, OpenGate};
 
 /// A call, as an entry hands it over (the actor already authenticated).
 #[derive(Debug, Clone, PartialEq)]
@@ -109,15 +112,34 @@ pub struct CallFailure {
     pub error: CallError,
 }
 
+/// The time of the core (milliseconds since the epoch): the system clock,
+/// or a clock of the tests.
+pub trait Clock: Send + Sync + std::fmt::Debug {
+    fn now_ms(&self) -> i64;
+}
+
+/// The system clock.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SystemClock;
+
+impl Clock for SystemClock {
+    fn now_ms(&self) -> i64 {
+        now_ms()
+    }
+}
+
 /// The write path.
 #[derive(Debug, Clone)]
 pub struct Pipeline {
-    catalog: Arc<Catalog>,
-    store: Arc<dyn GraphStore>,
+    pub(crate) catalog: Arc<Catalog>,
+    pub(crate) store: Arc<dyn GraphStore>,
     authorizer: Arc<dyn Authorizer>,
     gate: Arc<dyn Gate>,
     impacts: Arc<dyn ImpactProvider>,
     executors: HashMap<ExecutorRef, Arc<dyn Executor>>,
+    /// Who holds a permission where: checks the deciders of held calls.
+    pub(crate) access: Option<Arc<dyn Access>>,
+    pub(crate) clock: Arc<dyn Clock>,
 }
 
 /// Builds a [`Pipeline`]. The Authorizer has no default: it must be chosen.
@@ -129,6 +151,8 @@ pub struct PipelineBuilder {
     gate: Arc<dyn Gate>,
     impacts: Arc<dyn ImpactProvider>,
     executors: HashMap<ExecutorRef, Arc<dyn Executor>>,
+    access: Option<Arc<dyn Access>>,
+    clock: Arc<dyn Clock>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -160,10 +184,22 @@ impl PipelineBuilder {
         self
     }
 
+    /// The access port, which tells whether a decider holds the right a
+    /// held call waits for. Without it, only `by: self` decisions pass.
+    pub fn access(mut self, a: Arc<dyn Access>) -> Self {
+        self.access = Some(a);
+        self
+    }
+
+    pub fn clock(mut self, c: Arc<dyn Clock>) -> Self {
+        self.clock = c;
+        self
+    }
+
     pub fn build(self) -> Result<Pipeline, BuildError> {
         let authorizer = self.authorizer.ok_or(BuildError::NoAuthorizer)?;
         for d in self.catalog.list() {
-            if !self.executors.contains_key(&d.executor) {
+            if d.executor.0 != CORE_EXECUTOR && !self.executors.contains_key(&d.executor) {
                 return Err(BuildError::MissingExecutor {
                     action: d.name.clone(),
                     executor: d.executor.0.clone(),
@@ -177,6 +213,8 @@ impl PipelineBuilder {
             gate: self.gate,
             impacts: self.impacts,
             executors: self.executors,
+            access: self.access,
+            clock: self.clock,
         })
     }
 }
@@ -189,12 +227,17 @@ fn now_ms() -> i64 {
 
 impl Pipeline {
     /// Starts a pipeline over `store`, with the built-in executor, an
-    /// [`OpenGate`] and no impacts.
+    /// [`OpenGate`] and no impacts. The core's own action
+    /// (`approval.decide`, the decision on a held call) is added to the
+    /// catalog.
     pub fn builder(
-        catalog: Catalog,
+        mut catalog: Catalog,
         store: Arc<dyn GraphStore>,
         kinds: Arc<dyn KindSource>,
     ) -> PipelineBuilder {
+        if let Err(e) = core_held::register(&mut catalog) {
+            tracing::error!(error = %e, "the core's actions are not in the catalog");
+        }
         let mut executors: HashMap<ExecutorRef, Arc<dyn Executor>> = HashMap::new();
         executors.insert(
             ExecutorRef::builtin(),
@@ -207,6 +250,8 @@ impl Pipeline {
             gate: Arc::new(OpenGate),
             impacts: Arc::new(NoImpacts),
             executors,
+            access: None,
+            clock: Arc::new(SystemClock),
         }
     }
 
@@ -217,7 +262,7 @@ impl Pipeline {
     /// Runs one call through the whole path. Every call is journaled.
     pub async fn call(&self, req: CallRequest) -> Result<CallOutcome, CallFailure> {
         let call_id = uuid::Uuid::now_v7().to_string();
-        let now = now_ms();
+        let now = self.clock.now_ms();
         match self.run(&req, &call_id, now).await {
             Ok(outcome) => Ok(outcome),
             Err(error) => {
@@ -247,23 +292,19 @@ impl Pipeline {
                 actor: req.actor.clone(),
                 action: req.action.clone(),
                 input: req.input.clone(),
-                targets,
+                targets: targets.clone(),
             })
             .await;
         let entry = journal::entry(call_id, &req.action, &req.actor, &req.input, now);
         match gate {
             GateDecision::Allow => {}
             GateDecision::Deny { reason } => return Err(CallError::Denied(reason)),
-            GateDecision::Hold { reason } => {
-                let mut e = entry;
-                e.status = CallStatus::Held;
-                e.reason = Some(reason.clone());
-                journal::record(self.store.as_ref(), &e).await?;
-                return Ok(CallOutcome::Held {
-                    call_id: call_id.to_owned(),
-                    reason,
-                });
+            GateDecision::Hold(hold) => {
+                return self.hold(req, call_id, now, entry, hold, &targets).await;
             }
+        }
+        if desc.executor.0 == CORE_EXECUTOR {
+            return self.run_core(req, call_id, now).await;
         }
         let exec = self.executor_for(desc)?;
         let call = ExecCall {
@@ -284,10 +325,51 @@ impl Pipeline {
 
     /// Exact preview: the same checks up to the Authorizer, then the action
     /// is executed and rolled back; impacts come from the ImpactProvider.
-    /// Not journaled; the Gate is not asked.
+    /// The Gate is asked (without effect): a call that would be held says so,
+    /// with who would be asked. Not journaled.
     pub async fn preview(&self, req: CallRequest) -> Result<Preview, CallError> {
         let desc = self.admit(&req).await?;
-        self.authorize(desc, &req).await?;
+        let targets = self.authorize(desc, &req).await?;
+        let gate = self
+            .gate
+            .check(&GateRequest {
+                call_id: format!("preview-{}", uuid::Uuid::now_v7()),
+                actor: req.actor.clone(),
+                action: req.action.clone(),
+                input: req.input.clone(),
+                targets: targets.clone(),
+            })
+            .await;
+        let gate = match gate {
+            GateDecision::Allow => None,
+            GateDecision::Deny { reason } => Some(GatePreview {
+                decision: "deny".into(),
+                reason: Some(reason),
+                approver: None,
+                approvers: Vec::new(),
+            }),
+            GateDecision::Hold(h) => {
+                let node = h.node.clone().or_else(|| main_node(&targets));
+                let approvers = self
+                    .approvers(&h.by, node.as_ref())
+                    .await
+                    .into_iter()
+                    .map(|u| u.to_string())
+                    .collect();
+                Some(GatePreview {
+                    decision: "hold".into(),
+                    reason: Some(h.reason),
+                    approver: Some(h.by.to_string()),
+                    approvers,
+                })
+            }
+        };
+        if desc.executor.0 == CORE_EXECUTOR {
+            return Err(CallError::InvalidInput(format!(
+                "{} has no preview",
+                desc.name
+            )));
+        }
         let exec = self.executor_for(desc)?;
         let call = ExecCall {
             call_id: format!("preview-{}", uuid::Uuid::now_v7()),
@@ -310,7 +392,102 @@ impl Pipeline {
             changes: out.changes,
         };
         let impacts = self.impacts.impacts(&req.actor, &structure).await;
-        Ok(Preview { structure, impacts })
+        Ok(Preview {
+            structure,
+            impacts,
+            gate,
+        })
+    }
+
+    /// Suspends a call: the held call and its journal entry (status
+    /// `held`) in one transaction.
+    async fn hold(
+        &self,
+        req: &CallRequest,
+        call_id: &str,
+        now: i64,
+        entry: stroma_graph::ports::store::JournalEntry,
+        hold: Hold,
+        targets: &[AuthzTarget],
+    ) -> Result<CallOutcome, CallError> {
+        let node = hold.node.clone().or_else(|| main_node(targets));
+        let expires_at_ms = if hold.expires_at_ms > now {
+            hold.expires_at_ms
+        } else {
+            now + core_held::DEFAULT_EXPIRY_MS
+        };
+        let held = HeldCall {
+            call_id: call_id.to_owned(),
+            action: req.action.clone(),
+            actor: req.actor.clone(),
+            input: req.input.clone(),
+            node,
+            by: hold.by,
+            reason: hold.reason.clone(),
+            state: HeldState::Pending,
+            held_at_ms: now,
+            expires_at_ms,
+            decided_by: None,
+            decided_at_ms: None,
+            note: None,
+            output: None,
+            flow: hold.flow,
+            flow_state: json!({}),
+            updated_at_ms: now,
+        };
+        let mut e = entry;
+        e.status = CallStatus::Held;
+        e.reason = Some(hold.reason.clone());
+        let mut tx = self.store.begin().await?;
+        tx.journal(&e).await?;
+        tx.insert_held(&held).await?;
+        tx.held_event(&HeldEvent {
+            call_id: call_id.to_owned(),
+            at_ms: now,
+            event: "held".into(),
+            by: Some(req.actor.user.to_string()),
+            detail: Some(hold.reason.clone()),
+        })
+        .await?;
+        tx.commit().await?;
+        Ok(CallOutcome::Held {
+            call_id: call_id.to_owned(),
+            reason: hold.reason,
+        })
+    }
+
+    /// Re-checks a held call before it runs: catalog, schema, kinds and the
+    /// Authorizer, as at the time of the call (rights may have changed).
+    pub(crate) async fn recheck(&self, req: &CallRequest) -> Result<(), CallError> {
+        let desc = self.admit(req).await?;
+        self.authorize(desc, req).await?;
+        Ok(())
+    }
+
+    /// Runs a call with its executor (commit), journaled as done under `call_id`.
+    pub(crate) async fn execute(
+        &self,
+        req: &CallRequest,
+        call_id: &str,
+        at_ms: i64,
+    ) -> Result<CallOutcome, CallError> {
+        let desc = self.admit(req).await?;
+        let exec = self.executor_for(desc)?;
+        let entry = journal::entry(call_id, &req.action, &req.actor, &req.input, at_ms);
+        let call = ExecCall {
+            call_id: call_id.to_owned(),
+            actor: req.actor.clone(),
+            action: req.action.clone(),
+            input: req.input.clone(),
+            now_ms: self.clock.now_ms(),
+        };
+        let out = exec.execute(&call, ExecMode::Commit, &entry).await?;
+        Ok(CallOutcome::Done {
+            call_id: call_id.to_owned(),
+            node: out.node,
+            changes: out.changes,
+            output: out.output,
+        })
     }
 
     /// Catalog and input schema.
@@ -402,4 +579,14 @@ impl Pipeline {
             .get(&desc.executor)
             .ok_or_else(|| CallError::Executor(format!("no executor {}", desc.executor.0)))
     }
+}
+
+/// The node a decision is about: the target in the role `node`, else the
+/// first target naming one.
+pub(crate) fn main_node(targets: &[AuthzTarget]) -> Option<NodeKey> {
+    targets
+        .iter()
+        .find(|t| t.role == "node" && t.node.is_some())
+        .or_else(|| targets.iter().find(|t| t.node.is_some()))
+        .and_then(|t| t.node.clone())
 }

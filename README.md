@@ -7,7 +7,8 @@
 > with commands to `@stroma` in a direct message, the "Tree" widget and the HTTP API `/_stroma/v0`.
 > Permissions come from the model (`stroma/default`, roles inherited down the tree, OpenFGA optional) and
 > room membership follows roles. Requests sent from a person's device in their encrypted command room are checked
-> by Stroma before they run (rule R3, verification by emojis on `/_stroma/verify`). This README describes the target; see [Roadmap](#roadmap).
+> by Stroma before they run (rule R3, verification by emojis on `/_stroma/verify`). Actions the model marks for
+> approval wait until someone who holds the right approves from a verified device. This README describes the target; see [Roadmap](#roadmap).
 
 Matrix gives you accounts, sign-in, discussion rooms, end-to-end encryption and federation. Stroma adds what an organisation needs on top:
 
@@ -124,6 +125,9 @@ url_file = "/run/secrets/stroma_database_url"
 enabled = true
 identity = "verified"                            # or "tofu"
 verify_code_file = "/run/secrets/stroma_verify_code"
+
+[approval]       # delays of the default approval flow (ask, remind, expire)
+params = { remind_after = "48h", expire_after = "7d" }
 
 # planned:
 # [[capabilities]] url = "https://caps.acme.example"
@@ -352,7 +356,7 @@ Levels 1 and 2 convince those who were there. Matrix encryption is deliberately 
 | 03 | `stroma-graph`, `stroma-store`, `stroma-actions`, `stroma-matrix`, `stroma-api` | The tree: spaces, stable IDs, kinds, moves with preview, archive, projection onto Matrix, "Tree" widget, HTTP API v0. **Done: first usable deliverable** ([install](deploy/README.md), [events](docs/events.md), [API](docs/api.md)). |
 | 04 | `stroma-authz` | The model, roles, inheritance, visibility, room membership ([authorization](docs/authz.md)). **Done.** |
 | 05 | `stroma-requests` | Command rooms, device checks, identities ([requests](docs/requests.md)). **Done.** |
-| 06 | `stroma-approval` | Suspended actions and human approval. |
+| 06 | `stroma-approval` | Suspended actions and human approval ([approval](docs/approval.md)). **Done.** |
 | 07 | `stroma-capabilities` | HTTP capabilities and accounts. |
 | 08-09 | `widgets/sdk`, `sdk` | Widget SDK, TypeScript SDK. |
 | 10 | `stroma-mcp` | MCP server and delegations. |
@@ -363,7 +367,7 @@ Levels 1 and 2 convince those who were there. Matrix encryption is deliberately 
 - Moving a space to another homeserver (a transfer of ownership, not a re-parenting).
 - Exporting a space with its content.
 - Native portable proofs, waiting for MSC4080 or MLS in Matrix.
-- Flows beyond approval.
+- Flows beyond approval (the format `stroma.flow.v1` has only what approval needs), witnesses (level 2).
 
 ## Development
 

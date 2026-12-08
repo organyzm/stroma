@@ -15,6 +15,7 @@
 pub mod catalog;
 pub mod descriptor;
 pub mod executor;
+pub mod held;
 pub mod journal;
 pub mod pipeline;
 pub mod ports;
@@ -24,8 +25,11 @@ pub use descriptor::{ActionDescriptor, ExecutorRef, TargetSpec};
 pub use executor::{
     BuiltinExecutor, ExecCall, ExecError, ExecMode, ExecOutput, Executor, RandomKeys,
 };
-pub use pipeline::{CallError, CallFailure, CallOutcome, CallRequest, Pipeline, PipelineBuilder};
+pub use held::{APPROVAL_DECIDE, CORE_EXECUTOR, Decider, Decision, HeldError};
+pub use pipeline::{
+    CallError, CallFailure, CallOutcome, CallRequest, Clock, Pipeline, PipelineBuilder, SystemClock,
+};
 pub use ports::access::{Access, AccessError, Audience, Explanation, OpenAccess};
 pub use ports::authorizer::{Authorizer, AuthzDecision, AuthzRequest, AuthzTarget, PermitAll};
-pub use ports::gate::{Gate, GateDecision, GateRequest, OpenGate};
+pub use ports::gate::{Gate, GateDecision, GateRequest, Hold, OpenGate};
 pub use stroma_graph;

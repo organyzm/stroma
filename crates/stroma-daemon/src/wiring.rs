@@ -9,14 +9,24 @@
 //! rooms are a second Matrix entry of the same write path, `member.vouch` is
 //! in the catalog and `/_stroma/verify` is served; whatever the
 //! configuration, the Gate keeps the model's `device:` actions for callers
-//! checked from a device.
+//! checked from a device. Inside it, the approval Gate (stroma-approval)
+//! holds the actions of the model's `approvals:`; the core checks decisions
+//! with the model (access port) and the runner plays the approval flows,
+//! writing through Stroma's device.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::Duration;
 
+use async_trait::async_trait;
+use serde_json::Value;
+use stroma_approval::{ApprovalGate, By, Flows, Notifier, Policy, Rule, Rules, Runner, When};
+use stroma_authz::model::{ApprovalWhen, Model};
+use stroma_graph::UserId;
+
 use axum::{Router, routing::get};
 use sqlx::PgPool;
-use stroma_actions::{Authorizer, Catalog, ExecutorRef, OpenGate, Pipeline};
+use stroma_actions::{Authorizer, Catalog, Clock, ExecutorRef, Pipeline, SystemClock};
 use stroma_api::{ApiState, OpenIdVerifier, Sessions};
 use stroma_authz::Authz;
 use stroma_authz::executor::{AuthzExecutor, EXECUTOR};
@@ -57,6 +67,65 @@ pub struct Components {
     pub authz: Arc<Authz>,
     /// Requests from devices (stroma-requests); `None`: not enabled.
     pub requests: Option<RequestsWiring>,
+    /// Approvals (stroma-approval); `None`: the model's rules with the
+    /// default flow and no agents.
+    pub approval: Option<ApprovalWiring>,
+}
+
+/// The parts of stroma-approval chosen by the daemon.
+#[derive(Debug, Clone)]
+pub struct ApprovalWiring {
+    pub policy: Arc<Policy>,
+    /// Accounts that are agents (`[agents] users`).
+    pub agents: BTreeSet<UserId>,
+}
+
+/// The approval policy of a model: its `approvals:`, with the flows known
+/// and the delays of the configuration.
+pub fn approval_policy(
+    model: &Model,
+    flows: Flows,
+    params: BTreeMap<String, String>,
+) -> Result<Policy, String> {
+    let mut rules = Rules::new();
+    for (action, spec) in &model.approvals {
+        rules.insert(
+            action.clone(),
+            Rule {
+                by: By::parse(&spec.by),
+                when: match spec.when {
+                    ApprovalWhen::Always => When::Always,
+                    ApprovalWhen::Agent => When::Agent,
+                },
+                flow: spec.flow.clone(),
+                params: spec.params.clone(),
+            },
+        );
+    }
+    Policy::new(rules, flows, params).map_err(|e| e.to_string())
+}
+
+/// Stroma's device writes the messages of the approval flows, each in the
+/// person's encrypted command room.
+#[derive(Debug, Clone)]
+pub struct DeviceNotifier(pub DeviceHandle);
+
+#[async_trait]
+impl Notifier for DeviceNotifier {
+    async fn send_to(&self, user: &UserId, content: Value) -> Result<(String, String), String> {
+        self.0.send_to(user, content).await
+    }
+}
+
+/// Without requests from devices: no command room to write to.
+#[derive(Debug, Clone, Copy)]
+struct NoNotifier;
+
+#[async_trait]
+impl Notifier for NoNotifier {
+    async fn send_to(&self, _user: &UserId, _content: Value) -> Result<(String, String), String> {
+        Err("requests from devices are not enabled: no encrypted command room to ask in".into())
+    }
 }
 
 /// The parts of stroma-requests chosen by the daemon.
@@ -86,12 +155,14 @@ pub struct Assembled {
     pub rooms: Rooms,
     /// Requests of the encrypted command rooms (stroma-requests), if enabled.
     pub processor: Option<Arc<Processor>>,
+    /// The approval flows (stroma-approval), one pass per tick.
+    pub runner: Runner,
     /// `/_stroma/v0`.
     pub api: Router,
 }
 
 /// Builds the write path (catalog with the actions of roles, the given
-/// Authorizer, Gate `OpenGate`, the impacts of the model), the projection,
+/// Authorizer, Gate (device-only actions around approvals), the impacts of the model), the projection,
 /// the inbound handler, the room membership worker and the API.
 pub fn assemble(c: &Components, authorizer: Arc<dyn Authorizer>) -> Result<Assembled, String> {
     let mut catalog = Catalog::builtin().map_err(|e| e.to_string())?;
@@ -99,10 +170,25 @@ pub fn assemble(c: &Components, authorizer: Arc<dyn Authorizer>) -> Result<Assem
     if c.requests.is_some() {
         stroma_requests::vouch::register(&mut catalog).map_err(|e| e.to_string())?;
     }
-    let gate = DeviceGate::new(Arc::new(OpenGate), c.authz.model().device.clone());
+    let approval = match &c.approval {
+        Some(a) => a.clone(),
+        None => ApprovalWiring {
+            policy: Arc::new(approval_policy(
+                c.authz.model(),
+                Flows::with_default(),
+                BTreeMap::new(),
+            )?),
+            agents: BTreeSet::new(),
+        },
+    };
+    let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+    let approval_gate = ApprovalGate::new(approval.policy.clone(), c.authz.clone(), clock.clone());
+    let gate = DeviceGate::new(Arc::new(approval_gate), c.authz.model().device.clone());
     let mut builder = Pipeline::builder(catalog, c.store.clone(), c.kinds.clone())
         .authorizer(authorizer)
         .gate(Arc::new(gate))
+        .access(c.authz.clone())
+        .clock(clock.clone())
         .executor(
             ExecutorRef(EXECUTOR.to_owned()),
             Arc::new(AuthzExecutor::new(c.authz.clone())),
@@ -145,13 +231,28 @@ pub fn assemble(c: &Components, authorizer: Arc<dyn Authorizer>) -> Result<Assem
             pipeline: pipeline.clone(),
             store: r.store.clone(),
             mode: r.mode,
+            agents: Arc::new(approval.agents.clone()),
         }));
         api = api.merge(stroma_requests::verify::router(
             Arc::new(r.handle.clone()),
             r.verify_code.clone(),
         ));
     }
+    let notifier: Arc<dyn Notifier> = match &c.requests {
+        Some(r) => Arc::new(DeviceNotifier(r.handle.clone())),
+        None => Arc::new(NoNotifier),
+    };
+    let runner = Runner::new(
+        pipeline.clone(),
+        c.store.clone(),
+        approval.policy.clone(),
+        notifier,
+        clock,
+    )
+    .with_feed(c.feed.clone())
+    .with_agents(approval.agents.clone());
     Ok(Assembled {
+        runner,
         projection: Projection::new(ctx.clone(), c.feed.clone()),
         inbound,
         processor,

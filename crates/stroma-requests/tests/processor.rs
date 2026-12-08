@@ -66,6 +66,7 @@ async fn setup() -> (Processor, MemStore, MemRequestStore) {
         pipeline,
         store: Arc::new(requests.clone()),
         mode: IdentityMode::Verified,
+        agents: Arc::new(Default::default()),
     };
     (p, store, requests)
 }

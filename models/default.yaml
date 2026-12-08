@@ -77,4 +77,17 @@ actions:
 # patterns (`role.*`). A vouch must come from a verified identity (checked by its executor).
 # Recommended once every client of yours sends requests from a device (the SDK, 09):
 #   device: [role.*, space.set_visibility, member.*]
-device: [member.vouch]
+# approval.decide: a decision on a held call (stroma-approval) comes from a device, always.
+device: [member.vouch, approval.decide]
+
+# Actions that wait for a human approval (stroma-approval): the call is suspended until someone who
+# holds `by` on its space (or, with `by: self`, the person an agent acts for) approves it from a
+# verified device. A caller who already holds `by` runs at once (an agent never does: it never
+# approves). `when: agent`: only calls made by an agent wait. `flow` names the flow that asks people,
+# reminds them and expires the call (default stroma/default/approval: ask in their command rooms,
+# remind after 48h, expire after 7 days); `params` sets its delays for this action. None by default:
+#   approvals:
+#     space.archive: {by: manage}
+#     mail.send: {by: manage, params: {expire_after: 3d}}
+#     github.createIssue: {by: self, when: agent}
+approvals: {}

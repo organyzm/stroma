@@ -76,7 +76,72 @@ struct RawConfig {
     #[serde(default)]
     requests: RawRequests,
     #[serde(default)]
+    approval: ApprovalConfig,
+    #[serde(default)]
+    agents: AgentsConfig,
+    #[serde(default)]
     log: LogConfig,
+}
+
+/// Human approval (stroma-approval): flows and their delays.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ApprovalConfig {
+    /// Flow files (`stroma.flow.v1`) besides `stroma/default/approval`;
+    /// approval rules of the model name them.
+    #[serde(default)]
+    pub flows: Vec<std::path::PathBuf>,
+    /// Flow parameters for every flow (`remind_after = "48h"`,
+    /// `expire_after = "7d"`); an approval rule's own `params` win.
+    #[serde(default)]
+    pub params: std::collections::BTreeMap<String, String>,
+    /// Seconds between two passes over the held calls (asks, reminders,
+    /// expiry).
+    #[serde(default = "default_approval_tick")]
+    pub tick_secs: u64,
+}
+
+fn default_approval_tick() -> u64 {
+    15
+}
+
+impl Default for ApprovalConfig {
+    fn default() -> Self {
+        Self {
+            flows: Vec::new(),
+            params: std::collections::BTreeMap::new(),
+            tick_secs: default_approval_tick(),
+        }
+    }
+}
+
+impl ApprovalConfig {
+    /// The default flow and the configured ones.
+    pub fn load_flows(&self) -> Result<stroma_approval::Flows, ConfigError> {
+        let mut flows = stroma_approval::Flows::with_default();
+        for p in &self.flows {
+            let text = std::fs::read_to_string(p).map_err(|e| {
+                ConfigError(format!("approval.flows: cannot read {}: {e}", p.display()))
+            })?;
+            let f = stroma_approval::Flow::from_yaml(&text)
+                .map_err(|e| ConfigError(format!("approval.flows: {}: {e}", p.display())))?;
+            flows
+                .add(f)
+                .map_err(|e| ConfigError(format!("approval.flows: {e}")))?;
+        }
+        Ok(flows)
+    }
+}
+
+/// Accounts that are agents (until stroma-mcp registers them with their
+/// delegations): their calls carry the kind `agent`, they never approve and
+/// are never asked to.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentsConfig {
+    /// Full Matrix IDs, from any homeserver.
+    #[serde(default)]
+    pub users: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -198,6 +263,8 @@ pub struct Config {
     pub authz: AuthzConfig,
     /// `None`: requests from devices are not enabled (`[requests] enabled`).
     pub requests: Option<RequestsConfig>,
+    pub approval: ApprovalConfig,
+    pub agents: AgentsConfig,
     pub log: LogConfig,
 }
 
@@ -556,6 +623,18 @@ impl Config {
         if raw.authz.compare_hour_utc > 23 {
             return err("authz.compare_hour_utc must be 0 to 23");
         }
+        if raw.approval.tick_secs == 0 {
+            return err("approval.tick_secs must be at least 1");
+        }
+        raw.approval.load_flows()?;
+        for v in raw.approval.params.values() {
+            stroma_approval::flow::parse_duration(v)
+                .map_err(|e| ConfigError(format!("approval.params: {e}")))?;
+        }
+        for u in &raw.agents.users {
+            stroma_graph::UserId::parse(u)
+                .map_err(|e| ConfigError(format!("agents.users: {e}")))?;
+        }
         let r = raw.requests;
         let requests = if r.enabled {
             validate_localpart("requests.device_localpart", &r.device_localpart)?;
@@ -613,6 +692,8 @@ impl Config {
             graph: raw.graph,
             authz: raw.authz,
             requests,
+            approval: raw.approval,
+            agents: raw.agents,
             log: raw.log,
         })
     }
@@ -767,6 +848,27 @@ mod tests {
         ]));
         let c = Config::parse(text, &env).unwrap();
         assert!(c.openfga.is_some());
+    }
+
+    #[test]
+    fn approval_and_agents_sections() {
+        let c = parse(MINIMAL).unwrap();
+        assert_eq!(c.approval.tick_secs, 15);
+        assert!(c.approval.params.is_empty() && c.agents.users.is_empty());
+        let on = format!(
+            "{MINIMAL}\n[approval]\ntick_secs = 5\nparams = {{ remind_after = \"60s\", expire_after = \"5m\" }}\n[agents]\nusers = [\"@eve:other.example\"]\n"
+        );
+        let c = parse(&on).unwrap();
+        assert_eq!(c.approval.params["expire_after"], "5m");
+        assert_eq!(c.agents.users, vec!["@eve:other.example".to_owned()]);
+        for bad in [
+            "[approval]\nparams = { remind_after = \"soon\" }\n",
+            "[approval]\ntick_secs = 0\n",
+            "[approval]\nflows = [\"/nonexistent/flow.yaml\"]\n",
+            "[agents]\nusers = [\"eve\"]\n",
+        ] {
+            assert!(parse(&format!("{MINIMAL}\n{bad}")).is_err(), "{bad}");
+        }
     }
 
     #[test]

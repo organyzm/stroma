@@ -64,6 +64,8 @@ so any client shows the text `body`):
 | `EVENT_NS.vouch.v1` | an owner | `{ node, user_id, master_key, id? }`: an attestation (`member.vouch`) |
 | `EVENT_NS.response.v1` | `@stroma_device` | `{ request_id, status, code?, reason?, call_id?, node?, output?, replay? }` |
 | `EVENT_NS.call.v1` | `@stroma`, in the room of the space concerned | `{ v, action, user, device, status, code, call_id, via }` (never the input) |
+| `EVENT_NS.approval.v1` | the person | `{ call_id, decision: approve \| reject, note? }`: a decision on a held call (`approval.decide`, `approval.md`) |
+| `EVENT_NS.approval.v1` | `@stroma_device` | `{ v, kind: solicit \| remind \| notify, call_id, action, requester, node, by, state, expires_at_ms }`: asking a person to decide, or telling the outcome |
 
 `status`: `done`, `held`, `failed` (the call was refused by the model, denied, invalid…), `refused` (rule R3),
 `read`. Approvals are replies, never reactions (reactions are not encrypted).

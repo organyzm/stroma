@@ -15,12 +15,20 @@
 //! `m.room.message` whose content holds `EVENT_NS.request.v1`
 //! (`{ id, action, input }`, the ID making it idempotent) or `EVENT_NS.vouch.v1`
 //! (`{ node, user_id, master_key }`), with a text body for other clients.
+//!
+//! A decision on a held call (stroma-06) is a request too, the action
+//! `approval.decide`: a reply `approve` / `reject` (`yes`, `oui`, `no`, `non`…) to
+//! the message where Stroma asked for it, the same words followed by the call
+//! ID, a bare word when exactly one call waits for this person, or a
+//! structured `EVENT_NS.approval.v1` `{ call_id, decision, note? }`. Never a
+//! reaction (reactions are not encrypted). The core checks the rest: a person,
+//! from a verified identity, holding the right.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use serde_json::{Value, json};
-use stroma_actions::{CallError, CallOutcome, CallRequest, Pipeline};
+use stroma_actions::{APPROVAL_DECIDE, CallError, CallOutcome, CallRequest, Pipeline};
 use stroma_graph::ns::EVENT_NS;
 use stroma_graph::{Actor, IdentityTrust, Node, NodeKey, NodeRef, RoomId, UserId};
 use stroma_matrix::dm_commands::{self, Command, Reply};
@@ -48,6 +56,104 @@ pub fn response_key() -> String {
 /// `EVENT_NS.call.v1`: the member of a journal line in a space's room.
 pub fn call_key() -> String {
     format!("{EVENT_NS}.call.v1")
+}
+
+/// `EVENT_NS.approval.v1`: the member of a decision, and of Stroma's messages
+/// asking for one.
+pub fn approval_key() -> String {
+    format!("{EVENT_NS}.approval.v1")
+}
+
+/// Words that approve or reject (English and French).
+const APPROVE_WORDS: [&str; 11] = [
+    "approve",
+    "approved",
+    "yes",
+    "y",
+    "ok",
+    "accept",
+    "oui",
+    "approuve",
+    "approuver",
+    "valide",
+    "accepte",
+];
+const REJECT_WORDS: [&str; 8] = [
+    "reject", "no", "n", "refuse", "decline", "non", "rejette", "refuser",
+];
+
+/// A decision as written: which call (if said), approve or reject, a note.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WrittenDecision {
+    pub call: Option<String>,
+    /// The event it replies to, if any.
+    pub reply_to: Option<String>,
+    pub decision: &'static str,
+    pub note: Option<String>,
+}
+
+/// Reads a decision from a message content: the structured member, or a text
+/// that starts with an approve or reject word. `None`: not a decision.
+pub fn parse_decision(content: &Value) -> Option<WrittenDecision> {
+    let reply_to = content
+        .pointer("/m.relates_to/m.in_reply_to/event_id")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    if let Some(a) = content.get(approval_key()) {
+        let decision = match a.get("decision").and_then(Value::as_str) {
+            Some("approve") => "approve",
+            Some("reject") => "reject",
+            _ => return None,
+        };
+        return Some(WrittenDecision {
+            call: a.get("call_id").and_then(Value::as_str).map(str::to_owned),
+            reply_to,
+            decision,
+            note: a.get("note").and_then(Value::as_str).map(str::to_owned),
+        });
+    }
+    if content.get("msgtype").and_then(Value::as_str) != Some("m.text") {
+        return None;
+    }
+    let body = strip_reply_fallback(
+        content
+            .get("body")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim(),
+    );
+    let body = body.trim_start_matches('!');
+    let mut words = body.split_whitespace();
+    let first = words
+        .next()?
+        .trim_end_matches(|c: char| !c.is_alphanumeric())
+        .to_lowercase();
+    let decision = if APPROVE_WORDS.contains(&first.as_str()) {
+        "approve"
+    } else if REJECT_WORDS.contains(&first.as_str()) {
+        "reject"
+    } else {
+        return None;
+    };
+    let rest: Vec<&str> = words.collect();
+    let (call, note_words) = match rest.first() {
+        Some(w) if looks_like_call_id(w) => (Some((*w).to_owned()), &rest[1..]),
+        _ => (None, &rest[..]),
+    };
+    let note = (!note_words.is_empty()).then(|| note_words.join(" "));
+    Some(WrittenDecision {
+        call,
+        reply_to,
+        decision,
+        note,
+    })
+}
+
+/// A call ID: a UUID (v7) as Stroma writes them.
+fn looks_like_call_id(w: &str) -> bool {
+    w.len() == 36
+        && w.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
+        && w.chars().filter(|c| *c == '-').count() == 4
 }
 
 /// A decrypted message, as the device client hands it over.
@@ -177,6 +283,9 @@ pub struct Processor {
     pub pipeline: Arc<Pipeline>,
     pub store: Arc<dyn RequestStore>,
     pub mode: IdentityMode,
+    /// Accounts that are agents (configuration, until delegations of
+    /// stroma-10 register them): their calls carry `ActorKind::Agent`.
+    pub agents: Arc<BTreeSet<UserId>>,
 }
 
 /// The node fields an action may name, in the order they are looked at for
@@ -195,7 +304,10 @@ impl Processor {
                 return None;
             }
         }
-        let parsed = parse(&msg.content, self.pipeline.catalog());
+        let parsed = match parse_decision(&msg.content) {
+            Some(d) => self.decision_call(&msg.sender, d).await,
+            None => parse(&msg.content, self.pipeline.catalog()),
+        };
         let (request_id, action, input) = match parsed {
             Parsed::Ignore => return None,
             Parsed::Bad(why) => return Some(simple(&msg.event_id, "bad", &why)),
@@ -296,8 +408,62 @@ impl Processor {
                         tracing::error!(error = %e, "cannot pin an identity");
                     }
                 }
-                Ok(Actor::person(msg.sender.clone()).from_device(device, identity))
+                let actor = if self.agents.contains(&msg.sender) {
+                    Actor::agent(msg.sender.clone())
+                } else {
+                    Actor::person(msg.sender.clone())
+                };
+                Ok(actor.from_device(device, identity))
             }
+        }
+    }
+
+    /// The call a written decision makes: `approval.decide` on the call it
+    /// names, replies to, or the only one waiting for this person.
+    async fn decision_call(&self, user: &UserId, d: WrittenDecision) -> Parsed {
+        let call = if let Some(c) = d.call.clone() {
+            Some(c)
+        } else if let Some(ev) = &d.reply_to {
+            match self.pipeline.solicitation(ev).await {
+                Ok(Some(s)) => Some(s.call_id),
+                Ok(None) => None,
+                Err(e) => {
+                    return Parsed::Bad(format!(
+                        "Stroma cannot read its requests for approval: {e}"
+                    ));
+                }
+            }
+        } else {
+            None
+        };
+        let call = match call {
+            Some(c) => c,
+            None => match self.pipeline.pending_for(user).await {
+                Ok(list) => match list.as_slice() {
+                    [one] => one.call_id.clone(),
+                    [] if d.reply_to.is_some() => {
+                        return Parsed::Bad(
+                            "this message is not a request for your approval".into(),
+                        );
+                    }
+                    [] => return Parsed::Ignore,
+                    _ => {
+                        return Parsed::Bad(
+                            "several calls wait for your approval: reply to the message of the one you decide on".into(),
+                        );
+                    }
+                },
+                Err(e) => return Parsed::Bad(format!("Stroma cannot read its held calls: {e}")),
+            },
+        };
+        let mut input = json!({ "call": call, "decision": d.decision });
+        if let Some(n) = d.note {
+            input["note"] = json!(n);
+        }
+        Parsed::Call {
+            request_id: None,
+            action: APPROVAL_DECIDE.to_owned(),
+            input,
         }
     }
 
@@ -361,16 +527,50 @@ impl Processor {
                 output,
             }) => {
                 let id = node.as_ref().map(ToString::to_string).unwrap_or_default();
+                let (text, code) = if action == APPROVAL_DECIDE {
+                    let held = output["call"].as_str().unwrap_or("?");
+                    let what = format!(
+                        "{} of {} on {id}",
+                        output["action"].as_str().unwrap_or("?"),
+                        output["requester"].as_str().unwrap_or("?")
+                    );
+                    match (output["decision"].as_str(), output["state"].as_str()) {
+                        (Some("approve"), Some("done")) => (
+                            format!("✅ approved: {what}, done — call {held}, decision {call_id}"),
+                            Some("approved"),
+                        ),
+                        (Some("approve"), st) => (
+                            format!(
+                                "⚠ approved: {what}, but it did not run ({}{}) — call {held}",
+                                st.unwrap_or("?"),
+                                output["error"]
+                                    .as_str()
+                                    .map(|e| format!(": {e}"))
+                                    .unwrap_or_default()
+                            ),
+                            Some("approved"),
+                        ),
+                        _ => (
+                            format!("⛔ rejected: {what} — call {held}, decision {call_id}"),
+                            Some("rejected"),
+                        ),
+                    }
+                } else {
+                    (
+                        format!(
+                            "✅ {action} {id}: {} change(s) — call {call_id}, from your verified device",
+                            changes.len()
+                        ),
+                        None,
+                    )
+                };
                 let a = Answer {
-                    reply: Reply::text(format!(
-                        "✅ {action} {id}: {} change(s) — call {call_id}, from your verified device",
-                        changes.len()
-                    )),
+                    reply: Reply::text(text),
                     response: json!({ "request_id": request_id, "status": "done", "call_id": call_id,
                                       "node": id, "output": output }),
                 };
                 let key = node.map(|n| n.key);
-                (a, key, "done", Some(call_id), None)
+                (a, key, "done", Some(call_id), code)
             }
             Ok(CallOutcome::Held { call_id, reason }) => (
                 Answer {
@@ -621,5 +821,43 @@ fn replayed(request_id: &str, done: Option<Finished>) -> Answer {
             reply: Reply::text("↩ already received: this request is not run twice"),
             response: json!({ "request_id": request_id, "status": "received", "replay": true }),
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decisions_are_replies_words_or_structured() {
+        let reply = json!({ "msgtype": "m.text", "body": "> <@stroma_device:x> Approval asked…\n\noui",
+            "m.relates_to": { "m.in_reply_to": { "event_id": "$ask" } } });
+        let d = parse_decision(&reply).unwrap();
+        assert_eq!(
+            (d.decision, d.reply_to.as_deref(), d.call),
+            ("approve", Some("$ask"), None)
+        );
+        let id = "01938a6e-1c2b-7d3e-8f40-123456789abc";
+        let d = parse_decision(
+            &json!({ "msgtype": "m.text", "body": format!("reject {id} not this week") }),
+        )
+        .unwrap();
+        assert_eq!(d.decision, "reject");
+        assert_eq!(d.call.as_deref(), Some(id));
+        assert_eq!(d.note.as_deref(), Some("not this week"));
+        let d = parse_decision(&json!({ "msgtype": "m.text", "body": "Yes!" })).unwrap();
+        assert_eq!((d.decision, d.call), ("approve", None));
+        let s = json!({ "msgtype": "m.text", "body": "approve",
+            approval_key(): { "call_id": id, "decision": "approve" } });
+        assert_eq!(parse_decision(&s).unwrap().call.as_deref(), Some(id));
+        // Not decisions: commands, other words, reactions, notices.
+        for c in [
+            json!({ "msgtype": "m.text", "body": "create project Homepage" }),
+            json!({ "msgtype": "m.text", "body": "yesterday" }),
+            json!({ "msgtype": "m.notice", "body": "yes" }),
+            json!({ "m.relates_to": { "rel_type": "m.annotation", "key": "👍" } }),
+        ] {
+            assert!(parse_decision(&c).is_none(), "{c}");
+        }
     }
 }

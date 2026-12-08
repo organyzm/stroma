@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: Apache-2.0
+# stroma/default/approval: the approval flow every Stroma starts with (stroma-approval, 06).
+# Format: schemas/flows/flow.v1.schema.json. A flow orchestrates the wait of a held call; it never
+# decides (the core checks every decision: a person who holds the right, from a verified device).
+format: stroma.flow.v1
+name: stroma/default/approval
+summary: Ask whoever holds the right in their encrypted command room, remind them after 48 hours, expire after 7 days.
+# Delays, overridable by the daemon's configuration ([approval.params]) and by an approval rule (params:).
+params:
+  remind_after: 48h
+  expire_after: 7d
+# The core's deadline of the held call: no decision is accepted after it.
+deadline: expire_after
+on:
+  # A call was held with this flow.
+  held:
+    - solicit: approvers      # each holder of `by` (never an agent), in their encrypted command room
+    - wait: remind_after
+    - remind: approvers
+    - wait: deadline
+    - expire
+  # The call was approved and run, failed, rejected, expired or cancelled.
+  settled:
+    - notify: requester
+  # A change of the graph on the call's space (or above it, for an archive).
+  graph:
+    changes: [node.archived]
+    steps:
+      - cancel: the space was archived
+      - notify: requester

@@ -164,6 +164,25 @@ async fn serve(config: Config) -> std::io::Result<()> {
         session_ttl: Duration::from_secs(config.api.session_ttl_secs),
         authz: authz.clone(),
         requests: requests.as_ref().map(|(w, _)| w.clone()),
+        approval: Some(wiring::ApprovalWiring {
+            policy: Arc::new(
+                wiring::approval_policy(
+                    authz.model(),
+                    config
+                        .approval
+                        .load_flows()
+                        .map_err(std::io::Error::other)?,
+                    config.approval.params.clone(),
+                )
+                .map_err(std::io::Error::other)?,
+            ),
+            agents: config
+                .agents
+                .users
+                .iter()
+                .filter_map(|u| UserId::parse(u).ok())
+                .collect(),
+        }),
     };
     let assembled = wiring::assemble(&components, wiring::authorizer(&components))
         .map_err(std::io::Error::other)?;
@@ -178,6 +197,7 @@ async fn serve(config: Config) -> std::io::Result<()> {
     };
     let wake = Arc::new(Notify::new());
     let reconcile_every = Duration::from_secs(config.graph.reconcile_interval_secs);
+    let approval_every = Duration::from_secs(config.approval.tick_secs);
     let authz_config = config.authz.clone();
     let state = wiring::AppState {
         config: Arc::new(config),
@@ -190,6 +210,7 @@ async fn serve(config: Config) -> std::io::Result<()> {
         db,
         reconcile_every,
         wake.clone(),
+        approval_every,
     );
     let listener = tokio::net::TcpListener::bind(&bind).await?;
     axum::serve(

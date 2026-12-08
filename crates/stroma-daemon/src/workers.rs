@@ -13,7 +13,9 @@
 //! - **authz rooms**: invitations and removals of the people whose role
 //!   changed (log and outbox reader `rooms`);
 //! - **authz comparison**: every night at `authz.compare_hour_utc` (UTC), the
-//!   tuples rebuilt from Postgres and compared with OpenFGA (with OpenFGA).
+//!   tuples rebuilt from Postgres and compared with OpenFGA (with OpenFGA);
+//! - **approval**: the flows of held calls (asks, reminders, expiry, approved
+//!   calls not run yet), every `approval.tick_secs`.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -41,6 +43,7 @@ pub fn spawn(
     db: PgPool,
     reconcile_every: Duration,
     wake: Arc<Notify>,
+    approval_every: Duration,
 ) -> Vec<JoinHandle<()>> {
     let inbound = a.inbound.clone();
     let inbox_db = db.clone();
@@ -159,12 +162,33 @@ pub fn spawn(
             }
         }
     });
+    let runner = a.runner.clone();
+    let approval_task = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        loop {
+            let r = runner.tick().await;
+            if r != stroma_approval::Report::default() {
+                tracing::info!(
+                    sent = r.sent,
+                    expired = r.expired,
+                    cancelled = r.cancelled,
+                    resumed = r.resumed,
+                    settled = r.settled,
+                    refused = r.refused,
+                    errors = r.errors,
+                    "approval: flows"
+                );
+            }
+            tokio::time::sleep(approval_every).await;
+        }
+    });
     let mut tasks = vec![
         inbox_task,
         projection_task,
         reconcile_task,
         tuples_task,
         rooms_task,
+        approval_task,
     ];
     if authz_config.compare_nightly && authz.fga().is_some() {
         let hour = authz_config.compare_hour_utc;

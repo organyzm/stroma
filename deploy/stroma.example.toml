@@ -77,6 +77,20 @@ identity = "verified"
 # verify_code_file = "/run/secrets/stroma_verify_code"
 room_name = "Stroma (secure)"
 
+# Human approval (stroma-approval): the actions listed under `approvals:` in the model wait for someone who holds
+# the right, asked in their encrypted command room by a flow (default stroma/default/approval).
+[approval]
+# Flow files (stroma.flow.v1) besides the default one; approval rules of the model name them.
+flows = []
+# Delays of every flow (an approval rule's own params win): reminder and deadline.
+params = { remind_after = "48h", expire_after = "7d" }
+# Seconds between two passes over the held calls.
+tick_secs = 15
+
+# Accounts that are agents: they never approve and are never asked to (full Matrix IDs, any homeserver).
+[agents]
+users = []
+
 [log]
 # "json" (default) or "pretty". STROMA_LOG overrides the filter.
 format = "json"

@@ -135,6 +135,25 @@ impl DeviceHandle {
     pub fn is_ready(&self) -> bool {
         self.inner.get().is_some()
     }
+
+    /// Sends `content` (an `m.room.message` content) to `user` in their
+    /// encrypted command room (opened if needed), from Stroma's device: the
+    /// way approvers are asked (stroma-approval). Returns the room and the
+    /// event ID.
+    pub async fn send_to(&self, user: &UserId, content: Value) -> Result<(String, String), String> {
+        let dc = self.get()?;
+        let room_id = dc.open_for(user).await?;
+        let rid = OwnedRoomId::try_from(room_id.as_str()).map_err(|e| e.to_string())?;
+        let room = dc
+            .client
+            .get_room(&rid)
+            .ok_or_else(|| format!("Stroma's device does not know the room {room_id} yet"))?;
+        let sent = room
+            .send_raw("m.room.message", content)
+            .await
+            .map_err(|e| format!("send to {user}: {e}"))?;
+        Ok((room_id, sent.response.event_id.to_string()))
+    }
 }
 
 fn now_ms() -> i64 {

@@ -94,6 +94,9 @@ EOF
 )
 export OPENFGA_STORE_ID
 $R "$B/config/stroma.toml.in" "$RUN/stroma/stroma.toml" 640 0 10001
+# The bench's model and test flow (APPROVAL series).
+install -m 640 -o 0 -g 10001 "$B/config/model.yaml" "$RUN/stroma/model.yaml"
+install -m 640 -o 0 -g 10001 "$B/config/flow-decides.yaml" "$RUN/stroma/flow-decides.yaml"
 
 dc up -d --remove-orphans
 # A changed configuration needs a restart (up -d only recreates changed services; files are replaced, not edited).

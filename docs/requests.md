@@ -75,6 +75,14 @@ received → refused (R3, names) | the call (`Pipeline::call`, actor with `proof
   who, the action, the outcome, the call ID and the device, with `EVENT_NS.call.v1`; never the input. Rooms of
   encrypted kinds get none (`@stroma` has no device there).
 
+## Decisions on held calls (stroma-06)
+
+An approval is a request like the others, the action `approval.decide`, device-only in `stroma/default`: a reply
+`approve` / `reject` (`yes`, `oui`, `no`, `non`…) to the message where Stroma's device asked, the same words with the
+call ID, a bare word when one call only waits for this person, or a structured `EVENT_NS.approval.v1`. The core
+then requires a verified identity (not `tofu`), a person (accounts of `[agents] users` are agents) and the right
+`by`; see `approval.md`.
+
 ## The model and the unencrypted direct message (D13)
 
 Commands in the direct message with `@stroma` keep working; the homeserver vouches for their sender

@@ -23,7 +23,7 @@ Served by `stroma-daemon` (same listener as the application-service routes). Des
 | `GET /kinds` | the active kind set |
 | `GET /actions` | the catalog: `{actions: [{name, version, summary, mutates, input_schema}]}` |
 | `POST /actions/{name}` | run an action; body: its input (or `{"input": …}`) |
-| `POST /preview/{name}` | `{structure: {action, node, changes[]}, impacts[]}`: exact (run, then rolled back) |
+| `POST /preview/{name}` | `{structure: {action, node, changes[]}, impacts[], gate?}`: exact (run, then rolled back); `gate: {decision: hold, reason, approver, approvers[]}` when the call would wait for an approval |
 | `GET /nodes/{ref}` | one node: `slug~key`, a former slug, or the key alone |
 | `GET /tree?root=&cursor=&limit=` | depth-first list, children by name, `depth` and `parent` per entry; pages of `limit` (500, at most 2000), `next_cursor` |
 | `GET /widgets/tree/{file}` | the Tree widget |

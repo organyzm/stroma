@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# The bench's authorization model (installed as /config/model.yaml): stroma/default, plus the approvals the APPROVAL
+# series tests (stroma-06). A member may ask to archive, rename or change the kind of a space; it then waits for
+# someone who holds manage there (an owner), who approves from a verified device. An owner runs at once.
+name: stroma-bench
+version: 1
+extends: stroma/default
+actions:
+  space.archive: {node: contribute}
+  space.rename: {node: contribute}
+  space.set_kind: {node: contribute}
+approvals:
+  # The default flow (stroma/default/approval): ask the owners, remind after 48 h, expire after 7 days.
+  space.archive: {by: manage}
+  # The same flow with delays of seconds: the series sees the reminder and the expiry without waiting days.
+  space.rename: {by: manage, params: {remind_after: 20s, expire_after: 75s}}
+  # A test flow that tries to approve (flow-decides.yaml): the core refuses it.
+  space.set_kind: {by: manage, flow: bench/decides}

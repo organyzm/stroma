@@ -7,10 +7,11 @@ use std::fmt;
 use async_trait::async_trait;
 use sqlx::postgres::{PgPool, PgPoolOptions, PgRow};
 use sqlx::{Postgres, Row, Transaction};
-use stroma_graph::ports::store::{GraphStore, GraphTx, JournalEntry, StoreError};
+use stroma_graph::ports::held::{HeldCall, HeldEvent, HeldState, Solicitation};
+use stroma_graph::ports::store::{CallStatus, GraphStore, GraphTx, JournalEntry, StoreError};
 use stroma_graph::{
     Change, Hydration, KindName, KindSet, Node, NodeId, NodeKey, NodeRef, Resolved, RoomId,
-    RoomOrigin, Slug, SlugMatch,
+    RoomOrigin, Slug, SlugMatch, UserId,
 };
 
 use crate::{ancestors, db_err, decode_err, locks, outbox};
@@ -485,6 +486,181 @@ impl GraphTx for PgTx {
         Ok(())
     }
 
+    async fn call_status(&mut self, call_id: &str) -> Result<Option<CallStatus>, StoreError> {
+        let status: Option<String> =
+            sqlx::query_scalar("SELECT status FROM action_calls WHERE call_id = $1")
+                .bind(call_id)
+                .fetch_optional(self.conn())
+                .await
+                .map_err(db_err)?;
+        status
+            .map(|s| CallStatus::parse(&s).ok_or_else(|| decode_err("call status", &s)))
+            .transpose()
+    }
+
+    async fn insert_held(&mut self, held: &HeldCall) -> Result<(), StoreError> {
+        sqlx::query(
+            "INSERT INTO held_calls (call_id, action, actor, input, node_key, approver, reason, state, held_at_ms,
+               expires_at_ms, decided_by, decided_at_ms, note, output, flow, flow_state, updated_at_ms)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)",
+        )
+        .bind(&held.call_id)
+        .bind(&held.action)
+        .bind(to_json(&held.actor)?)
+        .bind(&held.input)
+        .bind(held.node.as_ref().map(NodeKey::as_str))
+        .bind(to_json(&held.by)?)
+        .bind(&held.reason)
+        .bind(held.state.as_str())
+        .bind(held.held_at_ms)
+        .bind(held.expires_at_ms)
+        .bind(held.decided_by.as_ref().map(to_json).transpose()?)
+        .bind(held.decided_at_ms)
+        .bind(held.note.as_deref())
+        .bind(held.output.as_ref())
+        .bind(&held.flow)
+        .bind(&held.flow_state)
+        .bind(held.updated_at_ms)
+        .execute(self.conn())
+        .await
+        .map_err(db_err)?;
+        Ok(())
+    }
+
+    async fn held(&mut self, call_id: &str) -> Result<Option<HeldCall>, StoreError> {
+        let sql = format!("{HELD_COLS} WHERE call_id = $1 FOR UPDATE");
+        let row = sqlx::query(sqlx::AssertSqlSafe(sql))
+            .bind(call_id)
+            .fetch_optional(self.conn())
+            .await
+            .map_err(db_err)?;
+        row.as_ref().map(row_to_held).transpose()
+    }
+
+    async fn update_held(&mut self, held: &HeldCall) -> Result<(), StoreError> {
+        let done = sqlx::query(
+            "UPDATE held_calls SET state = $2, decided_by = $3, decided_at_ms = $4, note = $5, output = $6,
+               flow_state = $7, updated_at_ms = $8, expires_at_ms = $9
+             WHERE call_id = $1",
+        )
+        .bind(&held.call_id)
+        .bind(held.state.as_str())
+        .bind(held.decided_by.as_ref().map(to_json).transpose()?)
+        .bind(held.decided_at_ms)
+        .bind(held.note.as_deref())
+        .bind(held.output.as_ref())
+        .bind(&held.flow_state)
+        .bind(held.updated_at_ms)
+        .bind(held.expires_at_ms)
+        .execute(self.conn())
+        .await
+        .map_err(db_err)?;
+        if done.rows_affected() == 0 {
+            return Err(StoreError::NotFound(format!("held call {}", held.call_id)));
+        }
+        Ok(())
+    }
+
+    async fn held_calls(
+        &mut self,
+        states: &[HeldState],
+        since_ms: i64,
+        limit: u32,
+    ) -> Result<Vec<HeldCall>, StoreError> {
+        let names: Vec<&str> = states.iter().map(HeldState::as_str).collect();
+        let sql = format!(
+            "{HELD_COLS} WHERE state = ANY($1) AND updated_at_ms >= $2 ORDER BY held_at_ms, call_id LIMIT $3"
+        );
+        let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
+            .bind(&names)
+            .bind(since_ms)
+            .bind(i64::from(limit))
+            .fetch_all(self.conn())
+            .await
+            .map_err(db_err)?;
+        rows.iter().map(row_to_held).collect()
+    }
+
+    async fn held_event(&mut self, event: &HeldEvent) -> Result<(), StoreError> {
+        sqlx::query(
+            "INSERT INTO held_log (call_id, at_ms, event, by_user, detail) VALUES ($1, $2, $3, $4, $5)",
+        )
+        .bind(&event.call_id)
+        .bind(event.at_ms)
+        .bind(&event.event)
+        .bind(event.by.as_deref())
+        .bind(event.detail.as_deref())
+        .execute(self.conn())
+        .await
+        .map_err(db_err)?;
+        Ok(())
+    }
+
+    async fn held_events(&mut self, call_id: &str) -> Result<Vec<HeldEvent>, StoreError> {
+        let rows = sqlx::query(
+            "SELECT call_id, at_ms, event, by_user, detail FROM held_log WHERE call_id = $1 ORDER BY id",
+        )
+        .bind(call_id)
+        .fetch_all(self.conn())
+        .await
+        .map_err(db_err)?;
+        rows.iter()
+            .map(|r| {
+                Ok(HeldEvent {
+                    call_id: r.try_get("call_id").map_err(db_err)?,
+                    at_ms: r.try_get("at_ms").map_err(db_err)?,
+                    event: r.try_get("event").map_err(db_err)?,
+                    by: r.try_get("by_user").map_err(db_err)?,
+                    detail: r.try_get("detail").map_err(db_err)?,
+                })
+            })
+            .collect()
+    }
+
+    async fn add_solicitation(&mut self, s: &Solicitation) -> Result<(), StoreError> {
+        sqlx::query(
+            "INSERT INTO held_solicitations (event_id, call_id, user_id, room_id, at_ms)
+             VALUES ($1, $2, $3, $4, $5) ON CONFLICT (event_id) DO NOTHING",
+        )
+        .bind(&s.event_id)
+        .bind(&s.call_id)
+        .bind(s.user.as_str())
+        .bind(&s.room_id)
+        .bind(s.at_ms)
+        .execute(self.conn())
+        .await
+        .map_err(db_err)?;
+        Ok(())
+    }
+
+    async fn solicitation(&mut self, event_id: &str) -> Result<Option<Solicitation>, StoreError> {
+        let row = sqlx::query(
+            "SELECT event_id, call_id, user_id, room_id, at_ms FROM held_solicitations WHERE event_id = $1",
+        )
+        .bind(event_id)
+        .fetch_optional(self.conn())
+        .await
+        .map_err(db_err)?;
+        row.as_ref().map(row_to_solicitation).transpose()
+    }
+
+    async fn solicitations_of(
+        &mut self,
+        user: &UserId,
+        limit: u32,
+    ) -> Result<Vec<Solicitation>, StoreError> {
+        let rows = sqlx::query(
+            "SELECT event_id, call_id, user_id, room_id, at_ms FROM held_solicitations
+              WHERE user_id = $1 ORDER BY at_ms DESC, event_id LIMIT $2",
+        )
+        .bind(user.as_str())
+        .bind(i64::from(limit))
+        .fetch_all(self.conn())
+        .await
+        .map_err(db_err)?;
+        rows.iter().map(row_to_solicitation).collect()
+    }
+
     async fn commit(self: Box<Self>) -> Result<(), StoreError> {
         self.tx.commit().await.map_err(db_err)
     }
@@ -492,4 +668,59 @@ impl GraphTx for PgTx {
     async fn rollback(self: Box<Self>) -> Result<(), StoreError> {
         self.tx.rollback().await.map_err(db_err)
     }
+}
+
+/// Columns of a held call.
+const HELD_COLS: &str = "
+    SELECT call_id, action, actor, input, node_key, approver, reason, state, held_at_ms, expires_at_ms, decided_by,
+           decided_at_ms, note, output, flow, flow_state, updated_at_ms
+      FROM held_calls";
+
+fn to_json<T: serde::Serialize>(v: &T) -> Result<serde_json::Value, StoreError> {
+    serde_json::to_value(v).map_err(|e| StoreError::Backend(format!("cannot encode: {e}")))
+}
+
+fn from_json<T: serde::de::DeserializeOwned>(
+    what: &str,
+    v: serde_json::Value,
+) -> Result<T, StoreError> {
+    serde_json::from_value(v).map_err(|e| decode_err(what, e))
+}
+
+fn row_to_held(r: &PgRow) -> Result<HeldCall, StoreError> {
+    let state: String = r.try_get("state").map_err(db_err)?;
+    let node: Option<String> = r.try_get("node_key").map_err(db_err)?;
+    let decided_by: Option<serde_json::Value> = r.try_get("decided_by").map_err(db_err)?;
+    Ok(HeldCall {
+        call_id: r.try_get("call_id").map_err(db_err)?,
+        action: r.try_get("action").map_err(db_err)?,
+        actor: from_json("held actor", r.try_get("actor").map_err(db_err)?)?,
+        input: r.try_get("input").map_err(db_err)?,
+        node: node
+            .map(|k| NodeKey::parse(&k).map_err(|e| decode_err("held node", e)))
+            .transpose()?,
+        by: from_json("held approver", r.try_get("approver").map_err(db_err)?)?,
+        reason: r.try_get("reason").map_err(db_err)?,
+        state: HeldState::parse(&state).ok_or_else(|| decode_err("held state", &state))?,
+        held_at_ms: r.try_get("held_at_ms").map_err(db_err)?,
+        expires_at_ms: r.try_get("expires_at_ms").map_err(db_err)?,
+        decided_by: decided_by.map(|v| from_json("decider", v)).transpose()?,
+        decided_at_ms: r.try_get("decided_at_ms").map_err(db_err)?,
+        note: r.try_get("note").map_err(db_err)?,
+        output: r.try_get("output").map_err(db_err)?,
+        flow: r.try_get("flow").map_err(db_err)?,
+        flow_state: r.try_get("flow_state").map_err(db_err)?,
+        updated_at_ms: r.try_get("updated_at_ms").map_err(db_err)?,
+    })
+}
+
+fn row_to_solicitation(r: &PgRow) -> Result<Solicitation, StoreError> {
+    let user: String = r.try_get("user_id").map_err(db_err)?;
+    Ok(Solicitation {
+        event_id: r.try_get("event_id").map_err(db_err)?,
+        call_id: r.try_get("call_id").map_err(db_err)?,
+        user: UserId::parse(&user).map_err(|e| decode_err("solicited user", e))?,
+        room_id: r.try_get("room_id").map_err(db_err)?,
+        at_ms: r.try_get("at_ms").map_err(db_err)?,
+    })
 }

@@ -37,6 +37,19 @@ store_passphrase_file = "/config/requests_passphrase"
 verify_code_file = "/config/verify_code"
 identity = "verified"
 
+# The bench's model: stroma/default plus the approvals of the APPROVAL series (bench/config/model.yaml).
+[authz]
+model = "/config/model.yaml"
+
+# Human approval (stroma-approval): the bench's test flow besides the default one; a pass every 5 s.
+[approval]
+flows = ["/config/flow-decides.yaml"]
+tick_secs = 5
+
+# Eve is an agent: she never approves and is never asked to.
+[agents]
+users = ["@eve:${STROMA_BENCH_DOMAIN}"]
+
 [graph]
 kinds = "organyzm"
 reconcile_interval_secs = 300

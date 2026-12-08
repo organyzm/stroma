@@ -8,10 +8,11 @@ use serde_json::{Value, json};
 use stroma_actions::pipeline::BuildError;
 use stroma_actions::{
     Authorizer, AuthzDecision, AuthzRequest, CallError, CallOutcome, CallRequest, Catalog, Gate,
-    GateDecision, GateRequest, PermitAll, Pipeline,
+    GateDecision, GateRequest, Hold, PermitAll, Pipeline,
 };
 use stroma_graph::actions::{BUILTIN_ACTIONS, SpaceAction};
 use stroma_graph::mem::MemStore;
+use stroma_graph::ports::held::Approver;
 use stroma_graph::ports::kinds::StaticKinds;
 use stroma_graph::ports::store::CallStatus;
 use stroma_graph::{Actor, ChangeEvent, NodeKey, UserId};
@@ -195,9 +196,13 @@ async fn rejected_refused_denied_and_failed_calls_are_journaled_and_change_nothi
                 "space.archive" => GateDecision::Deny {
                     reason: "archive is closed".into(),
                 },
-                "space.set_kind" => GateDecision::Hold {
+                "space.set_kind" => GateDecision::Hold(Hold {
                     reason: "needs an owner's approval".into(),
-                },
+                    by: Approver::Permission("manage".into()),
+                    node: None,
+                    expires_at_ms: 0,
+                    flow: "test".into(),
+                }),
                 _ => GateDecision::Allow,
             }
         }

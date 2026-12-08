@@ -3689,6 +3689,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "stroma-approval"
+version = "0.0.0"
+dependencies = [
+ "async-trait",
+ "serde",
+ "serde_json",
+ "serde_yaml_ng",
+ "stroma-actions",
+ "stroma-graph",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "stroma-authz"
 version = "0.0.0"
 dependencies = [
@@ -3734,6 +3749,7 @@ dependencies = [
  "sqlx",
  "stroma-actions",
  "stroma-api",
+ "stroma-approval",
  "stroma-authz",
  "stroma-graph",
  "stroma-matrix",
@@ -3808,6 +3824,7 @@ name = "stroma-store"
 version = "0.0.0"
 dependencies = [
  "async-trait",
+ "serde",
  "serde_json",
  "sqlx",
  "stroma-graph",

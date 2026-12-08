@@ -11,10 +11,11 @@ crates/
                    change.rs, ancestors.rs, preview.rs, rules/{cycles,kinds,archive}.rs,
                    actions.rs (space.* actions + built-in executor), ports/{store,impacts,kinds}.rs
   stroma-store/    Postgres: migrations 0001_nodes 0002_edges 0003_ancestors 0004_slug_history
-                   0005_kindsets 0006_outbox 0007_calls 0008_appservice_inbox 0009_matrix; pg_store.rs, ancestors.rs,
+                   0005_kindsets 0006_outbox 0007_calls 0008_appservice_inbox 0009_matrix 0010_authz
+                   0011_requests 0012_held_calls; pg_store.rs, ancestors.rs,
                    locks.rs (advisory lock per root), outbox.rs (cursor per subscriber)
   stroma-actions/  catalog.rs, descriptor.rs, pipeline.rs, executor.rs (builtin),
-                   journal.rs, ports/{authorizer,gate}.rs
+                   held.rs (held calls: decisions, resume, expiry), journal.rs, ports/{authorizer,gate,access}.rs
   stroma-matrix/   transport/{mod,appservice}.rs (+ bot.rs later), events.rs,
                    projection/{hydrate,space_links,membership,reconcile}.rs, adopt.rs,
                    dm_commands.rs, levels.rs
@@ -28,15 +29,16 @@ crates/
   stroma-requests/ trust.rs (rule R3), request.rs (lifecycle, names, journal lines), store.rs (rooms,
                    request_log, identities), gate.rs (device-only actions), vouch.rs (member.vouch),
                    device.rs (MSC4190 device, loopback proxy), client.rs (matrix-sdk device), verify.rs (page)
-  stroma-approval/ (06)
+  stroma-approval/ gate.rs (Hold for the model's approvals), flow.rs (format stroma.flow.v1), rules.rs (rules,
+                   flows, delays), runner.rs (plays the flows: ask, remind, notify, expire, cancel)
   stroma-capabilities/ (07)  stroma-mcp/ (10)
 kinds/           simple.yaml, organyzm.yaml
-schemas/         state events, actions, API (Apache-2.0)
+schemas/         state events, actions, flows, API (Apache-2.0)
 widgets/tree/    "Tree" widget          widgets/sdk/ (08)    sdk/ (09)
 deploy/          daemon configuration, registration example
 bench/           end-to-end series (run on the VPS)
 docs/            architecture.md, events.md, api.md, ECARTS.md, adr/
-models/          default.yaml (stroma/default), default.tests.yaml     examples/capabilities/ (07)
+models/          default.yaml (stroma/default), default.tests.yaml, flows/approval.yaml     examples/capabilities/ (07)
 ci/              checks run by the CI (dependency direction, event namespace, npm packages)
 ```
 
@@ -45,13 +47,14 @@ write path), `stroma-matrix` (application service, projection, reconciliation, a
 power-level Authorizer, since replaced), `stroma-api` (`/_stroma/v0`, OpenID sign-in, the Tree widget),
 `stroma-daemon` (configuration, wiring, workers, health) and `stroma-cli` (`stroma register`, API commands).
 Done (stroma-04): `stroma-authz`, the model and its two outputs (OpenFGA tuples, room membership), see
-`authz.md`. Done (stroma-05): `stroma-requests`, requests from devices, see `requests.md`. Crates marked with a number are created by that chantier, not before. See also `events.md` and
+`authz.md`. Done (stroma-05): `stroma-requests`, requests from devices, see `requests.md`. Done (stroma-06): held calls in
+`stroma-actions` and `stroma-approval`, human approval, see `approval.md`. Crates marked with a number are created by that chantier, not before. See also `events.md` and
 `api.md`.
 
 ## Dependency direction
 
 ```
-stroma-graph  <-  stroma-store  <-  stroma-actions  <-  (stroma-matrix, stroma-api)  <-  (stroma-authz, stroma-requests)  <-  stroma-daemon  <-  stroma-cli
+stroma-graph  <-  stroma-store  <-  stroma-actions  <-  (stroma-matrix, stroma-api)  <-  (stroma-authz, stroma-requests, stroma-approval)  <-  stroma-daemon  <-  stroma-cli
 ```
 
 - `stroma-graph` depends on **no** other `stroma-*` crate: pure domain, no I/O.
@@ -62,6 +65,8 @@ stroma-graph  <-  stroma-store  <-  stroma-actions  <-  (stroma-matrix, stroma-a
   API reach it through the `Access` port of `stroma-actions` (who sees what, who belongs in a room, why).
 - `stroma-requests` sits beside `stroma-authz` (layer 4, neither depends on the other): a new entry of the write
   path; the device-only actions come from the model through the daemon.
+- `stroma-approval` (layer 4) knows only `stroma-actions` and `stroma-graph`: the daemon gives it the model's
+  `approvals:` as rules, the access port, and Stroma's device (stroma-requests) as the notifier of its flows.
 - `stroma-cli` is on top: `stroma authz compare` reads the daemon's configuration.
 
 Checked by `ci/check-deps.py` (from `cargo metadata`) on every push. A new crate adds itself to
@@ -78,11 +83,15 @@ a Gate answering Hold; a flow orchestrates, it never makes a decision.
   version and the `targets` (input fields naming a node, their role, the permission asked).
 - **Authorizer** (`AuthzRequest { actor, action, targets, input }` → Permit | Refuse): no default, the
   daemon must choose one (the model of stroma-authz); `PermitAll` exists for tests only. Fails closed.
-- **Gate** (`OpenGate` in v0): Hold journals the call as `held` with its input.
+- **Gate** (`DeviceGate` around `ApprovalGate` in the daemon): Hold records the call in `held_calls` with the
+  condition that releases it (who may decide, the node, the deadline, the flow) and journals it as `held`. Only
+  the core settles it (`Pipeline::decide`: a person, from a verified device, holding the right, before the
+  deadline; never a flow) and runs it once (`Pipeline::resume`). See `approval.md`.
 - **Executor**: the built-in one runs `space.*` in one transaction (locks, checks, writes,
   outbox, journal entry `done`), retried on deadlock or concurrent commit.
 - **Journal** (`action_calls`): one row per call: `rejected`, `refused`, `denied`, `held`, `done`
-  or `failed`, with reason and output.
+  or `failed`, with reason and output. A held call moves to `done`/`failed` once run, or `denied` when
+  rejected, expired or cancelled; decisions are calls of their own (`approval.decide`).
 
 ## The graph
 
@@ -145,9 +154,10 @@ commands in a direct message (sender as given by the homeserver), `/_stroma/v0` 
 checked against the person's homeserver), the Tree widget (through the API), `stroma` (the CLI, through the
 API) and, since stroma-05, **requests in the encrypted command rooms** (the actor checked from the person's
 device by rule R3: `Actor.proof = Device { device, identity }`; the others carry `Proof::Server`). The Gate
-(`DeviceGate` around `OpenGate`) keeps the model's `device:` actions for device-checked actors. The daemon wires them in `wiring.rs`: `PgStore` for the store and the feed, `StaticKinds` from
+(`DeviceGate` around `ApprovalGate`) keeps the model's `device:` actions for device-checked actors and holds the
+model's `approvals:`. The daemon wires them in `wiring.rs`: `PgStore` for the store and the feed, `StaticKinds` from
 `graph.kinds` (or the model's kinds), `HttpMatrix`, the model of stroma-authz (Authorizer, Access, impacts,
-`role.*` executor, tuples and rooms workers), `OpenGate`.
+`role.*` executor, tuples and rooms workers), `DeviceGate` around `ApprovalGate`, the approval runner.
 
 ## Rules that hold everywhere
 

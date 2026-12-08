@@ -23,7 +23,8 @@ Every command holds the bench lock shared with the Organyzm build bench (one ben
   daemon's image there, write the registration with `stroma register`, start the stack, create the
   accounts, then run the BENCH series.
 - `bench/run.sh`: the BENCH series only; `bench/run.sh --series graph` the GRAPH series, `--series authz` the
-  AUTHZ and ROOMS series, `--series requests` the REQUESTS series, `--series all` all of them.
+  AUTHZ and ROOMS series, `--series requests` the REQUESTS series, `--series approval` the APPROVAL series,
+  `--series all` all of them.
 - `bench/reset.sh`: erase the bench's data (rooms, events, Stroma's inbox) and install it again;
   the accounts and passwords stay the same.
 - `bench/journal.sh [lines]`: the daemon's structured journal (one line per transaction and per
@@ -100,6 +101,27 @@ reset every run, allowed as MAS allows it (`POST /_synapse/mas/allow_cross_signi
 Result in `<home>/state/requests-last.json`; the last line is `RESUME REQUESTS: n/m ok`.
 
 For people testing by hand: the verification page and its code are in `<home>/secrets/test-accounts.txt`.
+
+## APPROVAL series (`series/approval.py`, stroma-06)
+
+The bench runs the model `bench/config/model.yaml` (`stroma/default` plus: a member may ask `space.archive`,
+`space.rename` and `space.set_kind`, which wait for someone who holds `manage`): `space.archive` with the default
+flow (ask the owners, remind after 48 h, expire after 7 days), `space.rename` with the same flow and delays of
+seconds (`remind_after: 20s`, `expire_after: 75s`), `space.set_kind` with the test flow `bench/decides`
+(`config/flow-decides.yaml`), which tries to approve. Eve is an agent (`[agents] users`). The encrypted part is the
+client of the REQUESTS series in mode `approval`. Alice owns the run's tree (Approval > Clients > Dupont, Atelier,
+Kinds, Direct, Preview), Bob is a member; Alice vouches for Eve so that rule R3 lets Eve through and the core itself
+judges her. **P1** set-up (Alice and Bob verified, Eve vouched for); **P2** Bob asks to archive Dupont: held, waiting
+for Alice; **P3** Alice asked in her command room; **P4** Eve (agent) says yes: refused by the core; **P5** a yes from
+a device of Alice she did not verify: refused (`device_unsigned`); **P6** Alice replies `oui`: approved, archived;
+**P7** Bob told; **P8** the rename: Alice reminded; **P9** the rename expires, Bob told, a late yes refused; **P10** the
+test flow's decision refused, the wait cancelled; **P11** Alice archives without waiting; **P12-P14** `held_calls`,
+`held_log` and `action_calls` in Postgres; **P15** the dry run says held and who is asked; **P16** the decision's
+line in Dupont's room. At the end Eve's identity is reset and Stroma forgets it (REQUESTS expects her unverified).
+Result in `<home>/state/approval-last.json`; the last line is `RESUME APPROVAL: n/m ok`.
+
+For people testing by hand in Element: archiving by a member waits 7 days unless an owner replies; renaming waits
+75 seconds (bench delays).
 
 ## Names on the shared network
 

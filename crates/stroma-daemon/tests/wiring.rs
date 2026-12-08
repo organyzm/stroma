@@ -73,6 +73,7 @@ fn components() -> (Components, MemStore) {
         session_ttl: Duration::from_secs(60),
         authz,
         requests: None,
+        approval: None,
     };
     (c, store)
 }

@@ -87,6 +87,34 @@ impl Default for VisibilityDef {
     }
 }
 
+/// When an action needs an approval.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ApprovalWhen {
+    /// Every call, unless the caller already holds `by` (and is a person).
+    #[default]
+    Always,
+    /// Only calls by an agent (an agent never approves, even for itself).
+    Agent,
+}
+
+/// `approvals:` of a model (stroma-06): the action waits for someone holding
+/// `by` on its node (`by: self`: the person an agent acts for).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ApprovalSpec {
+    /// A permission of the model, or `self`.
+    pub by: String,
+    #[serde(default)]
+    pub when: ApprovalWhen,
+    /// The flow that orchestrates the wait (default: `stroma/default/approval`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flow: Option<String>,
+    /// Values of the flow's parameters for this action (`remind_after: 48h`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub params: BTreeMap<String, String>,
+}
+
 /// The model as written.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -115,6 +143,9 @@ struct RawModel {
     /// `role.*` allowed.
     #[serde(default)]
     device: Vec<String>,
+    /// Actions that wait for an approval (stroma-approval).
+    #[serde(default)]
+    approvals: BTreeMap<String, ApprovalSpec>,
 }
 
 /// A model, merged with what it extends and validated.
@@ -131,6 +162,9 @@ pub struct Model {
     /// Actions that need a request from a checked device (`device:`); a
     /// model adds to the list it extends, never removes.
     pub device: Vec<String>,
+    /// Actions that wait for an approval (`approvals:`), by action name or
+    /// `prefix.*`; a model adds or replaces entries, never removes one.
+    pub approvals: BTreeMap<String, ApprovalSpec>,
 }
 
 impl Model {
@@ -202,6 +236,7 @@ impl Model {
                 kinds: None,
                 openfga_types: Vec::new(),
                 device: Vec::new(),
+                approvals: BTreeMap::new(),
             },
         };
         m.name = name.clone();
@@ -246,6 +281,7 @@ impl Model {
                 m.device.push(a);
             }
         }
+        m.approvals.extend(raw.approvals);
         m.validate()?;
         Ok(m)
     }
@@ -320,6 +356,30 @@ impl Model {
                     .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_');
             if !ok {
                 return err(format!("device: bad action name or pattern {a:?}"));
+            }
+        }
+        for (a, spec) in &self.approvals {
+            let name = a.strip_suffix(".*").unwrap_or(a);
+            let ok = !name.is_empty()
+                && name
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_');
+            if !ok {
+                return err(format!("approvals: bad action name or pattern {a:?}"));
+            }
+            if spec.by != "self" && !self.permissions.contains_key(&spec.by) {
+                return err(format!(
+                    "approvals: {a} by unknown permission {} (a permission or self)",
+                    spec.by
+                ));
+            }
+            if spec.flow.as_deref().is_some_and(|f| f.trim().is_empty()) {
+                return err(format!("approvals: {a}: empty flow name"));
+            }
+            for k in spec.params.keys() {
+                if !valid_name(k) {
+                    return err(format!("approvals: {a}: bad parameter name {k:?}"));
+                }
             }
         }
         for t in &self.openfga_types {
