@@ -46,9 +46,10 @@ check = rq.check
 
 
 def events(call_id):
-    out = b.sql("SELECT string_agg(event || ':' || coalesce(by_user, '') || ':' || coalesce(detail, ''), E'\\n' ORDER BY id) "
-                "FROM held_log WHERE call_id = %s" % b.q(call_id or "-"))
-    return [line.split(":", 2) for line in (out or "").splitlines()]
+    # Tabs between the fields: Matrix IDs and flow names contain colons.
+    out = b.sql("SELECT string_agg(event || E'\\t' || coalesce(by_user, '') || E'\\t' || coalesce(detail, ''), E'\\n' "
+                "ORDER BY id) FROM held_log WHERE call_id = %s" % b.q(call_id or "-"))
+    return [line.split("\t", 2) for line in (out or "").splitlines()]
 
 
 def held(call_id):
