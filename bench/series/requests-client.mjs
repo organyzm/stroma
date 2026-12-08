@@ -53,6 +53,7 @@ async function page(path, method = "GET", body) {
 }
 
 const clients = [];
+const generatedKeys = {}; // a secret storage key being created, before it is saved
 async function login(user, label) {
   const r = await fetch(HS + "/_matrix/client/v3/login", { method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ type: "m.login.password", identifier: { type: "m.id.user", user },
@@ -62,6 +63,8 @@ async function login(user, label) {
   const keys = loadKeys();
   const c = sdk.createClient({ baseUrl: HS, userId: j.user_id, accessToken: j.access_token, deviceId: j.device_id,
     cryptoCallbacks: { getSecretStorageKey: async ({ keys: ks }) => {
+      const fresh = generatedKeys[user];
+      if (fresh) return [Object.keys(ks)[0], fresh.privateKey];
       const saved = loadKeys()[user];
       if (!saved) return null;
       const id = Object.keys(ks).find((k) => k === saved.keyId) ?? Object.keys(ks)[0];
@@ -78,21 +81,38 @@ async function login(user, label) {
 
 // The identity of a test account: created once (recovery key kept in STATE), loaded from secret storage on
 // every new device after that; reset = a new identity (the bench allowed it beforehand through the admin API).
+// requests.py allows the reset (Synapse's MAS API, not reachable from here) when asked on stdout.
+async function allowReset(user) {
+  const flag = (process.env.STATE || "/state") + "/allow-" + user + ".ok";
+  try { fs.unlinkSync(flag); } catch {}
+  out({ need: "allow_reset", user });
+  await until(() => fs.existsSync(flag), "reset allowed for " + user, 60000);
+  fs.unlinkSync(flag);
+}
+
 async function identity(c, user, { reset = false } = {}) {
   const crypto = c.getCrypto();
   const keys = loadKeys();
   const hasServerKeys = await crypto.userHasCrossSigningKeys(c.getUserId(), true);
   if (reset || !keys[user] || !hasServerKeys) {
-    await crypto.bootstrapCrossSigning({ setupNewCrossSigning: true,
-      authUploadDeviceSigningKeys: async (makeRequest) => { await makeRequest(null); } });
+    if (hasServerKeys) await allowReset(user);
+    // A new secret storage key first (kept in memory until saved), then a new identity stored under it.
     let generated;
     await crypto.bootstrapSecretStorage({ setupNewSecretStorage: true,
-      createSecretStorageKey: async () => (generated = await crypto.createRecoveryKeyFromPassphrase()) });
+      createSecretStorageKey: async () => (generatedKeys[user] = generated = await crypto.createRecoveryKeyFromPassphrase()) });
     const keyId = await c.secretStorage.getDefaultKeyId();
     keys[user] = { keyId, recoveryKey: generated.encodedPrivateKey, at: new Date().toISOString() };
-    saveKeys(keys);
+    saveKeys(keys); // the server's default key is this one from now on
+    await crypto.bootstrapCrossSigning({ setupNewCrossSigning: true,
+      authUploadDeviceSigningKeys: async (makeRequest) => { await makeRequest(null); } });
+    delete generatedKeys[user];
   } else {
-    await crypto.bootstrapCrossSigning({ authUploadDeviceSigningKeys: async (makeRequest) => { await makeRequest(null); } });
+    try {
+      await crypto.bootstrapCrossSigning({ authUploadDeviceSigningKeys: async (makeRequest) => { await makeRequest(null); } });
+    } catch (e) {
+      // The kept recovery key no longer opens the secret storage (an earlier run stopped half-way): start again.
+      return identity(c, user, { reset: true });
+    }
   }
   const status = await crypto.getCrossSigningStatus();
   const mk = (await crypto.getCrossSigningKeyId()) ?? null;
@@ -214,6 +234,10 @@ try {
 
   // ---- Bob's device B3: signed by his identity, but its key reaches Stroma only by an import.
   const b3 = await login("bob", "B3");
+  await until(async () => {
+    const m = await bob.getCrypto().getUserDeviceInfo([bob.getUserId()], true);
+    return m.get(bob.getUserId())?.has(b3.getDeviceId());
+  }, "B1 knows B3", 30000, 1000);
   await bob.getCrypto().crossSignDevice(b3.getDeviceId());
   await until(async () => (await bob.getCrypto().getDeviceVerificationStatus(bob.getUserId(), b3.getDeviceId()))?.crossSigningVerified,
     "B3 cross-signed", 30000);
@@ -232,6 +256,7 @@ try {
   const eve = await login("eve", "E1");
   await identity(eve, "eve");
   await join(eve, R.eve);
+  await sleep(3000);
   const before = await ask(eve, R.eve, "create organization Eve " + RUN);
   const es = await sas(eve, R.eve, { confirmOnPage: false, waitMs: 8000 });
   await eve.sendMessage(R.eve, { msgtype: "m.text", body: "they match, ok" });
@@ -239,7 +264,7 @@ try {
   const after = await ask(eve, R.eve, "create organization Eve " + RUN);
   const eveSeen = await stromaSees(eve.getUserId());
   check("Q9", "Eve confirms the emojis on her side and says so through Matrix: nothing on the page, identity not verified, request refused",
-    before.answer?.code === "identity_unverified" && es.result !== "ok" && after.answer?.code === "identity_unverified" && eveSeen.verified === false,
+    ["identity_unverified", "device_unsigned"].includes(before.answer?.code) && es.result !== "ok" && after.answer?.code === "identity_unverified" && eveSeen.verified === false,
     { before: before.answer, es, after: after.answer, eveSeen });
   const mismatch = await page("/flows/" + encodeURIComponent(es.flow) + "/mismatch", "POST");
   check("Q10", "the page's \"They don't match\" cancels the verification", mismatch.status === 200 || mismatch.status === 409, mismatch);

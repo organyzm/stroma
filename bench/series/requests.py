@@ -36,6 +36,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import urllib.error
 import urllib.request
 
@@ -68,17 +69,17 @@ def secure_room(person):
 
 
 def allow_identity_reset(user):
-    """Synapse admin API (MAS shared secret): the user may replace their cross-signing keys for 10 minutes."""
-    code = ("import urllib.request,sys;r=urllib.request.Request('http://localhost:8008/_synapse/admin/v1/users/'"
-            "+sys.argv[1]+'/_allow_cross_signing_replacement_without_uia',method='POST',data=b'{}',"
+    """The user may replace their cross-signing keys for 10 minutes: the call MAS makes when a person resets their
+    identity (Synapse's MAS API, with the shared secret; MAS itself has no command for it)."""
+    code = ("import json,urllib.request,sys;r=urllib.request.Request('http://localhost:8008/_synapse/mas/"
+            "allow_cross_signing_reset',method='POST',data=json.dumps({'localpart':sys.argv[1]}).encode(),"
             "headers={'Authorization':'Bearer '+sys.argv[2],'Content-Type':'application/json'});"
             "print(urllib.request.urlopen(r,timeout=10).status)")
     try:
-        out = b.dc("exec", "-T", "synapse", "python", "-c", code, g.enc("@%s:%s" % (user, b.DOMAIN)),
-                   b.SECRETS["MAS_SYNAPSE_SECRET"])
+        out = b.dc("exec", "-T", "synapse", "python", "-c", code, user, b.SECRETS["MAS_SYNAPSE_SECRET"])
         return out.stdout.strip() == "200"
-    except subprocess.CalledProcessError as err:
-        return "404" in (err.stderr or "")  # no cross-signing keys yet: nothing to allow
+    except subprocess.CalledProcessError:
+        return False
 
 
 def node_client():
@@ -102,19 +103,29 @@ def run_client(plan):
     for k in env:
         args += ["-e", k]
     args += [NODE_IMAGE, "sh", "-c", "cp /w/requests-client.mjs /state/ && node /state/requests-client.mjs"]
-    p = subprocess.run(args, env={**os.environ, **env}, capture_output=True, text=True, timeout=1200)
+    p = subprocess.Popen(args, env={**os.environ, **env}, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    timer = threading.Timer(1200, p.kill)
+    timer.start()
     facts = {}
-    for line in p.stdout.splitlines():
-        try:
-            o = json.loads(line)
-        except ValueError:
-            continue
-        if "facts" in o:
-            facts = o["facts"]
-        elif "code" in o:
-            check(o["code"], o["label"], o["ok"], o.get("detail", ""))
+    try:
+        for line in p.stdout:
+            try:
+                o = json.loads(line)
+            except ValueError:
+                continue
+            if o.get("need") == "allow_reset":
+                # A reset of the identity, as MAS allows it; the client waits for the flag file.
+                allow_identity_reset(o["user"])
+                open(os.path.join(STATE, "allow-%s.ok" % o["user"]), "w").close()
+            elif "facts" in o:
+                facts = o["facts"]
+            elif "code" in o:
+                check(o["code"], o["label"], o["ok"], o.get("detail", ""))
+        p.wait()
+    finally:
+        timer.cancel()
     if not facts:
-        check("Q98", "the encrypted client printed its facts", False, (p.stderr or p.stdout)[-400:])
+        check("Q98", "the encrypted client printed its facts", False, (p.stderr.read() if p.stderr else "")[-400:])
     return facts
 
 
@@ -160,14 +171,6 @@ def main():
               and (enc or {}).get("rotation_period_msgs") == 1,
               (rooms, create_ev and create_ev.get("sender"), enc))
 
-        keys = {}
-        try:
-            keys = json.load(open(os.path.join(STATE, "identities.json")))
-        except (OSError, ValueError):
-            pass
-        for u in ("bob", "carla", "eve"):
-            if u == "carla" or u not in keys:
-                allow_identity_reset(u)
         node_client()
         plan = {"ns": g.NS, "rooms": rooms, "root": root, "website": website, "website_name": website_name}
         facts = run_client(plan)

@@ -96,7 +96,7 @@ unverified and refused, "They don't match" cancels; **Q11** Bob vouches for Carl
 verified, without a role: refused by the model with the reason; **Q13** Carla's identity reset: refused; **Q14** `!vouch`
 in the unencrypted direct message denied (device-only); **Q15** journal lines in the spaces' rooms without the input;
 **Q16** the device proof and the request log in Postgres; **Q17** the page asks for its code. Carla's identity is
-reset every run, through the Synapse admin API with the MAS shared secret (`_allow_cross_signing_replacement_without_uia`).
+reset every run, allowed as MAS allows it (`POST /_synapse/mas/allow_cross_signing_reset` with the MAS shared secret).
 Result in `<home>/state/requests-last.json`; the last line is `RESUME REQUESTS: n/m ok`.
 
 For people testing by hand: the verification page and its code are in `<home>/secrets/test-accounts.txt`.
