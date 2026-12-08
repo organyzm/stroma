@@ -244,9 +244,9 @@ pub async fn execute(
         }
         SpaceAction::Rename(i) => rename(tx, i).await?,
         SpaceAction::AddParent(i) => add_parent(tx, ctx.kinds, i).await?,
-        SpaceAction::RemoveParent(i) => remove_parent(tx, i).await?,
+        SpaceAction::RemoveParent(i) => remove_parent(tx, ctx.kinds, i).await?,
         SpaceAction::Move(i) => move_node(tx, ctx.kinds, i).await?,
-        SpaceAction::Archive(i) => archive(tx, i).await?,
+        SpaceAction::Archive(i) => archive(tx, ctx.kinds, i).await?,
         SpaceAction::Restore(i) => restore(tx, i).await?,
         SpaceAction::SetKind(i) => set_kind(tx, ctx.kinds, i).await?,
         SpaceAction::Hydrate(i) => hydrate(tx, ctx.kinds, i).await?,
@@ -356,6 +356,9 @@ async fn insert_new(
     };
     let parent_kinds: Vec<&KindName> = parent_node.iter().map(|n| &n.kind).collect();
     kind_rules::check_placement(ctx.kinds, kind, &parent_kinds)?;
+    if let Some(p) = &parent {
+        check_unique(tx, ctx.kinds, kind, p, None).await?;
+    }
     let name = validate_name(name)?;
     let slug = slug.cloned().unwrap_or_else(|| Slug::from_name(&name));
     let mut key = None;
@@ -401,6 +404,45 @@ async fn insert_new(
         node: node.id(),
         changes,
     })
+}
+
+/// A kind of `move: false` stays where it was created.
+fn check_movable(kinds: &KindSet, node: &Node) -> Result<(), ActionError> {
+    if kinds.get(&node.kind).is_some_and(|d| !d.movable) {
+        return Err(RuleViolation::KindFixed {
+            kind: node.kind.clone(),
+            what: "moved",
+        }
+        .into());
+    }
+    Ok(())
+}
+
+/// A kind of `unique: true`: at most one directly under `parent` (`except`:
+/// the node being placed).
+async fn check_unique(
+    tx: &mut dyn GraphTx,
+    kinds: &KindSet,
+    kind: &KindName,
+    parent: &NodeKey,
+    except: Option<&NodeKey>,
+) -> Result<(), ActionError> {
+    if !kinds.get(kind).is_some_and(|d| d.unique) {
+        return Ok(());
+    }
+    for c in tx.children(parent).await? {
+        if Some(&c) == except {
+            continue;
+        }
+        if load(tx, &c).await?.kind == *kind {
+            return Err(RuleViolation::UniqueKind {
+                kind: kind.clone(),
+                parent: parent.clone(),
+            }
+            .into());
+        }
+    }
+    Ok(())
 }
 
 async fn rename(tx: &mut dyn GraphTx, i: &RenameInput) -> Result<Executed, ActionError> {
@@ -450,9 +492,11 @@ async fn add_parent(
     if node.parents.contains(&parent) {
         return Err(RuleViolation::AlreadyParent { parent, child: key }.into());
     }
+    check_movable(kinds, &node)?;
     let parent_ancestors = tx.ancestors(&parent).await?;
     cycles::check_link(&parent, &key, &parent_ancestors)?;
     kind_rules::check_placement(kinds, &node.kind, &[&pnode.kind])?;
+    check_unique(tx, kinds, &node.kind, &parent, Some(&key)).await?;
     let before = tx.ancestors(&key).await?;
     tx.add_edge(&parent, &key).await?;
     let after = tx.ancestors(&key).await?;
@@ -467,12 +511,17 @@ async fn add_parent(
     })
 }
 
-async fn remove_parent(tx: &mut dyn GraphTx, i: &ParentInput) -> Result<Executed, ActionError> {
+async fn remove_parent(
+    tx: &mut dyn GraphTx,
+    kinds: &KindSet,
+    i: &ParentInput,
+) -> Result<Executed, ActionError> {
     let key = resolve(tx, &i.node).await?;
     let parent = resolve(tx, &i.parent).await?;
     tx.lock_for(&[key.clone(), parent.clone()]).await?;
     let node = load(tx, &key).await?;
     writable(tx, &node).await?;
+    check_movable(kinds, &node)?;
     if !node.parents.contains(&parent) {
         return Err(RuleViolation::NotAParent { parent, child: key }.into());
     }
@@ -527,6 +576,7 @@ async fn move_node(
     if from == to {
         return Ok(nothing(&node));
     }
+    check_movable(kinds, &node)?;
     match &to {
         Some(t) => {
             if node.parents.contains(t) {
@@ -542,6 +592,7 @@ async fn move_node(
             cycles::check_link(t, &key, &t_ancestors)?;
             // The node keeps its other parents: check the new one only.
             kind_rules::check_placement(kinds, &node.kind, &[&tnode.kind])?;
+            check_unique(tx, kinds, &node.kind, t, Some(&key)).await?;
         }
         None => {
             if node.parents.len() > 1 {
@@ -574,12 +625,23 @@ async fn move_node(
     })
 }
 
-async fn archive(tx: &mut dyn GraphTx, i: &NodeInput) -> Result<Executed, ActionError> {
+async fn archive(
+    tx: &mut dyn GraphTx,
+    kinds: &KindSet,
+    i: &NodeInput,
+) -> Result<Executed, ActionError> {
     let key = resolve(tx, &i.node).await?;
     tx.lock_for(std::slice::from_ref(&key)).await?;
     let mut node = load(tx, &key).await?;
     if node.archived {
         return Ok(nothing(&node));
+    }
+    if kinds.get(&node.kind).is_some_and(|d| !d.archive) {
+        return Err(RuleViolation::KindFixed {
+            kind: node.kind.clone(),
+            what: "archived",
+        }
+        .into());
     }
     writable(tx, &node).await?;
     node.archived = true;
@@ -633,6 +695,9 @@ async fn set_kind(
     let parents: Vec<&KindName> = parent_kinds.iter().collect();
     let children: Vec<&KindName> = child_kinds.iter().collect();
     kind_rules::check_kind_change(kinds, &i.kind, &parents, &children)?;
+    for p in node.parents.clone() {
+        check_unique(tx, kinds, &i.kind, &p, Some(&key)).await?;
+    }
     let new_def = kind_rules::kind_def(kinds, &i.kind)?;
     let mut changes = vec![ChangeEvent::KindChanged {
         key: key.clone(),

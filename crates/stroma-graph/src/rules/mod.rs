@@ -37,6 +37,10 @@ pub enum RuleViolation {
     NotHydratable(KindName),
     #[error("room {0} is already the room of a space")]
     RoomTaken(String),
+    #[error("a space of kind {kind} cannot be {what}")]
+    KindFixed { kind: KindName, what: &'static str },
+    #[error("{parent} already has a space of kind {kind}: there is one only")]
+    UniqueKind { kind: KindName, parent: NodeKey },
 }
 
 impl RuleViolation {
@@ -55,6 +59,8 @@ impl RuleViolation {
             Self::AmbiguousSource(_) => "ambiguous_source",
             Self::NotHydratable(_) => "not_hydratable",
             Self::RoomTaken(_) => "room_taken",
+            Self::KindFixed { .. } => "kind_fixed",
+            Self::UniqueKind { .. } => "unique_kind",
         }
     }
 }

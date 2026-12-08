@@ -471,3 +471,22 @@ async fn entries_the_model_opens_open_at_once_or_on_request() {
     );
     let _ = ops;
 }
+
+#[tokio::test]
+async fn a_kind_may_ask_its_own_permission_to_be_created() {
+    let mut s = common::mem();
+    let fake = FakeMatrix::new("@stroma:acme.example");
+    let matrix: Arc<dyn MatrixApi> = Arc::new(fake.clone());
+    let kinds = KindSet::from_yaml("name: any\nversion: 1\nkinds:\n  n: {room: space, hydrate: on_demand, root: true, children: [\"*\"], create: manage}\n").unwrap();
+    let a = authz(&s, matrix, kinds);
+    let p = pipeline(&a, &s);
+    let acme = create(&mut s, ALICE, "Acme", None).await;
+    a.catch_up_owners().await.unwrap();
+    grant(&s, &acme, BOB, "member").await;
+    let new = |parent: &NodeKey| json!({"name": "Team", "kind": "n", "parent": parent.to_string()});
+    // Refused: Bob contributes in Acme but the kind asks manage.
+    let e = call(&p, BOB, "space.create", new(&acme)).await.unwrap_err();
+    assert!(e.contains("manage needs"), "{e}");
+    // Allowed: Alice manages Acme.
+    call(&p, ALICE, "space.create", new(&acme)).await.unwrap();
+}

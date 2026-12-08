@@ -73,6 +73,31 @@ pub struct KindDef {
     /// Who Stroma invites to the room (`inherited` | `here`).
     #[serde(default, skip_serializing_if = "MembersPolicy::is_inherited")]
     pub members: MembersPolicy,
+    /// May be archived (default true; `false`: e.g. an organisation's General).
+    #[serde(default = "yes", skip_serializing_if = "is_true")]
+    pub archive: bool,
+    /// May be moved, given or lose a parent (default true).
+    #[serde(rename = "move", default = "yes", skip_serializing_if = "is_true")]
+    pub movable: bool,
+    /// At most one node of this kind directly under a parent.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub unique: bool,
+    /// The permission asked on the parent to create a node of this kind (else
+    /// the model's for `space.create`, `contribute` in `stroma/default`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub create: Option<String>,
+}
+
+fn yes() -> bool {
+    true
+}
+
+fn is_true(b: &bool) -> bool {
+    *b
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 impl KindDef {

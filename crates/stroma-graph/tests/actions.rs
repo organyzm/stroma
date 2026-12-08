@@ -490,3 +490,68 @@ fn errors_name_the_missing_node() {
     assert_eq!(e, ActionError::NotFound("zzzzzz".into()));
     let _ = RuleViolation::LastParent(stroma_graph::NodeKey::from_entropy(1)).code();
 }
+
+#[test]
+fn kinds_that_stay_put_and_kinds_that_are_unique() {
+    // oz-stroma-02: an organisation's General is unique, never archived nor moved.
+    let kinds = stroma_graph::KindSet::from_yaml(
+        "name: t\nversion: 1\nkinds:\n  org: {room: space, hydrate: never, root: true, children: [\"*\"]}\n  general: {room: space, hydrate: never, children: [\"*\"], unique: true, archive: false, move: false}\n  team: {room: space, hydrate: never, children: [\"*\"]}\n",
+    )
+    .unwrap();
+    let mut w = World::new(kinds);
+    let acme = w.create("Acme", "org", None);
+    let other = w.create("Other", "org", None);
+    let general = w.create("General", "general", Some(&acme));
+    let web = w.create("Web", "team", Some(&acme));
+    // Allowed: one General per organisation, teams as many as wanted, a General elsewhere.
+    w.create("Ops", "team", Some(&acme));
+    w.create("General", "general", Some(&other));
+    // Refused: a second General, archiving or moving it, a team turned into a second General.
+    let second = w
+        .run(
+            "space.create",
+            json!({"name": "General 2", "kind": "general", "parent": acme.as_str()}),
+        )
+        .unwrap_err();
+    assert_eq!(rule(second), "unique_kind");
+    assert_eq!(
+        rule(
+            w.run("space.archive", json!({"node": general.as_str()}))
+                .unwrap_err()
+        ),
+        "kind_fixed"
+    );
+    assert_eq!(
+        rule(
+            w.run(
+                "space.move",
+                json!({"node": general.as_str(), "to": web.as_str()})
+            )
+            .unwrap_err()
+        ),
+        "kind_fixed"
+    );
+    assert_eq!(
+        rule(
+            w.run(
+                "space.add_parent",
+                json!({"node": general.as_str(), "parent": other.as_str()})
+            )
+            .unwrap_err()
+        ),
+        "kind_fixed"
+    );
+    assert_eq!(
+        rule(
+            w.run(
+                "space.set_kind",
+                json!({"node": web.as_str(), "kind": "general"})
+            )
+            .unwrap_err()
+        ),
+        "unique_kind"
+    );
+    // A team may still be archived and moved.
+    w.run("space.archive", json!({"node": web.as_str()}))
+        .unwrap();
+}

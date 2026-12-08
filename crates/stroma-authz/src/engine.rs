@@ -134,6 +134,14 @@ impl Engine {
         }
     }
 
+    /// The definition of a kind in the active kind set.
+    pub fn kind_def(&self, kind: &stroma_graph::KindName) -> Option<stroma_graph::kinds::KindDef> {
+        match &self.kinds {
+            Some(k) => k.kind_set().get(kind).cloned(),
+            None => self.model.kinds.as_ref().and_then(|k| k.get(kind).cloned()),
+        }
+    }
+
     /// Who Stroma invites to the room of a node of this kind by itself.
     fn members_policy(&self, node: &Node) -> MembersPolicy {
         let def = match &self.kinds {

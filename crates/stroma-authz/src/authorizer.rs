@@ -57,12 +57,33 @@ impl Authz {
             .and_then(Value::as_str)
             .and_then(|u| UserId::parse(u).ok());
         let self_revoke = req.action == ROLE_REVOKE && input_user.as_ref() == Some(user);
+        // A kind may ask its own permission on the parent to be created (`create:`).
+        let kind_create = if matches!(req.action.as_str(), "space.create" | "space.adopt") {
+            req.input
+                .get("kind")
+                .and_then(Value::as_str)
+                .and_then(|k| stroma_graph::KindName::parse(k).ok())
+                .and_then(|k| self.engine.kind_def(&k))
+                .and_then(|d| d.create)
+        } else {
+            None
+        };
+        if let Some(p) = &kind_create
+            && !self.model().permissions.contains_key(p)
+        {
+            return Ok(Some(format!(
+                "the kind asks permission {p} to be created, which the model does not have"
+            )));
+        }
         for t in &req.targets {
-            let permission = self
-                .model()
-                .permission_for(&req.action, &t.role)
-                .unwrap_or(&t.permission)
-                .to_owned();
+            let permission = match (&kind_create, t.role.as_str()) {
+                (Some(p), "parent") => p.clone(),
+                _ => self
+                    .model()
+                    .permission_for(&req.action, &t.role)
+                    .unwrap_or(&t.permission)
+                    .to_owned(),
+            };
             if req.actor.is_agent() && permission == "approve" {
                 return Ok(Some(format!("{user} is an agent: an agent never approves")));
             }
