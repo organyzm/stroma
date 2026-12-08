@@ -148,6 +148,7 @@ def main():
     s, body = alice.mx("POST", "/createRoom", {"preset": "private_chat", "name": "Equipe Alice %s" % RUN,
                                                 "creation_content": {"type": "m.space"}, "invite": [b.STROMA]})
     team = body.get("room_id")
+    team_pl_before = alice.state(team, "m.room.power_levels")
     doc, ids = file_of(org, disc, team, account_room, alice, bob)
 
     # X2: dry run.
@@ -197,11 +198,14 @@ def main():
           pl and rule and node_state.get("origin") == "created" and node_state.get("key") == keys.get(ids["org"]),
           (alice.state(org, "m.room.power_levels"), alice.state(disc, "m.room.join_rules"), node_state))
 
-    # X6: the team Alice made stays hers.
-    tpl = alice.state(team, "m.room.power_levels") or {}
+    # X6: the team Alice made stays hers (she is its creator: room v12, her power is not in `users`).
+    tpl = alice.state(team, "m.room.power_levels")
+    creator = ((alice.mx("GET", "/rooms/%s/state" % g.enc(team))[1] or {}).get("value") or [])
+    creator = next((e.get("sender") for e in creator if e.get("type") == "m.room.create"), None)
     tnode = g.node(alice, ids["team"])
-    check("X6", "Alice's own space imports as 'adopted': her level (100) untouched",
-          tnode.get("origin") == "adopted" and (tpl.get("users") or {}).get(alice.id) == 100, (tnode, tpl.get("users")))
+    check("X6", "Alice's own space imports as 'adopted': its power levels untouched, Alice still its creator",
+          tnode.get("origin") == "adopted" and tpl == team_pl_before and creator == alice.id,
+          (tnode.get("origin"), tpl, team_pl_before, creator))
 
     # X7: aliases.
     n_api = g.node(alice, ids["org"])
