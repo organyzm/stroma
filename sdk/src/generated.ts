@@ -454,6 +454,10 @@ export interface ActionInputs {
   "space.hydrate": {
     node: string;
   };
+  /** Enter the room of a space on demand: Stroma invites you when a role of yours holds there (given on it, or above it). For kinds whose rooms only invite the people with a role on the space itself (members: here), e.g. an owner of the organisation opening a team. */
+  "space.join": {
+    node: string;
+  };
   /** Move a space (and everything below it) from one parent to another, or to the top level with to: null. Ids and rooms do not change. from is required when the space has several parents. */
   "space.move": {
     node: string;
