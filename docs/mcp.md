@@ -9,7 +9,10 @@ An agent never uses a person's account or token. It is one of:
 
 - an account of Stroma's agent namespace, `@<user_prefix>agent_*` on Stroma's server (`@stroma_agent_claude:acme.example`):
   inside the application service's exclusive namespace, nobody else can hold such an ID (Stroma recognises them; creating
-  them is left to the operator for now, see ECARTS);
+  them is left to the operator for now, see ECARTS). The operator registers it with the `as_token`
+  (`m.login.application_service`, `inhibit_login: true`: no device, no password) and asks its OpenID token the same way
+  (`POST /user/<agent>/openid/request_token?user_id=<agent>`), to exchange it for an MCP token (below); the agent gets
+  the MCP token, never the `as_token` ([tutorial 5](tutorials/05-mcp-agent.md));
 - an ordinary account of any homeserver that declared itself an agent: `agent.register`, called by the account itself
   (`agent.unregister` undoes it and withdraws every delegation to it);
 - the configuration's `[agents] users`: the list of stroma-06, kept as a **fallback** (the daemon logs it at start-up).
@@ -36,6 +39,11 @@ An agent account never approves anything and is never asked to (the core refuses
   with its `account`): the secret would pass through the agent's model; `approval.decide` (an agent never approves),
   `member.vouch`, `delegation.*` and `agent.*` (an agent never delegates).
 - `delegation.revoke` `{id}` or `{agent}`: at once, from any entry (the person, or the agent giving one up).
+- **Reading them**: `GET /_stroma/v1/delegations` answers `{given, received}`: what the signed-in account delegated, and
+  what it received as an agent (live ones; `all=true` adds the ended ones). In the SDK `delegations.list()`,
+  `delegations.grant(agent, node, actions, {until | duration, note})` (from the device given with `withDevice`, else held
+  for the person's confirmation) and `delegations.revoke(id | agent)`; on the command line `stroma delegate <agent> <node>
+  <action>…`, `stroma delegate list [--all]`, `stroma delegate revoke <dlg_id | @agent>`.
 
 ## What happens to an agent's call
 

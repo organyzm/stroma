@@ -1,0 +1,52 @@
+# Introduction and concepts
+
+**Stroma turns a Matrix server into an organisation.** Matrix gives accounts, sign-in, discussion rooms, end-to-end
+encryption and federation. Stroma adds what an organisation needs on top, without patching the homeserver:
+
+- **a tree of spaces**, as deep and as large as you need (organisation, teams, projects, deliverables, tasks), each a
+  Matrix space or room with stable identifiers that survive renames and moves;
+- **permissions that flow down the tree**, from a model you can extend, with Matrix room membership kept in line;
+- **actions**: every change is an action checked against the model, built-in or one of your **capabilities** (actions on
+  the outside world served by your own HTTP endpoints, in any language);
+- **human approval** of sensitive actions, and **requests the server cannot forge**, sent from people's own devices;
+- **agents**: an AI agent, through MCP, acts for a person within what that person delegated.
+
+The [README](../README.md) shows it on a small studio, Acme; the [tutorials](tutorials/README.md) build it for real.
+
+## How it fits with Matrix
+
+Stroma is a Matrix **application service**: one account, `@stroma`, and an exclusive namespace `@stroma_*`. It works
+with any homeserver that supports application services and room version 12 (Synapse is tested).
+
+- **Postgres is the source of truth**: the tree, roles, history. Matrix is a projection: `@stroma` creates the spaces
+  and rooms, holds their structure (power levels, links, names) and corrects any drift.
+- `@stroma` is a member of every room it created but has **no device**: it never receives the keys of your
+  discussions. The only conversation encrypted for Stroma is each person's **command room**, with `@stroma_device`.
+- People sign in to Stroma's API with an OpenID token checked by **their own** homeserver.
+
+## Concepts
+
+| | |
+|---|---|
+| **Space** (node) | A place in the tree: a kind, a visibility, people with roles, a Matrix space or room (created at once, when first opened, or never, as the kind says). |
+| **ID** | `slug~key` (`write-copy~k3x9a2`): the slug follows renames, the key never changes; the key alone resolves, and so do former slugs. |
+| **Kind** | Your vocabulary (organisation, project, task…) and its rules: which kinds go under which, whether a room is made, whether it is encrypted ([kinds](../kinds/README.md)). |
+| **Model** | Roles, permissions, visibility, the permission each action asks, the actions that wait for approval or need a device. `stroma/default` is shipped; yours extends it ([authorization](authz.md)). |
+| **Role** | Given to a person on a space, it holds there and on every space below. Default: owner ⊃ member ⊃ guest. |
+| **Visibility** | `private` (people with a role), `internal` (members of the root), `public` (anyone signed in). Rooms stay invite-only. |
+| **Action** | Anything a person can do. Built-in (`space.*`, `role.*`, `capability.*`, `approval.decide`, `delegation.*`…) or a capability's (`quotes.draft`). Same checks, same path, same journal. |
+| **Capability** | Your actions on the outside world: an HTTP service with a manifest (inputs, permission, approval, account) ([capabilities](capabilities.md)). |
+| **Account** | Credentials a capability uses: per space (inherited) or per person (OAuth). Write-only, sealed. |
+| **Request** | One call of an action. From the API, the command line, a widget, a Matrix command, or an encrypted message from a device. |
+| **Command room** | A person's encrypted direct conversation with Stroma's device: requests, approvals, delegations ([requests](requests.md)). |
+| **Identity** | The master key Stroma trusts for a person: verified by emojis or a vouch, or pinned on first use. |
+| **Approval** | A call held until someone who holds a permission (or the person themself, for an agent) decides, from a verified device ([approval](approval.md)). |
+| **Flow** | Who is asked, reminders, deadlines of a held call. It orchestrates, never decides. |
+| **Agent** | An account that acts for people through MCP, within their **delegations**: which actions, where, until when ([agents and MCP](mcp.md)). |
+| **Widget** | A screen in a Matrix client: the Tree, and capabilities' screens ([widgets](widgets.md)). |
+
+## Where to go next
+
+- Install: [the installation guide](install.md), or [tutorial 1](tutorials/01-install.md) on a throwaway homeserver.
+- Build on it: the [API and command line](api.md), [`@stroma/sdk`](../sdk/README.md), [capabilities](capabilities.md).
+- Before production: [security and its limits](security.md), [operations](operations.md).

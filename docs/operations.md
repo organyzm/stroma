@@ -1,0 +1,73 @@
+# Operations
+
+Running Stroma day to day: health, logs, backups, restores, checks, upgrades. Commands assume the compose installation
+of the [installation guide](install.md) (`docker compose exec stroma …` runs a command in the daemon's container).
+
+## Health and logs
+
+- `GET /healthz`: the daemon is up. `GET /readyz`: Postgres answers. `GET /_stroma/v1/version`: the API version, the
+  daemon's version and the event namespace.
+- Logs are JSON lines on standard output (`[log] format = "pretty"` for people), one per transaction and per event;
+  `STROMA_LOG` overrides the filter (`STROMA_LOG=info,stroma_matrix=debug`).
+- Every call is in Postgres (`action_calls`), refused ones too; each person reads their own journal (`stroma calls`).
+
+## What to back up
+
+| What | Where | Lost means |
+|---|---|---|
+| **Postgres** | the database of `[database]` | everything: the tree, roles, history, held calls, sealed accounts, delegations. The source of truth. |
+| `as_token`, `hs_token` | your secrets | write a new registration with new tokens (the sender stays `@stroma`, the rooms stay Stroma's) |
+| `capabilities_key` | your secrets | every sealed account is unreadable: set them again |
+| Crypto store of Stroma's device | `[requests] store_path` | a new device and identity: every person verifies Stroma again |
+| Capabilities' state and signing secrets | your services | what each service keeps (the SDK's `STATE_DIR`: answers of done calls) |
+| The homeserver | its own backups | the rooms and their history (Stroma rebuilds its projection, not your messages) |
+
+```bash
+docker compose exec -T postgres pg_dump -U stroma -Fc stroma > stroma-$(date +%F).dump
+```
+
+Restore into an empty database (daemon stopped), then start the daemon:
+
+```bash
+docker compose stop stroma
+docker compose exec -T postgres pg_restore -U stroma -d stroma --clean --if-exists < stroma-2026-12-08.dump
+docker compose start stroma
+```
+
+## Rebuild and compare
+
+Postgres derives tables from what it holds; `stroma rebuild` recomputes them and compares, read-only unless `--fix`:
+
+```bash
+docker compose exec stroma stroma rebuild --config /config/stroma.toml          # exit 0: nothing differs
+docker compose exec stroma stroma rebuild --config /config/stroma.toml --fix    # writes the difference (tables locked)
+```
+
+It covers the ancestors table (from the edges) and, with `[openfga]`, the OpenFGA tuples. `stroma authz compare --config …
+[--fix]` compares the tuples alone; the daemon does it every night at `[authz] compare_hour_utc` (`compare_fix` writes the
+difference), and the last report is in `authz_meta.last_compare`.
+
+**Matrix follows Postgres.** The projection writes spaces, links, levels, names and widgets from the change feed, and a
+reconciler compares every room with the graph every `[graph] reconcile_interval_secs` (600 by default): a hand-made
+change in a room Stroma created is corrected; one in an adopted room is reported.
+
+## Upgrades
+
+1. Build the new image (`docker build -f deploy/Dockerfile -t stroma-daemon .` at the new version).
+2. Back up Postgres.
+3. `docker compose up -d stroma`: migrations run at start-up, in order, once.
+
+The API keeps its routes within a version (`/_stroma/v1`; `/_stroma/v0` is an alias kept for URLs already handed
+out). The event namespace (`EVENT_NS`, `me.organyzm.stroma` today) may be renamed once before the first public
+release: until then, treat state events as internal ([events](events.md)).
+
+## Accounts, tokens, capabilities
+
+- **A new capability or manifest**: `stroma install <capability.toml> --url …`, add the entry it prints to `stroma.toml`,
+  restart the daemon ([capabilities](capabilities.md)).
+- **Rotating `as_token`/`hs_token`**: write a new registration (`stroma register`), give it to the homeserver, update
+  the daemon's secrets, restart both.
+- **Agents' accounts** (`@stroma_agent_*`): created by the operator with the `as_token` ([tutorial 5](tutorials/05-mcp-agent.md)).
+- **Bringing an existing tree in**: `stroma import` ([migration](migration.md)).
+- **A person's identity reset** (new master key): their requests are refused until they verify Stroma again or an owner
+  vouches for them ([requests](requests.md)).

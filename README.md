@@ -148,12 +148,14 @@ signing_secret_file = "/run/secrets/caps_signing"
 ```
 
 ```bash
-stroma register                        # (planned) prints the application-service file for your homeserver
+stroma register --server-name acme.example --url http://stroma:8009   # the application-service file for your homeserver
 stroma-daemon --config stroma.toml     # API on /_stroma/v1, MCP on /_stroma/mcp, verification page on /_stroma/verify
 stroma install capabilities/mail.toml --url https://caps.acme.example   # checks a manifest, prints its entry
 ```
 
 A full, commented configuration is in [`deploy/stroma.example.toml`](deploy/stroma.example.toml). OpenFGA is optional.
+The [installation guide](docs/install.md) has every step; [tutorial 1](docs/tutorials/01-install.md) runs them on a
+throwaway homeserver.
 
 ### 4. Build the organisation
 
@@ -349,19 +351,8 @@ Levels 1 and 2 convince those who were there. Matrix encryption is deliberately 
 
 ## Concepts
 
-| | |
-|---|---|
-| **Space** | A node in the tree: kind, visibility, members, optional discussion room. |
-| **ID** | `slug~key`, stable across renames and moves; the key alone resolves. |
-| **Model** | Roles, inheritance, visibility and the permission of every action. Default shipped, yours on top. Tested with `stroma test`. |
-| **Action** | Anything a user can do. Built-in (`space.*`, `member.*`, `message.*`…) or from a capability. Same checks, same path, same log, same MCP exposure. |
-| **Capability** | Your actions on the outside world: an HTTP service with a manifest declaring inputs, required permission, optional approval and the account it uses. |
-| **Account** | Credentials a capability uses: per user (OAuth, "my GitHub") or per space (a shared mailbox, inherited). Several instances per space allowed. Never readable back. |
-| **Approval** | `by` a permission or `self`, `when` always or only for agents, optional `witnesses`. Callers who already hold the right aren't asked. |
-| **Delegation** | A grant sent from a user's device to their agent: which actions, where, until when. |
-| **Command room** | A person's direct, encrypted conversation with `@stroma`: requests, approvals, delegations. |
-| **Request** | One call to an action, sent as an encrypted message from a device, checked, executed and recorded in its space. |
-| **Identity** | The master key Stroma trusts for a user: pinned on first use (`tofu`) or verified by emojis, QR or an owner's vouch (`verified`). |
+Spaces, IDs, kinds, the model, roles, actions, capabilities, accounts, requests, command rooms, identities, approvals,
+flows, agents and widgets: [introduction and concepts](docs/introduction.md).
 
 ## Interfaces
 
@@ -397,6 +388,7 @@ Levels 1 and 2 convince those who were there. Matrix encryption is deliberately 
 | 08 | `widgets/sdk` | `@stroma/widget-sdk`, capabilities' widgets in their rooms, the Tree widget on it ([widgets](docs/widgets.md)). **Done.** |
 | 09 | `sdk`, `stroma-cli` | The stable API `/_stroma/v1`, `@stroma/sdk` and the command line ([API](docs/api.md), [SDK](sdk)). **Done.** |
 | 10 | `stroma-mcp` | MCP server, OAuth 2.1 for MCP clients, agents and delegations ([agents and MCP](docs/mcp.md)). **Done.** |
+| 12 | publication | Public documentation ([docs](docs/README.md)), Acme tutorials, a cold install trial, reading delegations (`GET /delegations`, `stroma delegate`). **Part A done**; the public repository, npm packages, images and version 0.1 come next. |
 
 ## Not yet
 
@@ -407,6 +399,12 @@ Levels 1 and 2 convince those who were there. Matrix encryption is deliberately 
 - Flows beyond approval (the format `stroma.flow.v1` has only what approval needs), witnesses (level 2).
 - Stroma creating the accounts of its agent namespace (`@stroma_agent_*`) itself: they are recognised, an operator
   creates them for now.
+
+## Documentation
+
+[`docs/`](docs/README.md): [introduction and concepts](docs/introduction.md), [installation](docs/install.md),
+[tutorials](docs/tutorials/README.md), the model, requests, approval, capabilities, widgets, API, agents,
+[security and its limits](docs/security.md) and [operations](docs/operations.md).
 
 ## Development
 

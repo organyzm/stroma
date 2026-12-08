@@ -315,3 +315,24 @@ before any code. Each line: what changed, why, and where it is decided.
   which refuses it and records it (through MCP it stays denied by the Gate). The reason of a refusal took an older,
   expired delegation for the cause after a revocation (second run of the MCP series): the delegation that ended last
   says why.
+
+## Publication, part A (stroma-12)
+
+- **Documentation**: plain Markdown under `docs/` (an index, `docs/README.md`), no site generator (none was installed and
+  none is needed to read it on a forge); the existing technical pages are kept and linked, the README's concepts moved to
+  `introduction.md`, `deploy/README.md` points to `install.md`. New: introduction, installation guide, five Acme
+  tutorials, security and its limits, operations, the cold install trial.
+- **Tutorials use the `organyzm` kind set** (organization, folder, project, deliverable, task) shipped with Stroma; the
+  README's `client` kind stays an illustration of a model of one's own.
+- **`@stroma/sdk` is built from the repository** until it is published (part B): `file:` dependency on `sdk/` after
+  `npm run build`.
+- **`GET /_stroma/v1/delegations`** answers `{given, received}` for the signed-in account (live ones, `all=true` for the
+  ended ones too), served by stroma-mcp under the API's prefixes whenever delegations exist (with or without the MCP
+  server); `delegations.list/grant/revoke` in the SDK (`grant` from the device when one is given, else through the
+  API), `stroma delegate` in the command line.
+- **The cold install trial** ran on the bench server in a throwaway compose project with loopback ports, not on a new
+  machine (no spending); the device confirmation and approvals were left to the bench's scripted client. It found three
+  defects of code (the SDK's bin through a link, the crypto store's volume ownership, `stroma install`'s names) and seven
+  of documentation ([cold-install-trial.md](cold-install-trial.md)).
+- **Not done (part B, waiting for Julien)**: the definitive namespace (`EVENT_NS`), the public repository, npm packages
+  under `@stroma`, public images, version 0.1; Stroma creating its agent accounts, Client ID Metadata Documents.

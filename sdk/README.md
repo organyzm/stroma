@@ -2,7 +2,8 @@
 
 Build on [Stroma](../README.md) from TypeScript: sign in, call the stable API `/_stroma/v1` and every action with
 types, and write capabilities. Apache-2.0. Node 22.18 or later (it runs the TypeScript sources as they are), or any
-bundler.
+bundler. Not on npm yet: build it from this repository (`npm ci && npm run build` here) and depend on it by path
+(`"@stroma/sdk": "file:<repository>/sdk"`), as [tutorial 4](../docs/tutorials/04-capability-typescript.md) does.
 
 ```ts
 import { signInWithPassword } from "@stroma/sdk";
@@ -46,6 +47,8 @@ The Stroma session is signed in again by itself when it is gone (Stroma restarte
   `accounts`: `list`, `connect` (OAuth), `set`.
 - `approvals`: `list` (what you may decide), `get`, `approve`/`reject` (from your device, below). `calls`: `list`, `get`,
   `wait`.
+- `delegations`: `list({all})` (`{given, received}`), `grant(agent, node, actions, {until | duration, note})` (from your
+  device when one is given, else held until you confirm there), `revoke(id | agent)` ([agents and MCP](../docs/mcp.md)).
 - `op(operationId, params, body)`: any operation of the OpenAPI description, typed.
 
 Types come from [`docs/openapi-v1.json`](../docs/openapi-v1.json) and `schemas/actions/*.json` (`npm run generate` writes
@@ -65,6 +68,7 @@ const { event_ns } = await s.version();
 s.withDevice(commandRoom({ client: fromMatrixJs(matrixClient), room: commandRoomId, ns: event_ns,
                            stroma: "@stroma_device:acme.example" }));
 await s.approvals.approve(callId);   // a structured request in the command room; Stroma's answer
+await s.delegations.grant("@stroma_agent_claude:acme.example", web, ["space.create"], { duration: "8h" });
 ```
 
 ## Capabilities

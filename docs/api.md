@@ -48,6 +48,7 @@ other servers with their own server's token (`signInWithMatrix`).
 | `GET /approvals/{call_id}` | one held call with its `history` and `may_decide`, for who asked it or may decide it (else 404) |
 | `GET /calls?cursor=&limit=` | the person's own journal, newest first; pages of `limit` (50, at most 500), `next_cursor` |
 | `GET /calls/{call_id}` | one of the person's calls, with `held` (its approval) when it waited |
+| `GET /delegations?all=` | `{given, received}`: the delegations the account gave to agents and received as an agent, newest first; live ones unless `all=true` (stroma-12, [mcp.md](mcp.md)) |
 | `GET /capabilities`, `GET /capabilities/at/{node}`, `GET /capabilities/{name}/where`, `GET /accounts`, `POST /accounts/{capability}/connect`, `GET /accounts/callback` | capabilities and accounts (below) |
 | `GET /openapi.json` | the description |
 | `GET /widgets/tree/{file}` | the Tree widget |
@@ -121,6 +122,8 @@ See [`mcp.md`](mcp.md). The MCP server is `/_stroma/mcp` (not under `/_stroma/v1
   (its own rights only; it acts for people through MCP).
 - `POST /actions/delegation.grant` `{agent, node, actions[], until? | duration?, note?}`: device-only (202 held until the person
   confirms from their device); `delegation.revoke` `{id} | {agent}`; `agent.register` `{note?}`, `agent.unregister`.
+- `GET /delegations`: `{given: [Delegation], received: [Delegation]}`, a delegation being `{id, from, agent, node, actions,
+  note, created_at_ms, expires_at_ms, revoked_at_ms, live}`; `all=true` adds the revoked and expired ones.
 - OAuth 2.1 for MCP clients: `/.well-known/oauth-protected-resource/_stroma/mcp`, `/.well-known/oauth-authorization-server/_stroma/oauth`,
   `/_stroma/oauth/{register,authorize,token,revoke}`. MCP tokens are refused by the API, API sessions by MCP.
 
@@ -138,6 +141,7 @@ a widget. Options may come before or after the command.
 | `stroma grant <node> <user> <role>`, `stroma revoke <node> <user>`, `stroma can <user> <permission> <node>` | rights (`can` exits 1 when not) |
 | `stroma capabilities [<node>]`, `stroma enable <node> <capability> [--instance i] [--settings '<json>'] [--account-file f.json]`, `stroma disable …` | capabilities (the account read from a file, never from the command line) |
 | `stroma approvals [<call>]`, `stroma calls [<call>] [--limit n]` | what to decide; one's journal |
+| `stroma delegate <agent> <node> <action>… [--until d \| --duration d] [--note t]`, `stroma delegate list [--all]`, `stroma delegate revoke <dlg_id \| @agent>` | delegations to agents (a grant through the API waits for your device's confirmation) |
 | `stroma call <action> '<json>'` or `stroma call <action> key=value…`, `stroma preview …` | **any action of the catalog** (a value that reads as JSON is taken as such) |
 | `stroma actions [<action>]`, `stroma kinds`, `stroma whoami` | the catalog |
 
