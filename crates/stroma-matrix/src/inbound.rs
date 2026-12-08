@@ -94,11 +94,11 @@ impl Inbound {
         if !body.trim_start().starts_with('!') {
             return Ok(false);
         }
-        self.from_room_owner(ev).await
+        self.sent_by_room_owner(ev).await
     }
 
     /// The message comes from the person whose (unencrypted) command room it is in.
-    async fn from_room_owner(&self, ev: &Value) -> Result<bool, SyncError> {
+    async fn sent_by_room_owner(&self, ev: &Value) -> Result<bool, SyncError> {
         let Ok(room) = RoomId::parse(text(ev, "room_id")) else {
             return Ok(false);
         };
@@ -133,7 +133,7 @@ impl Inbound {
                 return self.command(&room, sender, ev).await;
             }
             if let Some(key) = structured_key(ev)
-                && self.from_room_owner(ev).await?
+                && self.sent_by_room_owner(ev).await?
             {
                 return self.structured_in_clear(&room, ev, &key).await;
             }
