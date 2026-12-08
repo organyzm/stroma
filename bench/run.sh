@@ -22,7 +22,8 @@
 #   --series <name>  any other name: a developer's series brought by the overlay (series/<name>.py), e.g. Organyzm's caps
 #   --overlay <dir>  (or STROMA_BENCH_OVERLAY) with --deploy: a developer's bench files laid over the deployed copy of
 #                bench/ (e.g. config/model.yaml, config/model.tests.yaml, config/stroma.patch.toml): the bench then runs
-#                that developer's model and configuration (bench/README.md, "A developer's model on the bench")
+#                that developer's model and configuration (bench/README.md, "A developer's model on the bench"); a site/
+#                folder is that developer's web client, served at https://app.<domain>
 # --deploy --reset together copy the tree, then erase the data and install once (a model of other roles or kinds
 # needs an empty bench).
 # Examples: bench/run.sh --deploy      bench/run.sh --series all      bench/run.sh --reset --no-series

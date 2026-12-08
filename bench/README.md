@@ -9,6 +9,7 @@ automatically.
 | Synapse 1.164.2 + Postgres | `https://matrix.<domain>` (client API only; federation off) |
 | MAS (sign-in, password) | `https://auth.<domain>` |
 | Element Web | `https://element.<domain>` |
+| A developer's web client (overlay `site/`, nginx) | `https://app.<domain>` |
 | stroma-daemon (image from `deploy/Dockerfile`, built on the server) | `https://stroma.<domain>/_stroma/` (API, Tree widget); bench network; loopback port for checks |
 | OpenFGA, Mailpit | bench network; loopback ports for checks |
 | Capabilities `capability-send-email` (examples/capabilities/send-email) and `capability-echo` (bench/capabilities/echo) | bench network (python:3.13-alpine); loopback ports for checks; the e-mail widget only at `https://mail.<domain>/widget/` |
@@ -282,6 +283,7 @@ What an overlay may hold:
 | `config/capabilities.toml` | the developer's capabilities: `[[capability]]` with `manifest` (relative to `bench/`), `url` (where the daemon calls it), `public_url` (optional); each gets a signing secret (`<home>/run/capabilities/<name>/signing_secret` for its container), its manifest and its `[[capabilities.services]]` entry; a bench capability of the same name (e.g. `mail`) gives way (`scripts/overlay_capabilities.py`) |
 | `hooks/before-up.sh`, `hooks/after-up.sh` | sourced by `install.sh` before the stack starts and once it is up (the variables and functions of `scripts/common.sh`): data directories, accounts or tokens of the developer's services |
 | `series/<name>.py` | a series of the developer's own, run with `--series <name>` (any name that is not the bench's; it may import `bench`, `graph`, `authz` like the bench's series) |
+| `site/` | a web client of the developer's (static files, e.g. Organyzm's app on Stroma), served at `https://app.<domain>` by the compose service `site` (nginx: an unknown path answers `index.html`, nothing cached); a `site/config.json.in` is rendered like the templates (`${STROMA_BENCH_DOMAIN}`…). Without it, that address says there is none. The client calls the API from that origin: the overlay's `config/stroma.patch.toml` adds it to `[api] cors_origins`. Its own series run from the developer's tree (Organyzm: `stroma/bench/run.sh --series app`) |
 
 Organyzm's overlay lives in organyzm/organyzm (branch `stroma`): `stroma/bench/run.sh` assembles it and calls this
 script (`STROMA_SRC` names the checkout of this repository). A model of other roles or kinds needs an empty bench:

@@ -196,6 +196,25 @@ services:
       - 'traefik.http.routers.${STROMA_BENCH_NAME:-stroma-bench}-element.tls.certResolver=default'
       - 'traefik.http.services.${STROMA_BENCH_NAME:-stroma-bench}-element.loadbalancer.server.port=80'
 
+  # A developer's web client (bench/run.sh --overlay with a site/ folder: e.g. Organyzm's app on Stroma), served as
+  # static files at https://app.<domain>; without one, a page saying so. Files from <home>/run/site (install.sh).
+  site:
+    <<: *service
+    image: nginx:1.29-alpine
+    volumes:
+      - ${STROMA_BENCH_HOME}/run/site:/usr/share/nginx/html:ro
+      - ./config/site-nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    mem_limit: 32m
+    networks: [traefik]
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=traefik
+      - 'traefik.http.routers.${STROMA_BENCH_NAME:-stroma-bench}-site.rule=Host(`app.${STROMA_BENCH_DOMAIN}`)'
+      - 'traefik.http.routers.${STROMA_BENCH_NAME:-stroma-bench}-site.entrypoints=web-secure'
+      - 'traefik.http.routers.${STROMA_BENCH_NAME:-stroma-bench}-site.tls=true'
+      - 'traefik.http.routers.${STROMA_BENCH_NAME:-stroma-bench}-site.tls.certResolver=default'
+      - 'traefik.http.services.${STROMA_BENCH_NAME:-stroma-bench}-site.loadbalancer.server.port=80'
+
   # Stroma: the image built on the server from deploy/Dockerfile (install.sh), its configuration and secret files
   # rendered by install.sh. The homeserver reaches it at http://<STROMA_BENCH_NAME>-stroma:8009 (registration written by
   # stroma register): on the shared traefik network another bench answers to "stroma" too.

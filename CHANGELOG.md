@@ -11,6 +11,8 @@ may change formats, always with a migration and a note here.
 - **Bench**: an overlay may also bring the developer's capabilities and services (`compose.overlay.yaml`,
   `config/capabilities.toml`: signing secrets, manifests and service entries; a bench capability of the same name gives
   way), install hooks (`hooks/before-up.sh`, `hooks/after-up.sh`) and series of its own (`--series <name>`).
+- **Bench**: a developer's web client in the overlay (`site/`), served at `https://app.<domain>` (compose service
+  `site`), for the developer's own browser series (Organyzm's app on Stroma).
 
 ## 0.1.0 (2026-12-08)
 

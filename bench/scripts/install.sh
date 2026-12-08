@@ -7,7 +7,7 @@
 set -euo pipefail
 . "$(dirname "$0")/common.sh"
 umask 077
-mkdir -p "$RUN"/synapse "$RUN"/mas "$RUN"/element "$RUN"/stroma "$H"/data/postgres "$H"/data/synapse "$H"/state
+mkdir -p "$RUN"/synapse "$RUN"/mas "$RUN"/element "$RUN"/site "$RUN"/stroma "$H"/data/postgres "$H"/data/synapse "$H"/state
 # Crypto store of Stroma's device (stroma-requests), written by the daemon (uid 10001).
 install -d -m 700 -o 10001 -g 10001 "$H/data/stroma"
 install -d -m 700 "$SEC"
@@ -56,6 +56,17 @@ $R "$B/config/mas.yaml.in" "$RUN/mas/config.yaml" 640 0 65532
 chown 0:65532 "$RUN/mas" "$RUN/mas/signing.key"; chmod 750 "$RUN/mas"; chmod 640 "$RUN/mas/signing.key"
 $R "$B/config/element.json.in" "$RUN/element/config.json" 644 0 0
 chmod 755 "$RUN/element"
+# A developer's web client (overlay site/, served at https://app.<domain>): its files copied as they are, a
+# config.json.in rendered like the templates (${STROMA_BENCH_DOMAIN}...); without one, a page saying so. Copied into
+# the same folder (the container keeps its mount).
+find "$RUN/site" -mindepth 1 -delete
+if [ -d "$B/site" ]; then
+  cp -a "$B/site/." "$RUN/site/"
+  if [ -f "$RUN/site/config.json.in" ]; then $R "$RUN/site/config.json.in" "$RUN/site/config.json" 644 0 0; rm -f "$RUN/site/config.json.in"; fi
+else
+  echo '<!doctype html><meta charset="utf-8"><title>bench</title><p>No developer site on this bench (bench/run.sh --overlay with a site/ folder).' > "$RUN/site/index.html"
+fi
+chmod -R a+rX "$RUN/site"; chmod 755 "$RUN/site"
 printf 'POSTGRES_PASSWORD=%s\n' "$POSTGRES_PASSWORD" > "$RUN/postgres.env"
 cat > "$RUN/openfga.env" <<EOF
 OPENFGA_DATASTORE_ENGINE=postgres
@@ -168,7 +179,7 @@ if [ -f "$B/hooks/before-up.sh" ]; then . "$B/hooks/before-up.sh"; fi
 dc up -d --remove-orphans
 # A changed configuration needs a restart (up -d only recreates changed services; files are replaced, not edited).
 # The overlay's services too: they mount the copied tree, replaced by a deployment.
-dc restart synapse mas element stroma capability-send-email capability-echo capability-tickets $(overlay_services) >/dev/null
+dc restart synapse mas element site stroma capability-send-email capability-echo capability-tickets $(overlay_services) >/dev/null
 
 # Ready: through Traefik, as a client would see it.
 wait_url() { for _ in $(seq 90); do curl -fsS -o /dev/null "$1" 2>/dev/null && return 0; sleep 2; done; echo "not ready: $1" >&2; return 1; }
