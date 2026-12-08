@@ -46,6 +46,8 @@ pub trait MatrixState: Send + Sync + fmt::Debug {
     async fn set_command_room(&self, room: &RoomId, user: &UserId) -> Result<(), String>;
     /// The command rooms of a person.
     async fn command_rooms_of(&self, user: &UserId) -> Result<Vec<RoomId>, String>;
+    /// Every command room (their widgets are reconciled too).
+    async fn command_rooms(&self) -> Result<Vec<RoomId>, String>;
     async fn record_finding(&self, finding: &Finding) -> Result<(), String>;
 }
 
@@ -100,6 +102,17 @@ impl MatrixState for MemMatrixState {
             .iter()
             .filter(|(_, u)| *u == user)
             .map(|(r, _)| r.clone())
+            .collect())
+    }
+
+    async fn command_rooms(&self) -> Result<Vec<RoomId>, String> {
+        Ok(self
+            .inner
+            .lock()
+            .map_err(|e| e.to_string())?
+            .rooms
+            .keys()
+            .cloned()
             .collect())
     }
 

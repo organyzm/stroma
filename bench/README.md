@@ -11,7 +11,7 @@ automatically.
 | Element Web | `https://element.<domain>` |
 | stroma-daemon (image from `deploy/Dockerfile`, built on the server) | `https://stroma.<domain>/_stroma/` (API, Tree widget); bench network; loopback port for checks |
 | OpenFGA, Mailpit | bench network; loopback ports for checks |
-| Capabilities `capability-send-email` (examples/capabilities/send-email) and `capability-echo` (bench/capabilities/echo) | bench network (python:3.13-alpine); loopback ports for checks |
+| Capabilities `capability-send-email` (examples/capabilities/send-email) and `capability-echo` (bench/capabilities/echo) | bench network (python:3.13-alpine); loopback ports for checks; the e-mail widget only at `https://mail.<domain>/widget/` |
 
 Names, ports and the SSH target are in `bench.conf`; the domain is `stroma.build.organyzm.me`.
 Secrets are generated on the server into `<home>/secrets` (root only), never in the repository.
@@ -25,7 +25,8 @@ Every command holds the bench lock shared with the Organyzm build bench (one ben
   accounts, then run the BENCH series.
 - `bench/run.sh`: the BENCH series only; `bench/run.sh --series graph` the GRAPH series, `--series authz` the
   AUTHZ and ROOMS series, `--series requests` the REQUESTS series, `--series approval` the APPROVAL series,
-  `--series capabilities` the CAPABILITIES series, `--series all` all of them.
+  `--series capabilities` the CAPABILITIES series, `--series widgets` the WIDGETS series (needs `node` and `chromium` on the
+  operations machine), `--series all` all of them.
 - `bench/reset.sh`: erase the bench's data (rooms, events, Stroma's inbox) and install it again;
   the accounts and passwords stay the same.
 - `bench/journal.sh [lines]`: the daemon's structured journal (one line per transaction and per
@@ -145,6 +146,29 @@ Result in `<home>/state/capabilities-last.json`; the last line is `RESUME CAPABI
 For people testing by hand: Alice enables mail on a space through the API (`capability.enable` with `account.smtp_url =
 smtp://mailpit:1025`); Bob writes `!mail.send node=<space> to=client@example.com subject="Hello"`; Alice approves in her encrypted
 command room; the e-mail shows in Mailpit (ssh tunnel to its loopback port).
+
+## WIDGETS series (`series/widgets.py`, `series/widgets-browser.mjs`, stroma-08)
+
+Three parts chained by `run.sh`: `widgets.py prepare` on the server, the browser part on the operations machine (its
+headless Chromium over the DevTools protocol, no dependency), `widgets.py finish` on the server. The browser loads each
+widget, at the URL `@stroma` put in the room, inside a minimal client page that embeds it as Element does (fills
+`$matrix_*`, adds `parentUrl`, agrees capabilities, answers `get_openid` with the person's OpenID token, made on the
+server and passed in a private temporary file). Alice owns the run's tree (Widgets > Clients > Dupont) and enables mail on
+Clients; Bob is a member, Carla a guest, Dan has no role. **W1** the E-mail widget in Dupont's room, by `@stroma`, pinned
+next to the Tree; **W2** none in the root's room (above Clients); **W3** Dan cannot read it (403), the API hides the space;
+**W4** the widget on its own origin with its CSP, the capability's actions not published, CORS for that origin only;
+**W5** a token of another account (`openid_mismatch`) or said to come from another server refused; **W6** the widget in
+Bob's command room, without a space. Browser: **B1-B2** Bob's form active, his send held for an owner; **B3-B4** Carla
+read-only, "Request access" asks Alice; **B5** Dan: nothing; **B6** Carla's token in Bob's widget refused; **B7** Alice
+sets the mailbox in the widget (write-only); **B8** the Tree widget on the SDK; **B9** the command room's widget lists the
+spaces. **W7** Bob's send in `held_calls`; **W8** Carla's `access.request` journaled, no role given; **W9** the mailbox
+journaled `[secret]`; **W10** `space.set_visibility` (device-only in the bench model) asked through the API waits for
+Alice's own device; she approves in her encrypted room (the encrypted client, mode `widgets`): done; **W11** mail
+disabled: the widget leaves Dupont's room and the layout. Result in `<home>/state/widgets-last.json`; the last line is
+`RESUME WIDGETS: n/m ok`. `STROMA_WIDGETS_SHOTS=<dir>` keeps the screenshots (desktop and 360 px).
+
+For people testing by hand in Element (Element Web at `https://element.<domain>`): open Dupont's room of a space where
+Alice enabled mail, as Bob (the form) then as Carla (read-only, "Request access"); Dan does not have the room.
 
 ## Names on the shared network
 

@@ -7,13 +7,16 @@
 //! - `GET /nodes/{ref}`, `GET /tree?root=&cursor=&limit=` (paginated).
 //! - `POST /actions/{name}` (body: the input) runs an action through the
 //!   single write path; `POST /preview/{name}` previews it.
-//! - `GET /openapi.json`; `GET /widgets/tree/…` serves the "Tree" widget.
+//! - `GET /openapi.json`; `GET /widgets/tree/…` serves the "Tree" widget,
+//!   `GET /widgets/sdk/…` the widget SDK (`@stroma/widget-sdk`, stroma-08).
+//! - [`cors`]: cross-origin calls from the widgets of capabilities.
 //!
 //! Every write goes through `stroma_actions::Pipeline` with the actor of the
 //! session. Reading the tree is open to any signed-in person in v0 (who may
 //! see what comes with stroma-authz, 04).
 
 pub mod auth;
+pub mod cors;
 pub mod openapi;
 pub mod routes;
 pub mod widgets;

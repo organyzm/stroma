@@ -58,6 +58,7 @@ async fn setup() -> (Processor, MemStore, MemRequestStore) {
         state: Arc::new(MemMatrixState::default()),
         access: Arc::new(OpenAccess),
         public_url: None,
+        widgets: Arc::new(stroma_actions::NoWidgets),
     };
     let requests = MemRequestStore::default();
     requests.set_room(ROOM, &alice(), true).await.unwrap();

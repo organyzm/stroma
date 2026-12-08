@@ -123,6 +123,7 @@ async fn installations_and_accounts_in_postgres() {
         &CapWrite {
             install: Some(install(root, "default", true)),
             account: Some(account(SecretScope::Space(root.clone()), "default")),
+            change: None,
         },
         &entry("c1"),
     )
@@ -140,6 +141,7 @@ async fn installations_and_accounts_in_postgres() {
         &CapWrite {
             install: Some(install(middle, "default", false)),
             account: None,
+            change: None,
         },
         &entry("c2"),
     )
@@ -164,6 +166,7 @@ async fn installations_and_accounts_in_postgres() {
         &CapWrite {
             install: None,
             account: Some(account(SecretScope::Space(middle.clone()), "default")),
+            change: None,
         },
         &entry("c3"),
     )
@@ -190,6 +193,7 @@ async fn installations_and_accounts_in_postgres() {
         &CapWrite {
             install: None,
             account: Some(account(SecretScope::User(bob.clone()), "default")),
+            change: None,
         },
         &entry("c4"),
     )

@@ -50,6 +50,8 @@ pub struct MatrixCtx {
     pub access: Arc<dyn stroma_actions::Access>,
     /// Public URL of the daemon (API and widgets); no widget when `None`.
     pub public_url: Option<String>,
+    /// The widgets of capabilities a room shows (stroma-08; `NoWidgets` without capabilities).
+    pub widgets: Arc<dyn stroma_actions::Widgets>,
 }
 
 /// A failure while projecting, reconciling or handling an event.

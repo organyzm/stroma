@@ -77,6 +77,16 @@ pub enum ChangeEvent {
         room_id: RoomId,
         origin: RoomOrigin,
     },
+    /// A capability was enabled or disabled on the node (stroma-capabilities):
+    /// it holds there and below, so the rooms of the subtree may gain or lose
+    /// its widget.
+    #[serde(rename = "node.capability_changed")]
+    CapabilityChanged {
+        key: NodeKey,
+        capability: String,
+        instance: String,
+        enabled: bool,
+    },
 }
 
 impl ChangeEvent {
@@ -92,7 +102,8 @@ impl ChangeEvent {
             | Self::NodeRestored { key, .. }
             | Self::KindChanged { key, .. }
             | Self::HydrationRequested { key, .. }
-            | Self::RoomAttached { key, .. } => key,
+            | Self::RoomAttached { key, .. }
+            | Self::CapabilityChanged { key, .. } => key,
         }
     }
 
@@ -109,6 +120,7 @@ impl ChangeEvent {
             Self::KindChanged { .. } => "node.kind_changed",
             Self::HydrationRequested { .. } => "node.hydration_requested",
             Self::RoomAttached { .. } => "node.room_attached",
+            Self::CapabilityChanged { .. } => "node.capability_changed",
         }
     }
 }

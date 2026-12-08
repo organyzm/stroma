@@ -2,25 +2,61 @@
 //! The device requirement, as a Gate: once the model allowed a call, an
 //! action listed in the model's `device:` runs only for an actor checked from
 //! a device (an encrypted request, rule R3), never for one the homeserver
-//! alone vouches for. It wraps the Gate it is given (`OpenGate` today, the
-//! approval Gate of stroma-approval later): authorization is untouched.
+//! alone vouches for. It wraps the Gate it is given (the approval Gate of
+//! stroma-approval): authorization is untouched.
+//!
+//! With [`DeviceGate::confirm_with`] (stroma-08: widgets and API clients),
+//! such a call from a person is not refused but **held until the person
+//! confirms it from their own verified device** (their encrypted command room):
+//! the device proof comes later, before anything runs. Never for an agent,
+//! never for the actions whose executor needs the proof itself
+//! ([`NEVER_CONFIRMED`]), and never when the call would also wait for
+//! someone's approval (one wait at a time: send it from a device instead).
 
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use stroma_actions::{Gate, GateDecision, GateRequest};
+use stroma_actions::{Clock, Gate, GateDecision, GateRequest, Hold};
+use stroma_graph::ports::held::Approver;
 
-/// Denies device-only actions to server-trusted callers, then asks `inner`.
+/// Device-only actions that are never held for a later confirmation: a
+/// decision comes from a device, always; a vouch checks the voucher's device.
+pub const NEVER_CONFIRMED: [&str; 2] = ["approval.decide", "member.vouch"];
+
+/// How a device-only call from a session is confirmed later.
+#[derive(Debug, Clone)]
+pub struct Confirm {
+    /// The flow that asks the person (stroma-approval's default flow).
+    pub flow: String,
+    /// How long the confirmation may take.
+    pub ttl_ms: i64,
+    pub clock: Arc<dyn Clock>,
+}
+
+/// Denies (or holds for confirmation) device-only actions of server-trusted
+/// callers, then asks `inner`.
 #[derive(Debug, Clone)]
 pub struct DeviceGate {
     inner: Arc<dyn Gate>,
     patterns: Vec<String>,
+    confirm: Option<Confirm>,
 }
 
 impl DeviceGate {
     /// `patterns`: action names or `prefix.*` (the model's `device:` list).
     pub fn new(inner: Arc<dyn Gate>, patterns: Vec<String>) -> Self {
-        Self { inner, patterns }
+        Self {
+            inner,
+            patterns,
+            confirm: None,
+        }
+    }
+
+    /// Holds device-only calls of people for their own confirmation instead of
+    /// refusing them.
+    pub fn confirm_with(mut self, confirm: Confirm) -> Self {
+        self.confirm = Some(confirm);
+        self
     }
 
     pub fn needs_device(&self, action: &str) -> bool {
@@ -37,11 +73,31 @@ impl DeviceGate {
 impl Gate for DeviceGate {
     async fn check(&self, request: &GateRequest) -> GateDecision {
         if self.needs_device(&request.action) && !request.actor.is_device_checked() {
-            return GateDecision::Deny {
+            let refuse = GateDecision::Deny {
                 reason: format!(
                     "{} only runs from a checked device: send it in your encrypted command room with Stroma (!secure)",
                     request.action
                 ),
+            };
+            let Some(c) = &self.confirm else {
+                return refuse;
+            };
+            if request.actor.is_agent() || NEVER_CONFIRMED.contains(&request.action.as_str()) {
+                return refuse;
+            }
+            return match self.inner.check(request).await {
+                GateDecision::Allow => GateDecision::Hold(Hold {
+                    reason: format!(
+                        "{} needs your own device: confirm it in your encrypted command room with Stroma (reply approve)",
+                        request.action
+                    ),
+                    by: Approver::User(request.actor.user.clone()),
+                    node: None,
+                    expires_at_ms: c.clock.now_ms() + c.ttl_ms,
+                    flow: c.flow.clone(),
+                }),
+                GateDecision::Deny { reason } => GateDecision::Deny { reason },
+                GateDecision::Hold(_) => refuse,
             };
         }
         self.inner.check(request).await
@@ -95,5 +151,88 @@ mod tests {
             GateDecision::Allow
         );
         assert_eq!(g.check(&req("roles.x", alice)).await, GateDecision::Allow);
+    }
+
+    #[derive(Debug)]
+    struct Fixed(i64);
+
+    impl Clock for Fixed {
+        fn now_ms(&self) -> i64 {
+            self.0
+        }
+    }
+
+    #[derive(Debug)]
+    struct HoldAll;
+
+    #[async_trait]
+    impl Gate for HoldAll {
+        async fn check(&self, _r: &GateRequest) -> GateDecision {
+            GateDecision::Hold(Hold {
+                reason: "approval".into(),
+                by: Approver::Permission("manage".into()),
+                node: None,
+                expires_at_ms: 1,
+                flow: "f".into(),
+            })
+        }
+    }
+
+    fn confirm() -> Confirm {
+        Confirm {
+            flow: "stroma/default/approval".into(),
+            ttl_ms: 3_600_000,
+            clock: Arc::new(Fixed(1_000)),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_session_confirms_later_from_its_own_device() {
+        let g = DeviceGate::new(
+            Arc::new(OpenGate),
+            vec![
+                "member.vouch".into(),
+                "approval.decide".into(),
+                "role.*".into(),
+            ],
+        )
+        .confirm_with(confirm());
+        let bob = Actor::person(UserId::parse("@bob:acme.example").unwrap());
+        match g.check(&req("role.grant", bob.clone())).await {
+            GateDecision::Hold(h) => {
+                assert_eq!(h.by, Approver::User(bob.user.clone()), "only Bob confirms");
+                assert_eq!(h.expires_at_ms, 3_601_000);
+                assert_eq!(h.flow, "stroma/default/approval");
+                assert!(h.reason.contains("your own device"));
+            }
+            other => panic!("held for confirmation, got {other:?}"),
+        }
+        // From a checked device: runs at once.
+        let checked = bob.clone().from_device("DEV", IdentityTrust::Verified);
+        assert_eq!(
+            g.check(&req("role.grant", checked)).await,
+            GateDecision::Allow
+        );
+        // Never: a decision, a vouch, an agent.
+        for a in NEVER_CONFIRMED {
+            assert!(
+                matches!(
+                    g.check(&req(a, bob.clone())).await,
+                    GateDecision::Deny { .. }
+                ),
+                "{a}"
+            );
+        }
+        let eve = Actor::agent(UserId::parse("@eve:acme.example").unwrap());
+        assert!(matches!(
+            g.check(&req("role.grant", eve)).await,
+            GateDecision::Deny { .. }
+        ));
+        // One wait at a time: when the call would also wait for an approval, refused.
+        let g = DeviceGate::new(Arc::new(HoldAll), vec!["role.*".into()]).confirm_with(confirm());
+        assert!(matches!(
+            g.check(&req("role.grant", bob)).await,
+            GateDecision::Deny { .. }
+        ));
     }
 }

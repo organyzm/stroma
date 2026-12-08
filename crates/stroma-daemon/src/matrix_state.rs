@@ -55,6 +55,15 @@ impl MatrixState for PgMatrixState {
         Ok(rooms.iter().filter_map(|r| RoomId::parse(r).ok()).collect())
     }
 
+    async fn command_rooms(&self) -> Result<Vec<RoomId>, String> {
+        let rooms: Vec<String> =
+            sqlx::query_scalar("SELECT room_id FROM command_rooms ORDER BY room_id")
+                .fetch_all(&self.pool)
+                .await
+                .map_err(|e| e.to_string())?;
+        Ok(rooms.iter().filter_map(|r| RoomId::parse(r).ok()).collect())
+    }
+
     async fn record_finding(&self, f: &Finding) -> Result<(), String> {
         sqlx::query(
             "INSERT INTO reconcile_findings (room_id, node_key, finding, detail, outcome) \

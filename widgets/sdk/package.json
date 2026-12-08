@@ -1,0 +1,17 @@
+{
+  "name": "@stroma/widget-sdk",
+  "version": "0.1.0",
+  "description": "What a Stroma widget needs inside a Matrix client: the person's OpenID identity checked by Stroma, their rights (write, read-only, none), and calls through Stroma's API.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./index.js",
+  "types": "./index.d.ts",
+  "exports": { ".": { "types": "./index.d.ts", "default": "./index.js" } },
+  "files": ["index.js", "index.d.ts", "README.md"],
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

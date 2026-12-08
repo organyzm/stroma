@@ -4,3 +4,4 @@
 pub mod access;
 pub mod authorizer;
 pub mod gate;
+pub mod widgets;

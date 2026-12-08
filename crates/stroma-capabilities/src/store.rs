@@ -90,6 +90,8 @@ impl SealedAccount {
 pub struct CapWrite {
     pub install: Option<Install>,
     pub account: Option<SealedAccount>,
+    /// Published in the change outbox with the write (`node.capability_changed`).
+    pub change: Option<stroma_graph::Change>,
 }
 
 #[async_trait]
@@ -103,6 +105,9 @@ pub trait CapStore: Send + Sync + fmt::Debug {
         node: &NodeKey,
         capability: Option<&str>,
     ) -> Result<Vec<Install>, StoreError>;
+
+    /// Every row enabling `capability` (any instance), wherever it is.
+    async fn enabled_installs(&self, capability: &str) -> Result<Vec<Install>, StoreError>;
 
     /// The space account of `capability`/`instance` on `node` or above, nearest first.
     async fn space_account(
@@ -145,6 +150,7 @@ struct MemState {
     accounts: BTreeMap<(SecretScope, String, String), SealedAccount>,
     states: BTreeMap<String, (UserId, String, i64)>,
     journal: Vec<JournalEntry>,
+    changes: Vec<stroma_graph::Change>,
     /// Ancestors of each node, nearest first.
     above: BTreeMap<NodeKey, Vec<NodeKey>>,
 }
@@ -171,6 +177,11 @@ impl MemCapStore {
 
     pub fn accounts(&self) -> Vec<SealedAccount> {
         self.lock().accounts.values().cloned().collect()
+    }
+
+    /// The changes written (what Postgres would publish in the outbox).
+    pub fn changes(&self) -> Vec<stroma_graph::Change> {
+        self.lock().changes.clone()
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, MemState> {
@@ -200,8 +211,21 @@ impl CapStore for MemCapStore {
                 a.clone(),
             );
         }
+        if let Some(c) = &w.change {
+            s.changes.push(c.clone());
+        }
         s.journal.push(journal.clone());
         Ok(())
+    }
+
+    async fn enabled_installs(&self, capability: &str) -> Result<Vec<Install>, StoreError> {
+        Ok(self
+            .lock()
+            .installs
+            .values()
+            .filter(|i| i.capability == capability && i.enabled)
+            .cloned()
+            .collect())
     }
 
     async fn installs_above(
@@ -408,6 +432,9 @@ impl CapStore for PgCapStore {
                     .await
                     .map_err(db)?;
                 }
+                if let Some(c) = &w.change {
+                    tx.append_change(c).await?;
+                }
                 tx.journal(journal).await
             }
             .await;
@@ -444,6 +471,17 @@ impl CapStore for PgCapStore {
               ORDER BY {DEPTH} DESC, x.capability, x.instance"
         )))
         .bind(node.as_str())
+        .bind(capability)
+        .fetch_all(self.store.pool())
+        .await
+        .map_err(db)?;
+        rows.iter().map(install_of).collect()
+    }
+
+    async fn enabled_installs(&self, capability: &str) -> Result<Vec<Install>, StoreError> {
+        let rows = sqlx::query(
+            "SELECT x.* FROM capability_installs x WHERE x.capability = $1 AND x.enabled ORDER BY x.node, x.instance",
+        )
         .bind(capability)
         .fetch_all(self.store.pool())
         .await

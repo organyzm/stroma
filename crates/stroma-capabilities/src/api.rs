@@ -4,6 +4,8 @@
 //! - `GET /capabilities`: the loaded manifests (actions, account kind, secret field names).
 //! - `GET /capabilities/at/{node}`: what holds on a space (needs `view`): each instance, enabled or not,
 //!   where it was enabled, its settings, and where its account was set with the field names. Never a value.
+//! - `GET /capabilities/{name}/where`: the spaces the caller sees where `name` is enabled (each instance's
+//!   installation): a widget opened in a command room lets the person pick one.
 //! - `GET /accounts`: the caller's own accounts (capability, field names, when).
 //! - `POST /accounts/{capability}/connect`: `{ authorize_url }` to connect one's account by OAuth.
 //! - `GET /accounts/callback?state&code`: the provider's redirect; the account is stored through the write
@@ -47,6 +49,7 @@ pub fn router(state: CapApi) -> Router {
     Router::new()
         .route(&p("/capabilities"), get(list))
         .route(&p("/capabilities/at/{node}"), get(at_node))
+        .route(&p("/capabilities/{name}/where"), get(where_enabled))
         .route(&p("/accounts"), get(accounts))
         .route(&p("/accounts/{capability}/connect"), post(connect))
         .route(&p("/accounts/callback"), get(callback))
@@ -119,6 +122,53 @@ async fn at_node(
         }
     }
     Json(json!({ "node": key.as_str(), "capabilities": out })).into_response()
+}
+
+async fn where_enabled(
+    State(s): State<CapApi>,
+    Path(name): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    let who = match actor(&s.api, &headers) {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    if s.registry.get(&name).is_none() {
+        return error(
+            StatusCode::NOT_FOUND,
+            "not_found",
+            format!("capability {name}"),
+        );
+    }
+    let rows = match s.store.enabled_installs(&name).await {
+        Ok(r) => r,
+        Err(e) => return store_error(&e),
+    };
+    let keys: Vec<stroma_graph::NodeKey> = rows.iter().map(|i| i.node.clone()).collect();
+    let seen = match s.api.access.visible(&who.user, &keys).await {
+        Ok(v) => v,
+        Err(e) => return error(StatusCode::SERVICE_UNAVAILABLE, "access", e.to_string()),
+    };
+    let mut tx = match s.api.store.begin().await {
+        Ok(tx) => tx,
+        Err(e) => return store_error(&e),
+    };
+    let mut out = Vec::new();
+    for i in rows.iter().filter(|i| seen.contains(&i.node)) {
+        match tx.node(&i.node).await {
+            Ok(Some(n)) if !n.archived => out.push(json!({
+                "node": n.key.as_str(), "id": n.id().to_string(), "name": n.name,
+                "kind": n.kind.as_str(), "instance": i.instance,
+            })),
+            Ok(_) => {}
+            Err(e) => {
+                let _ = tx.rollback().await;
+                return store_error(&e);
+            }
+        }
+    }
+    let _ = tx.rollback().await;
+    Json(json!({ "capability": name, "spaces": out })).into_response()
 }
 
 async fn accounts(State(s): State<CapApi>, headers: HeaderMap) -> Response {

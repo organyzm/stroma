@@ -77,7 +77,7 @@ pub async fn hydrate(
         initial.push(json!({ "type": WIDGET_TYPE, "state_key": TREE_WIDGET_ID,
                              "content": widget_content(url, key.as_str(), ctx.matrix.me()) }));
         initial.push(
-            json!({ "type": WIDGET_LAYOUT_TYPE, "state_key": "", "content": widget_layout() }),
+            json!({ "type": WIDGET_LAYOUT_TYPE, "state_key": "", "content": widget_layout(&[]) }),
         );
     }
     let mut body = json!({

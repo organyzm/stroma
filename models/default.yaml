@@ -70,6 +70,8 @@ actions:
   capability.enable: {node: manage}
   capability.disable: {node: manage}
   account.set: {node: manage}
+  # Ask the holders of grant for a right (stroma-08: a widget in read-only); grants nothing by itself.
+  access.request: {node: view}
   # A capability's actions (stroma-capabilities) ask the permission its manifest requires
   # (`requires`) on the space they name; a model may set another one here, e.g. mail.send: {node: manage}.
   delegate: {node: delegate}

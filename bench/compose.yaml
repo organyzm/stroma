@@ -122,14 +122,25 @@ services:
     <<: *service
     image: python:3.13-alpine
     command: ["python3", "-u", "/app/server.py"]
-    environment: {PORT: "8090", STATE_DIR: /data, STROMA_SIGNING_SECRET_FILE: /run/stroma/signing_secret}
+    environment: {PORT: "8090", STATE_DIR: /data, STROMA_SIGNING_SECRET_FILE: /run/stroma/signing_secret,
+                  STROMA_API_URL: "https://stroma.${STROMA_BENCH_DOMAIN}/_stroma/v0"}
     volumes:
       - ${STROMA_BENCH_HOME}/src/examples/capabilities/send-email:/app:ro
       - ${STROMA_BENCH_HOME}/run/capabilities/mail:/run/stroma:ro
       - ${STROMA_BENCH_HOME}/data/capability-send-email:/data
     ports: ["127.0.0.1:${STROMA_SENDMAIL_LOCAL_PORT:-28191}:8090"]
     mem_limit: 64m
-    networks: [bench]
+    # Its widget (stroma-08) is public at mail.<domain>/widget/ only: the actions stay on the bench network.
+    networks: [bench, traefik]
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=traefik
+      - 'traefik.http.routers.${STROMA_BENCH_NAME:-stroma-bench}-mail-widget.rule=Host(`mail.${STROMA_BENCH_DOMAIN}`) && PathPrefix(`/widget/`)'
+      - 'traefik.http.routers.${STROMA_BENCH_NAME:-stroma-bench}-mail-widget.entrypoints=web-secure'
+      - 'traefik.http.routers.${STROMA_BENCH_NAME:-stroma-bench}-mail-widget.tls=true'
+      - 'traefik.http.routers.${STROMA_BENCH_NAME:-stroma-bench}-mail-widget.tls.certResolver=default'
+      - 'traefik.http.routers.${STROMA_BENCH_NAME:-stroma-bench}-mail-widget.service=${STROMA_BENCH_NAME:-stroma-bench}-mail-widget'
+      - 'traefik.http.services.${STROMA_BENCH_NAME:-stroma-bench}-mail-widget.loadbalancer.server.port=8090'
 
   capability-echo:
     <<: *service

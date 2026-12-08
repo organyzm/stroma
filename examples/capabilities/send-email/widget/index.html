@@ -1,0 +1,47 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- Filled by server.py from STROMA_API_URL: the only Stroma this widget talks to. -->
+  <meta name="stroma-api" content="__STROMA_API__">
+  <title>E-mail</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body data-state="loading">
+  <header class="bar">
+    <span class="title">E-mail</span>
+    <span class="place" id="place"></span>
+    <span class="who" id="who"></span>
+  </header>
+  <section id="pick" class="pick" hidden>
+    <label for="space">Space</label>
+    <select id="space"></select>
+  </section>
+  <p id="banner" class="banner" hidden>
+    <span id="banner-text"></span>
+    <button id="request" type="button" class="ghost" hidden>Request access</button>
+  </p>
+  <form id="send" class="form" hidden>
+    <label for="instance" id="instance-label" hidden>Mailbox</label>
+    <select id="instance" hidden></select>
+    <label for="to">To</label>
+    <input id="to" type="email" required autocomplete="off" placeholder="client@example.com">
+    <label for="subject">Subject</label>
+    <input id="subject" required maxlength="200" autocomplete="off">
+    <label for="text">Message</label>
+    <textarea id="text" rows="5"></textarea>
+    <div class="row"><span class="muted small" id="from"></span><button id="submit" type="submit">Send</button></div>
+  </form>
+  <form id="account" class="form account" hidden>
+    <h2>Mailbox of this space</h2>
+    <p class="muted small" id="account-now"></p>
+    <label for="smtp">SMTP URL</label>
+    <input id="smtp" type="password" required autocomplete="off" placeholder="smtp://user:password@host:587">
+    <div class="row"><span class="muted small">Write-only: Stroma keeps it sealed and never shows it again.</span><button id="account-set" type="submit" class="ghost">Set</button></div>
+  </form>
+  <p id="status" class="status" role="status" aria-live="polite"></p>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

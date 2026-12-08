@@ -10,9 +10,11 @@ This server:
   - never sends the same call twice: the call ID is the idempotency key (kept in STATE_DIR/done.jsonl), a replay
     answers the first result;
   - never logs the account.
-Also POST /events (changes of the graph Stroma relays, if the manifest subscribes) and GET /healthz.
+Also POST /events (changes of the graph Stroma relays, if the manifest subscribes), GET /healthz and the widget,
+GET /widget/ (widget/: index.html, app.js, style.css), served only when STROMA_API_URL names the one Stroma it talks to.
 
-Environment: STROMA_SIGNING_SECRET or STROMA_SIGNING_SECRET_FILE, PORT (8090), STATE_DIR (/data).
+Environment: STROMA_SIGNING_SECRET or STROMA_SIGNING_SECRET_FILE, PORT (8090), STATE_DIR (/data),
+STROMA_API_URL (e.g. https://stroma.acme.example/_stroma/v0: where browsers reach Stroma's API, for the widget).
 """
 import hashlib
 import hmac
@@ -25,9 +27,14 @@ import time
 from email.message import EmailMessage
 from email.utils import make_msgid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from html import escape
 from urllib.parse import unquote, urlsplit
 
 TOLERANCE = 300
+WIDGET_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "widget")
+WIDGET_FILES = {"index.html": "text/html; charset=utf-8", "app.js": "text/javascript; charset=utf-8",
+                "style.css": "text/css; charset=utf-8"}
+STROMA_API = os.environ.get("STROMA_API_URL", "").rstrip("/")
 
 
 def signing_secret():
@@ -111,7 +118,30 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/healthz":
             return self.answer(200, {"ok": True, "done": len(done)})
+        path = self.path.split("?", 1)[0]
+        if path.startswith("/widget/"):
+            return self.widget(path[len("/widget/"):] or "index.html")
         return self.answer(404, {"error": "not found"})
+
+    def widget(self, name):
+        """The widget's files. The page talks to STROMA_API_URL only (its CSP says so); without it, no widget."""
+        if not STROMA_API or name not in WIDGET_FILES:
+            return self.answer(404, {"error": "not found"})
+        with open(os.path.join(WIDGET_DIR, name), "rb") as fh:
+            data = fh.read()
+        if name == "index.html":
+            data = data.replace(b"__STROMA_API__", escape(STROMA_API, quote=True).encode())
+        parts = urlsplit(STROMA_API)
+        stroma = "%s://%s" % (parts.scheme, parts.netloc)
+        self.send_response(200)
+        self.send_header("Content-Type", WIDGET_FILES[name])
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'self' %s; style-src 'self'; "
+                         "connect-src %s; img-src 'self' data:; base-uri 'none'; form-action 'none'" % (stroma, stroma))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(data)
 
     def do_POST(self):
         body = self.rfile.read(int(self.headers.get("Content-Length") or 0))

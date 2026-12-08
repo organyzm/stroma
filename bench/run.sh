@@ -5,9 +5,11 @@
 #   --deploy     copy the committed tree (git archive HEAD) to the server and install it (builds the daemon's image there)
 #   --reset      erase the bench's data and install it again (same accounts)
 #   (default)    run the BENCH series (bench/series/bench.py) on the server; --no-series to skip it
-#   --series graph|bench|authz|requests|approval|capabilities|all   which series (default bench; graph = series/graph.py,
-#                stroma-03; authz = series/authz.py, stroma-04; requests = series/requests.py, stroma-05;
-#                approval = series/approval.py, stroma-06; capabilities = series/capabilities.py, stroma-07)
+#   --series graph|bench|authz|requests|approval|capabilities|widgets|all   which series (default bench; graph =
+#                series/graph.py, stroma-03; authz = series/authz.py, stroma-04; requests = series/requests.py, stroma-05;
+#                approval = series/approval.py, stroma-06; capabilities = series/capabilities.py, stroma-07;
+#                widgets = series/widgets.py on the server around series/widgets-browser.mjs here, with the local
+#                headless Chromium, stroma-08; STROMA_WIDGETS_SHOTS=<dir> keeps its screenshots)
 # Examples: bench/run.sh --deploy      bench/run.sh --series all      bench/run.sh --reset --no-series
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -16,8 +18,8 @@ DEPLOY=0; RESET=0; SERIES=1; WHICH=bench
 while [ $# -gt 0 ]; do
   case "$1" in
     --deploy) DEPLOY=1 ;; --reset) RESET=1 ;; --no-series) SERIES=0 ;;
-    --series) shift; WHICH=${1:-}; case "$WHICH" in bench|graph|authz|requests|approval|capabilities|all) ;; *) echo "--series bench|graph|authz|requests|approval|capabilities|all" >&2; exit 2 ;; esac ;;
-    *) echo "usage: bench/run.sh [--deploy] [--reset] [--no-series] [--series bench|graph|authz|requests|approval|capabilities|all]" >&2; exit 2 ;;
+    --series) shift; WHICH=${1:-}; case "$WHICH" in bench|graph|authz|requests|approval|capabilities|widgets|all) ;; *) echo "--series bench|graph|authz|requests|approval|capabilities|widgets|all" >&2; exit 2 ;; esac ;;
+    *) echo "usage: bench/run.sh [--deploy] [--reset] [--no-series] [--series bench|graph|authz|requests|approval|capabilities|widgets|all]" >&2; exit 2 ;;
   esac
   shift
 done
@@ -57,5 +59,16 @@ if [ "$SERIES" = 1 ]; then
   if [ "$WHICH" = requests ] || [ "$WHICH" = all ]; then $SSH "sudo python3 $REMOTE/bench/series/requests.py" || rc=1; fi
   if [ "$WHICH" = approval ] || [ "$WHICH" = all ]; then $SSH "sudo python3 $REMOTE/bench/series/approval.py" || rc=1; fi
   if [ "$WHICH" = capabilities ] || [ "$WHICH" = all ]; then $SSH "sudo python3 $REMOTE/bench/series/capabilities.py" || rc=1; fi
+  if [ "$WHICH" = widgets ] || [ "$WHICH" = all ]; then
+    # Server (prepare) -> this machine's headless Chromium -> server (finish). The plan holds short-lived OpenID
+    # tokens of the test accounts: kept in a private temporary directory, removed at once.
+    WT=$(mktemp -d); chmod 700 "$WT"
+    $SSH "sudo python3 $REMOTE/bench/series/widgets.py prepare" > "$WT/prepare.out" || rc=1
+    grep -v '^WIDGETS-PLAN ' "$WT/prepare.out" || true
+    grep '^WIDGETS-PLAN ' "$WT/prepare.out" | cut -d' ' -f2- > "$WT/plan.json" || true
+    SHOTS="${STROMA_WIDGETS_SHOTS:-}" node "$ROOT/bench/series/widgets-browser.mjs" "$WT/plan.json" > "$WT/browser.out" || true
+    $SSH "sudo python3 $REMOTE/bench/series/widgets.py finish" < "$WT/browser.out" || rc=1
+    rm -rf "$WT"
+  fi
   exit $rc
 fi

@@ -7,7 +7,9 @@ Served by `stroma-daemon` (same listener as the application-service routes). Des
 
 1. The client asks the person's homeserver for an OpenID token:
    `POST /_matrix/client/v3/user/{userId}/openid/request_token` (a widget asks its client: `get_openid`).
-2. `POST /_stroma/v0/login/openid` with that token (`{access_token, matrix_server_name, token_type, expires_in}`).
+2. `POST /_stroma/v0/login/openid` with that token (`{access_token, matrix_server_name, token_type, expires_in}`, and
+   optionally `user_id`: who the client says is using it; a token of another account is then refused,
+   `401 openid_mismatch`; widgets always send it).
    Stroma asks **the server named in the token** who it belongs to
    (`/_matrix/federation/v1/openid/userinfo`), and accepts only a user of that same server. The server is found
    as federation does (`[openid.servers]` override, else `.well-known/matrix/server`, else port 8448).
@@ -27,6 +29,7 @@ Served by `stroma-daemon` (same listener as the application-service routes). Des
 | `GET /nodes/{ref}` | one node: `slug~key`, a former slug, or the key alone |
 | `GET /tree?root=&cursor=&limit=` | depth-first list, children by name, `depth` and `parent` per entry; pages of `limit` (500, at most 2000), `next_cursor` |
 | `GET /widgets/tree/{file}` | the Tree widget |
+| `GET /widgets/sdk/{file}` | the widget SDK (`index.js`, `index.d.ts`), to any origin ([widgets](widgets.md)) |
 
 A node: `{id, key, slug, name, kind, parents[], archived, archived_effective, hydration, room_id, origin, link,
 version}`.
@@ -65,8 +68,21 @@ See `capabilities.md`. A capability's actions are in `GET /actions` and run with
   enabled or not, where, its settings, and its account (where it was set, field names).
 - `GET /accounts`: your own accounts (capability, field names). `POST /accounts/{capability}/connect`:
   `{authorize_url, redirect_uri}` (OAuth); `GET /accounts/callback?state&code`: the provider's redirect.
+- `GET /capabilities/{name}/where`: the spaces the caller sees where `name` is enabled (`{capability, spaces: [{node, id,
+  name, kind, instance}]}`): a widget opened in a command room lets the person pick one.
+- `GET /capabilities` gives each manifest's `widget` with the URL browsers reach (stroma-08).
 - A **bounded token** (`stcap_…`, handed to a capability with a call) reads like any session but calls only the actions
   its capability declared (`calls`): any other answers `403 {code: "out_of_scope"}`.
+
+## Widgets (stroma-08)
+
+See `widgets.md`. Cross-origin calls (CORS) are answered for the origins of the capabilities' widgets and
+`[api] cors_origins` only (`Authorization: Bearer`, never cookies).
+
+- `POST /actions/access.request` `{node, permission?, reason?}` (needs `view`): the holders of `grant` there are told in
+  their command rooms (`output.asked`); nothing is granted.
+- A device-only action (the model's `device:`) asked with a session answers `202 held` with the reason `… needs your own
+  device: confirm it in your encrypted command room`; it runs once the person approves there.
 
 ## Command line
 

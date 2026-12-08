@@ -13,8 +13,8 @@ use serde_json::{Value, json};
 use stroma_actions::{
     Catalog, CatalogError, ExecCall, ExecError, ExecMode, ExecOutput, Executor, ExecutorRef,
 };
-use stroma_graph::NodeId;
 use stroma_graph::ports::store::{GraphStore, JournalEntry};
+use stroma_graph::{CHANGE_FORMAT_VERSION, Change, ChangeEvent, NodeId};
 
 use crate::DEFAULT_INSTANCE;
 use crate::executor::node_of;
@@ -204,6 +204,18 @@ impl Executor for CapabilitiesExecutor {
                         by: Some(by.clone()),
                         updated_at_ms: call.now_ms,
                     });
+                    w.change = Some(Change {
+                        v: CHANGE_FORMAT_VERSION,
+                        at_ms: call.now_ms,
+                        call_id: Some(call.call_id.clone()),
+                        actor: Some(call.actor.clone()),
+                        event: ChangeEvent::CapabilityChanged {
+                            key: node.key.clone(),
+                            capability: cap.clone(),
+                            instance: instance.clone(),
+                            enabled,
+                        },
+                    });
                 }
                 if let Some(a) = account {
                     if s.manifest.account != AccountKind::Space {
@@ -251,10 +263,11 @@ impl Executor for CapabilitiesExecutor {
             }
             other => return Err(ExecError::Unsupported(other.to_owned())),
         };
+        let changes: Vec<ChangeEvent> = w.change.iter().map(|c| c.event.clone()).collect();
         if mode == ExecMode::DryRun {
             return Ok(ExecOutput {
                 node: node_id,
-                changes: Vec::new(),
+                changes,
                 output,
             });
         }
@@ -264,7 +277,7 @@ impl Executor for CapabilitiesExecutor {
         self.store.write(&w, &entry).await?;
         Ok(ExecOutput {
             node: node_id,
-            changes: Vec::new(),
+            changes,
             output,
         })
     }

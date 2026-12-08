@@ -16,6 +16,10 @@ reads = []                        # ["messages"]: reads a space's messages (refu
 subscribe = ["node.archived"]     # changes of the graph relayed to POST <url>/events, signed
 calls = ["space.create"]          # actions it may call back through the API, for the person (bounded token)
 
+[widget]                          # optional: its screen in the rooms where it is enabled (widgets.md)
+url = "widget/index.html"         # absolute, or relative to the service's public_url
+name = "E-mail"
+
 [secrets]                         # the account's fields: write-only, sent at call time, never readable back
 smtp_url = "smtp://user:password@host:port"
 
@@ -111,6 +115,7 @@ reads_in_encrypted = []
 manifest = "/etc/stroma/capabilities/send-email/capability.toml"
 url = "http://send-email:8090"
 signing_secret_file = "/run/secrets/mail_signing"           # at least 32 characters, shared with the service
+public_url = "https://mail.acme.example"                    # optional: where browsers reach its widget
 
 [capabilities.services.oauth]                               # only for a manifest with [oauth]
 authorize_url = "https://provider.example/oauth/authorize"
@@ -118,6 +123,12 @@ token_url = "https://provider.example/oauth/token"
 client_id = "…"
 client_secret_file = "/run/secrets/provider_client_secret"
 ```
+
+## Widgets
+
+A manifest's `[widget]` is put by `@stroma` in the rooms of the spaces where the capability holds and in the command
+rooms; it signs in as the person and calls the API, served on the capability's own origin (CORS answered for it). See
+[widgets.md](widgets.md).
 
 ## Federation and encryption: designed for, not tested
 

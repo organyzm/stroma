@@ -69,15 +69,3 @@ export function describeChange(change, names) {
       return change.type;
   }
 }
-
-/** Query parameters of the widget URL. */
-export function widgetParams(search) {
-  const q = new URLSearchParams(search);
-  const node = q.get("node") || null;
-  return {
-    node: node && !node.startsWith("$") ? node : null,
-    widgetId: q.get("widgetId"),
-    parentUrl: q.get("parentUrl"),
-    userId: q.get("user"),
-  };
-}

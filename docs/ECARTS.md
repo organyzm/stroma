@@ -200,3 +200,28 @@ before any code. Each line: what changed, why, and where it is decided.
 - **Webhooks are at least once**, per capability cursor of the change feed; a failing endpoint holds its own cursor only.
 - **The bench's OAuth provider is fake** (`bench/capabilities/echo`, the same service as the test capability), reached on the
   loopback by the series: a person testing by hand in a browser cannot complete it (D41).
+
+## Widgets (stroma-08)
+
+- **A capability's widget is served by the capability, on its own origin** (`[widget] url` of the manifest, relative to the
+  service's `public_url`), never on Stroma's: third-party code never runs next to the Tree widget's session. The API
+  answers CORS for those origins only (plus `[api] cors_origins`); the widget SDK is served to any origin (D56).
+- **One widget per capability, not per instance**, in the room of every space where an instance holds (enabled there or
+  above) and in every command room (D24) without a space; pinned at the top next to the Tree (three at most).
+  `capability.enable`/`disable` publish a new change type, `node.capability_changed` (compatible addition to the change
+  format), so the projection updates the subtree's rooms at once (D56).
+- **The fiche says "confirmed by a verified device when the rule requires it"**: a device-only action (`device:`) asked
+  from a session (widget, API) is **held until the person confirms from their own verified device** (Hold with
+  `by: self` on the default flow, one hour), instead of being refused. Never for an agent, never for `approval.decide` and
+  `member.vouch` (their executor needs the device itself), and refused when an approval would also be waited for (one
+  wait at a time) (D57).
+- **"Request access" is an action, `access.request`** (needs `view`): the holders of `grant` are told in their command rooms;
+  nothing is granted by it, and there is no rate limit yet (D58).
+- **Sign-in checks the expected account**: `login/openid` takes `user_id` (the widget's `$matrix_user_id`) and refuses a token
+  of another account (`openid_mismatch`).
+- **The widget SDK is plain JavaScript** (one ES module with `.d.ts` types, no build), so any capability, in any language,
+  can import it from Stroma; the Tree widget's former `widget-api.js` moved into it (Apache-2.0, it was written by stroma-03).
+- **The WIDGETS series drives the widgets in headless Chromium inside a minimal client page** that embeds them exactly as
+  Element does (template variables, `parentUrl`, capabilities, `get_openid`), on the operations machine; Element's own
+  screens (sign-in by MAS, device prompts) are checked by hand (D59).
+- **Element X** (mobile) shows few widgets yet: Element Web and Desktop only, as the fiche foresaw.

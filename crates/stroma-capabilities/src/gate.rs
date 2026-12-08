@@ -171,6 +171,7 @@ mod tests {
                         updated_at_ms: 0,
                     }),
                     account: None,
+                    change: None,
                 },
                 &entry,
             )

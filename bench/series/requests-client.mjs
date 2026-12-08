@@ -483,9 +483,28 @@ async function capabilitiesScenario() {
   facts.secret_answer = await answer(bob, R.bob, secretEv).catch((e) => ({ error: String(e) }));
 }
 
+// WIDGETS series (stroma-08): a device-only action asked through the API (as a widget does) waits for the person's own
+// confirmation; Alice confirms it from her verified device.
+async function widgetsScenario() {
+  const alice = await login("alice", "A1");
+  await identity(alice, "alice");
+  await join(alice, R.alice);
+  const av = await ensureVerified(alice, R.alice);
+  await sleep(3000);
+  const warmA = await warm(alice, R.alice);
+  const sol = await stromaAbout(alice, R.alice, PLAN.call, "solicit").catch(() => null);
+  const yes = await reply(alice, R.alice, sol?.event_id ?? "$none", "approve");
+  const yesA = await answer(alice, R.alice, yes, 90000);
+  facts.confirm_status = yesA?.output?.state ?? yesA?.status;
+  check("W10a", "Alice is asked in her encrypted command room to confirm from this device; she approves from her verified device",
+    warmA?.status === "read" && sol && /Confirm from this device/.test(sol.content.body) && yesA?.status === "done",
+    { av, warmA, sol: sol?.content, yesA });
+}
+
 try {
   if (PLAN.mode === "approval") await approvalScenario();
   else if (PLAN.mode === "capabilities") await capabilitiesScenario();
+  else if (PLAN.mode === "widgets") await widgetsScenario();
   else await requestsScenario();
   out({ facts });
 } catch (e) {

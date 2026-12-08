@@ -206,9 +206,38 @@ pub fn widget_content(public_url: &str, node_key: &str, me: &UserId) -> Value {
     })
 }
 
-/// Element layout: the "Tree" widget pinned at the top of the room.
-pub fn widget_layout() -> Value {
-    json!({ "widgets": { TREE_WIDGET_ID: { "container": "top", "index": 0, "width": 100, "height": 50 } } })
+/// State content of a capability's widget (stroma-08).
+pub fn capability_widget_content(spec: &stroma_actions::WidgetSpec, me: &UserId) -> Value {
+    json!({
+        "type": "m.custom",
+        "id": spec.id,
+        "name": spec.name,
+        "url": spec.url,
+        "creatorUserId": me.as_str(),
+        "data": { "title": spec.name, "capability": spec.capability },
+    })
+}
+
+/// Clients pin at most this many widgets at the top of a room.
+const MAX_PINNED: usize = 3;
+
+/// Element layout: the "Tree" widget pinned at the top of the room, then the
+/// widgets of capabilities (`capabilities`: their IDs), side by side, as long
+/// as there is room (the others stay in the room's list of widgets).
+pub fn widget_layout(capabilities: &[&str]) -> Value {
+    let pinned: Vec<&str> = std::iter::once(TREE_WIDGET_ID)
+        .chain(capabilities.iter().copied())
+        .take(MAX_PINNED)
+        .collect();
+    let width = 100 / pinned.len();
+    let mut widgets = serde_json::Map::new();
+    for (index, id) in pinned.iter().enumerate() {
+        widgets.insert(
+            (*id).to_owned(),
+            json!({ "container": "top", "index": index, "width": width, "height": 50 }),
+        );
+    }
+    json!({ "widgets": widgets })
 }
 
 /// `m.space.child` / `m.space.parent` content linking to a room.

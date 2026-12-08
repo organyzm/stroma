@@ -16,17 +16,22 @@
 //!   holders of `by` in their encrypted command rooms, reminds them after 48 h
 //!   and expires the call after 7 days.
 //!
+//! - [`access`]: `access.request` (stroma-08), a person asks the holders of
+//!   `grant` for a right (a widget in read-only); Stroma tells them, grants nothing.
+//!
 //! A flow orchestrates; it never decides. A decision is the action
 //! `approval.decide`, from a person's verified device (stroma-requests); a flow
 //! that names a decision step is refused by the core (`Decider::Flow`), and the
 //! attempt is recorded. No general flow engine here: stroma-flows will open the
 //! format to developers.
 
+pub mod access;
 pub mod flow;
 pub mod gate;
 pub mod rules;
 pub mod runner;
 
+pub use access::AccessRequestExecutor;
 pub use flow::{Flow, FlowError, Flows, Step};
 pub use gate::ApprovalGate;
 pub use rules::{By, Policy, Rule, Rules, When};

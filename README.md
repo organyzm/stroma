@@ -341,7 +341,7 @@ Levels 1 and 2 convince those who were there. Matrix encryption is deliberately 
 - **HTTP API**: `/_stroma/v0`: spaces (create, list, search, move, setKind, archive, resolve id), roles, `can`, actions, calls, approvals, delegations, accounts, identities. People authenticate with a Matrix OpenID token, checked with their own homeserver.
 - **Matrix**: any client can launch and approve actions from its command room, and follow them in a space's room. State events use the `me.organyzm.stroma.*` namespace (renamed before publication).
 - **SDK**: `@stroma/sdk` (TypeScript), to serve capabilities and build front ends. It handles device keys and encryption.
-- **Widgets**: the "Tree" widget, and `@stroma/widget-sdk` to write your own.
+- **Widgets**: the "Tree" widget, the widgets of capabilities (`[widget]` in a manifest: shown where the capability is enabled), and `@stroma/widget-sdk` to write your own ([widgets](docs/widgets.md)).
 - **MCP**: `list_spaces`, `list_actions(space)`, `call(space, action, input)`, `list_approvals`, plus one tool per action the user has delegated and may call.
 
 ## How it works
@@ -364,7 +364,8 @@ Levels 1 and 2 convince those who were there. Matrix encryption is deliberately 
 | 05 | `stroma-requests` | Command rooms, device checks, identities ([requests](docs/requests.md)). **Done.** |
 | 06 | `stroma-approval` | Suspended actions and human approval ([approval](docs/approval.md)). **Done.** |
 | 07 | `stroma-capabilities` | HTTP capabilities and accounts ([capabilities](docs/capabilities.md)). **Done.** |
-| 08-09 | `widgets/sdk`, `sdk` | Widget SDK, TypeScript SDK. |
+| 08 | `widgets/sdk` | `@stroma/widget-sdk`, capabilities' widgets in their rooms, the Tree widget on it ([widgets](docs/widgets.md)). **Done.** |
+| 09 | `sdk` | TypeScript SDK. |
 | 10 | `stroma-mcp` | MCP server and delegations. |
 
 ## Not yet

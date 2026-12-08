@@ -41,6 +41,23 @@ A member asks, in their command room with Stroma:
 
 The call waits; the owners are asked in their encrypted command room; one replies `approve`; the e-mail leaves, once.
 
+## Its widget
+
+`[widget]` in the manifest gives it a screen in the rooms of the spaces where it is enabled ([widgets](../../../docs/widgets.md)):
+`server.py` serves `widget/` at `/widget/` when `STROMA_API_URL` names the Stroma it talks to (e.g.
+`https://stroma.acme.example/_stroma/v0`), and Stroma's configuration says where browsers reach it:
+
+```toml
+[[capabilities.services]]
+manifest = "/etc/stroma/capabilities/send-email/capability.toml"
+url = "http://send-email:8090"
+signing_secret_file = "/run/secrets/mail_signing"
+public_url = "https://mail.acme.example"     # publish /widget/ only; the actions stay private
+```
+
+Members get the form (their sends wait for an owner), guests a read-only view with **Request access**, people without a
+role nothing; owners also set the space's mailbox there, through the API (write-only).
+
 ## What it shows
 
 - **Signature**: `Stroma-Signature: t=…,v1=…` (HMAC-SHA256 of `"<t>." + body`), checked before anything else; a

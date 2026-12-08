@@ -15,7 +15,7 @@ crates/
                    0011_requests 0012_held_calls 0013_capabilities; pg_store.rs, ancestors.rs,
                    locks.rs (advisory lock per root), outbox.rs (cursor per subscriber)
   stroma-actions/  catalog.rs, descriptor.rs, pipeline.rs, executor.rs (builtin),
-                   held.rs (held calls: decisions, resume, expiry), journal.rs, ports/{authorizer,gate,access}.rs
+                   held.rs (held calls: decisions, resume, expiry), journal.rs, ports/{authorizer,gate,access,widgets}.rs
   stroma-matrix/   transport/{mod,appservice}.rs (+ bot.rs later), events.rs,
                    projection/{hydrate,space_links,membership,reconcile}.rs, adopt.rs,
                    dm_commands.rs, levels.rs
@@ -23,22 +23,25 @@ crates/
                    (evaluation over Postgres), store/{mem,pg}.rs (roles, visibility, log, mirror),
                    authorizer.rs, executor.rs (role.*, space.set_visibility), tuples.rs (writer),
                    rooms.rs (membership from roles), impacts.rs, import.rs (v0 levels), compare.rs, fga.rs
-  stroma-api/      routes/{nodes,tree,actions,preview,kinds}.rs, auth/openid.rs, openapi.rs
+  stroma-api/      routes/{nodes,tree,actions,preview,kinds}.rs, auth/openid.rs, openapi.rs, widgets.rs (Tree, SDK),
+                   cors.rs (the widgets' origins)
   stroma-daemon/   main.rs, config.rs, wiring.rs (chooses implementations), workers.rs, health.rs
   stroma-cli/      the `stroma` command
   stroma-requests/ trust.rs (rule R3), request.rs (lifecycle, names, journal lines), store.rs (rooms,
                    request_log, identities), gate.rs (device-only actions), vouch.rs (member.vouch),
                    device.rs (MSC4190 device, loopback proxy), client.rs (matrix-sdk device), verify.rs (page)
   stroma-approval/ gate.rs (Hold for the model's approvals), flow.rs (format stroma.flow.v1), rules.rs (rules,
-                   flows, delays), runner.rs (plays the flows: ask, remind, notify, expire, cancel)
+                   flows, delays), runner.rs (plays the flows: ask, remind, notify, expire, cancel), access.rs
+                   (access.request: the holders of grant told)
   stroma-capabilities/ manifest.rs (capability.toml), registry.rs, executor.rs (HTTP, signed), mgmt.rs
                    (capability.enable/disable, account.set/connect), gate.rs (enabled here or above, reads), resolve.rs
                    (nearest installation, instances), seal.rs (sealed accounts), sign.rs (HMAC signature), store.rs
-                   (installs, accounts: Postgres, memory), impacts.rs (secrets), relay.rs (webhooks), oauth.rs, api.rs
+                   (installs, accounts: Postgres, memory), impacts.rs (secrets), relay.rs (webhooks), oauth.rs, api.rs,
+                   widgets.rs (the widgets of capabilities, for the projection)
   stroma-mcp/ (10)
 kinds/           simple.yaml, organyzm.yaml
 schemas/         state events, actions, flows, API (Apache-2.0)
-widgets/tree/    "Tree" widget          widgets/sdk/ (08)    sdk/ (09)
+widgets/tree/    "Tree" widget          widgets/sdk/ (@stroma/widget-sdk)    sdk/ (09)
 deploy/          daemon configuration, registration example
 bench/           end-to-end series (run on the VPS)
 docs/            architecture.md, events.md, api.md, ECARTS.md, adr/
@@ -54,7 +57,9 @@ power-level Authorizer, since replaced), `stroma-api` (`/_stroma/v0`, OpenID sig
 Done (stroma-04): `stroma-authz`, the model and its two outputs (OpenFGA tuples, room membership), see
 `authz.md`. Done (stroma-05): `stroma-requests`, requests from devices, see `requests.md`. Done (stroma-06): held calls in
 `stroma-actions` and `stroma-approval`, human approval, see `approval.md`. Done (stroma-07): `stroma-capabilities`, actions
-on the outside world served by signed HTTP endpoints, with their accounts, see `capabilities.md`. Crates marked with a number are created by that chantier, not before. See also `events.md` and
+on the outside world served by signed HTTP endpoints, with their accounts, see `capabilities.md`. Done (stroma-08):
+`widgets/sdk` (`@stroma/widget-sdk`), the widgets of capabilities in the rooms, the Tree widget on the SDK, see
+`widgets.md`. Crates marked with a number are created by that chantier, not before. See also `events.md` and
 `api.md`.
 
 ## Dependency direction
@@ -130,7 +135,8 @@ a Gate answering Hold; a flow orchestrates, it never makes a decision.
 - **Changes** (`stroma-graph/src/change.rs`, `CHANGE_FORMAT_VERSION` = 1): `node.created`,
   `node.renamed`, `node.parent_added`, `node.parent_removed`, `node.moved` (with ancestors gained
   and lost), `node.archived`, `node.restored`, `node.kind_changed`, `node.hydration_requested`,
-  `node.room_attached`; each with `v`, `at_ms`, `call_id`, `actor`. Subscribers read them with a
+  `node.room_attached`, `node.capability_changed` (stroma-08: a capability enabled or disabled on a node); each with
+  `v`, `at_ms`, `call_id`, `actor`. Subscribers read them with a
   cursor of their own (`ChangeFeed`: subscribe, poll, ack, rewind).
 - **Preview** `{ structure, impacts[] }`: the action is executed and rolled back, so the structure
   is exact; impacts come from the `ImpactProvider` (stroma-authz: `access.gained|lost`,
@@ -150,8 +156,9 @@ a Gate answering Hold; a flow orchestrates, it never makes a decision.
 - **Projection** (`projection/`): the `projection` subscriber of the outbox. `hydrate.rs` creates rooms (v12, by
   `@stroma`, power levels of spike stroma-00, invite-only) and attaches them (`node.room_attached`);
   `sync_node` brings a room in line (node state, name, power levels, read-only when archived, links in
-  `space_links.rs`, widget, members and moderators from the model in `membership.rs`), writing only what differs: replaying a change writes
-  nothing twice. Rooms hang under the nearest ancestor that has a space (`topology.rs`).
+  `space_links.rs`, widgets: the Tree and those of the capabilities holding there, from the `Widgets` port answered by
+  stroma-capabilities; members and moderators from the model in `membership.rs`), writing only what differs: replaying a change writes
+  nothing twice. Command rooms get the Tree and every capability's widget, without a space. Rooms hang under the nearest ancestor that has a space (`topology.rs`).
 - **Reconciliation** (`projection/reconcile.rs`): the same comparison over every room, at start-up, every
   `graph.reconcile_interval_secs` and on any structure event from someone else; findings recorded
   (`reconcile_findings`): **fixed**, or **reported** when `@stroma` may not correct (adopted rooms).

@@ -191,6 +191,7 @@ async fn serve(config: Config) -> std::io::Result<()> {
             HttpOpenId::new(config.openid.servers.clone()).map_err(std::io::Error::other)?,
         ),
         public_url: config.api.public_url.clone(),
+        cors_origins: config.api.cors_origins.clone(),
         session_ttl: Duration::from_secs(config.api.session_ttl_secs),
         authz: authz.clone(),
         requests: requests.as_ref().map(|(w, _)| w.clone()),

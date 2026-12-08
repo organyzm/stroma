@@ -108,6 +108,8 @@ struct RawCapService {
     url: String,
     signing_secret: Option<Secret>,
     signing_secret_file: Option<PathBuf>,
+    /// Where browsers reach the service's public files (its widget).
+    public_url: Option<String>,
     oauth: Option<RawOAuth>,
 }
 
@@ -168,6 +170,9 @@ pub struct CapServiceConfig {
     pub url: String,
     /// Shared with the capability, which checks `Stroma-Signature` with it.
     pub signing_secret: Secret,
+    /// Where browsers reach the service's public files: a relative `[widget] url`
+    /// of its manifest is resolved against it (stroma-08).
+    pub public_url: Option<String>,
     pub oauth: Option<CapOAuthConfig>,
 }
 
@@ -217,6 +222,9 @@ impl RawCapabilities {
                 ));
             }
             validate_url(&format!("{key}.url"), &s.url)?;
+            if let Some(u) = &s.public_url {
+                validate_url(&format!("{key}.public_url"), u)?;
+            }
             let signing_secret = secret(
                 env,
                 "",
@@ -275,6 +283,7 @@ impl RawCapabilities {
                 manifest,
                 url: s.url.trim_end_matches('/').to_owned(),
                 signing_secret,
+                public_url: s.public_url.map(|u| u.trim_end_matches('/').to_owned()),
                 oauth,
             });
         }
@@ -544,6 +553,10 @@ pub struct ApiConfig {
     /// Lifetime of a session obtained with an OpenID token, in seconds.
     #[serde(default = "default_session_ttl")]
     pub session_ttl_secs: u64,
+    /// Origins (`https://host[:port]`) allowed to call the API from a browser,
+    /// besides the widgets of the capabilities (added from their manifests).
+    #[serde(default)]
+    pub cors_origins: Vec<String>,
 }
 
 impl Default for ApiConfig {
@@ -551,6 +564,7 @@ impl Default for ApiConfig {
         Self {
             public_url: None,
             session_ttl_secs: default_session_ttl(),
+            cors_origins: Vec::new(),
         }
     }
 }
@@ -812,6 +826,16 @@ impl Config {
         if let Some(url) = &api.public_url {
             validate_url("api.public_url", url)?;
             api.public_url = Some(url.trim_end_matches('/').to_owned());
+        }
+        for o in &mut api.cors_origins {
+            validate_url("api.cors_origins", o)?;
+            let trimmed = o.trim_end_matches('/').to_owned();
+            if trimmed.matches('/').count() > 2 {
+                return err(format!(
+                    "api.cors_origins: {o:?} is not an origin (scheme://host[:port])"
+                ));
+            }
+            *o = trimmed;
         }
         if api.session_ttl_secs == 0 {
             return err("api.session_ttl_secs must be at least 1");

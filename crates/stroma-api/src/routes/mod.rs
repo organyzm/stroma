@@ -36,6 +36,7 @@ pub fn router(state: ApiState) -> Router {
         .route(&p("/can"), get(can::can))
         .route(&p("/openapi.json"), get(openapi::openapi))
         .route(&p("/widgets/tree/{file}"), get(widgets::tree_file))
+        .route(&p("/widgets/sdk/{file}"), get(widgets::sdk_file))
         .with_state(state)
 }
 
@@ -115,6 +116,10 @@ pub struct OpenIdLogin {
     pub token_type: Option<String>,
     #[serde(default)]
     pub expires_in: Option<u64>,
+    /// Who the client expects the token to belong to (a widget sends the
+    /// `$matrix_user_id` its client gave it): another account is refused.
+    #[serde(default)]
+    pub user_id: Option<String>,
 }
 
 async fn login(State(state): State<ApiState>, Json(body): Json<OpenIdLogin>) -> Response {
@@ -130,6 +135,18 @@ async fn login(State(state): State<ApiState>, Json(body): Json<OpenIdLogin>) -> 
         .verify(&body.access_token, &body.matrix_server_name)
         .await
     {
+        Ok(user) if body.user_id.as_deref().is_some_and(|u| u != user.as_str()) => {
+            tracing::warn!(user = %user, expected = body.user_id.as_deref().unwrap_or_default(),
+                "OpenID token of another account refused");
+            error(
+                StatusCode::UNAUTHORIZED,
+                "openid_mismatch",
+                format!(
+                    "this token belongs to {user}, not to {}: sign in again in your own client",
+                    body.user_id.as_deref().unwrap_or_default()
+                ),
+            )
+        }
         Ok(user) => {
             tracing::info!(user = %user, "signed in with OpenID");
             let token = state.sessions.issue(Actor::person(user.clone()));

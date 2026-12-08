@@ -10,6 +10,12 @@ account = "space"
 [secrets]
 smtp_url = "smtp://[user:password@]host[:port] (smtps:// for TLS from the start)"
 
+# Its screen in the rooms of the spaces where it is enabled (stroma-08): served by server.py, at the service's public
+# URL (`public_url` of its entry in Stroma's configuration). It signs in as the person and calls Stroma's API.
+[widget]
+url = "widget/index.html"
+name = "E-mail"
+
 [actions.send]
 summary = "Send an e-mail."
 # Members may ask to e-mail the client...

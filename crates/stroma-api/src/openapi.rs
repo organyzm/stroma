@@ -69,6 +69,12 @@ pub fn document() -> Value {
         "The Tree widget (index.html)",
         false,
     );
+    add(
+        p("/widgets/sdk/{file}"),
+        "get",
+        "The widget SDK, @stroma/widget-sdk (index.js, index.d.ts), to any origin",
+        false,
+    );
     json!({
         "openapi": "3.1.0",
         "info": { "title": "Stroma API", "version": "0", "license": { "name": "Apache-2.0" } },

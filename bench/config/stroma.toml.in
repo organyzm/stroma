@@ -61,6 +61,8 @@ relay_tick_secs = 2
 manifest = "/config/capabilities/mail.toml"
 url = "http://capability-send-email:8090"
 signing_secret_file = "/config/capability_mail_signing"
+# Its widget (stroma-08), published by Traefik at mail.<domain>/widget/ only.
+public_url = "https://mail.${STROMA_BENCH_DOMAIN}"
 
 [[capabilities.services]]
 manifest = "/config/capabilities/echo.toml"

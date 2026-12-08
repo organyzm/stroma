@@ -16,6 +16,8 @@
 //!   would use; never a value).
 //! - [`relay`]: changes of the graph relayed to subscribed capabilities by
 //!   signed webhooks.
+//! - [`widgets`]: the widgets of capabilities, in the rooms of the spaces
+//!   where they are enabled and in the command rooms (stroma-08).
 //! - [`api`]: `/_stroma/v0/capabilities`, `/_stroma/v0/accounts` (OAuth
 //!   connection of per-user accounts).
 //!
@@ -36,6 +38,7 @@ pub mod resolve;
 pub mod seal;
 pub mod sign;
 pub mod store;
+pub mod widgets;
 
 pub use executor::HttpExecutor;
 pub use gate::CapabilityGate;
@@ -48,6 +51,7 @@ pub use relay::Relay;
 pub use seal::Sealer;
 pub use sign::Signer;
 pub use store::{CapStore, Install, MemCapStore, PgCapStore, SealedAccount, SecretScope};
+pub use widgets::CapabilityWidgets;
 
 /// An HTTP client (rustls with the ring provider, installed once).
 #[allow(deprecated)] // ring: see stroma_matrix::transport::client::install_tls

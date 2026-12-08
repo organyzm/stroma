@@ -26,10 +26,7 @@ use serde_json::{Value, json};
 use stroma_actions::Pipeline;
 use stroma_graph::{Actor, RoomId, UserId};
 
-use crate::events::{
-    STRUCTURE_TYPES, TREE_WIDGET_ID, WIDGET_LAYOUT_TYPE, WIDGET_TYPE, is_stroma_type,
-    widget_content, widget_layout,
-};
+use crate::events::{STRUCTURE_TYPES, is_stroma_type};
 use crate::projection::{membership, reconcile};
 use crate::{MatrixCtx, SyncError, dm_commands};
 
@@ -190,23 +187,14 @@ impl Inbound {
             .set_command_room(room, &user)
             .await
             .map_err(SyncError::Other)?;
-        if let Some(url) = &self.ctx.public_url {
-            // In a direct message the invitee usually has the same level as
-            // the creator; if not, the widget is simply not added.
-            let content = widget_content(url, "", self.ctx.matrix.me());
-            if self
-                .ctx
-                .matrix
-                .put_state(room, WIDGET_TYPE, TREE_WIDGET_ID, &content)
-                .await
-                .is_ok()
-            {
-                let _ = self
-                    .ctx
-                    .matrix
-                    .put_state(room, WIDGET_LAYOUT_TYPE, "", &widget_layout())
-                    .await;
+        // The Tree and the capabilities' widgets (D24). In a direct message the
+        // invitee usually has the same level as the creator; if not, the
+        // widgets are simply not added.
+        if let Err(e) = crate::projection::sync_command_room(&self.ctx, room).await {
+            if e.is_transient() {
+                return Err(e);
             }
+            tracing::info!(room = %room, error = %e, "command room: no widget");
         }
         let mut body =
             String::from("Hello, I am Stroma. Send !help for the commands, !tree for the tree.");

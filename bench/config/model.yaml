@@ -16,3 +16,6 @@ approvals:
   space.rename: {by: manage, params: {remind_after: 20s, expire_after: 75s}}
   # A test flow that tries to approve (flow-decides.yaml): the core refuses it.
   space.set_kind: {by: manage, flow: bench/decides}
+# Only from a checked device (stroma-08, WIDGETS series): asked from a widget or the API, it waits for the person's
+# confirmation from their own verified device.
+device: [space.set_visibility]

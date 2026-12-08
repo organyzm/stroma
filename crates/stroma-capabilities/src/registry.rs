@@ -27,6 +27,22 @@ pub struct Service {
 #[derive(Debug, Clone, Default)]
 pub struct Registry {
     services: BTreeMap<String, Arc<Service>>,
+    /// Where browsers reach a capability's public files (its widget), by name.
+    public_urls: BTreeMap<String, String>,
+}
+
+/// A capability's widget as browsers reach it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WidgetDecl {
+    pub capability: String,
+    /// Absolute URL of its page (without the parameters Stroma adds).
+    pub url: String,
+    pub name: String,
+}
+
+/// Whether a URL is absolute (`http://` or `https://`).
+fn is_absolute(url: &str) -> bool {
+    url.starts_with("https://") || url.starts_with("http://")
 }
 
 impl Registry {
@@ -41,6 +57,53 @@ impl Registry {
         }
         self.services.insert(name, Arc::new(service));
         Ok(())
+    }
+
+    /// Where browsers reach the public files of capability `name` (its
+    /// widget's relative URL is resolved against it).
+    pub fn set_public_url(&mut self, name: &str, url: &str) {
+        self.public_urls
+            .insert(name.to_owned(), url.trim_end_matches('/').to_owned());
+    }
+
+    /// The widget of a capability, if its manifest declares one that browsers
+    /// can reach: an absolute `[widget] url`, or a relative one resolved
+    /// against the service's `public_url`.
+    pub fn widget_of(&self, name: &str) -> Option<WidgetDecl> {
+        let s = self.services.get(name)?;
+        let (url, title) = s.manifest.widget.as_ref()?;
+        let url = if is_absolute(url) {
+            url.clone()
+        } else {
+            let base = self.public_urls.get(name)?;
+            format!("{base}/{}", url.trim_start_matches('/'))
+        };
+        Some(WidgetDecl {
+            capability: name.to_owned(),
+            url,
+            name: title.clone().unwrap_or_else(|| s.manifest.summary.clone()),
+        })
+    }
+
+    /// Every widget browsers can reach, by capability name.
+    pub fn widgets(&self) -> Vec<WidgetDecl> {
+        self.services
+            .keys()
+            .filter_map(|n| self.widget_of(n))
+            .collect()
+    }
+
+    /// Origins of the widgets (scheme, host and port): the API answers their
+    /// cross-origin calls (CORS).
+    pub fn widget_origins(&self) -> Vec<String> {
+        let mut out: Vec<String> = self
+            .widgets()
+            .iter()
+            .filter_map(|w| origin_of(&w.url))
+            .collect();
+        out.sort();
+        out.dedup();
+        out
     }
 
     pub fn get(&self, name: &str) -> Option<&Arc<Service>> {
@@ -82,11 +145,94 @@ impl Registry {
             .collect()
     }
 
-    /// What the API lists.
+    /// What the API lists (with the widget's reachable URL, when there is one).
     pub fn describe(&self) -> Vec<Value> {
         self.services
             .values()
-            .map(|s| s.manifest.describe())
+            .map(|s| {
+                let mut v = s.manifest.describe();
+                if let Some(w) = self.widget_of(&s.manifest.name) {
+                    v["widget"] = serde_json::json!({ "url": w.url, "name": w.name });
+                }
+                v
+            })
             .collect()
+    }
+}
+
+/// `https://host[:port]` of an absolute URL.
+pub fn origin_of(url: &str) -> Option<String> {
+    let (scheme, rest) = url.split_once("://")?;
+    let host = rest.split(['/', '?', '#']).next()?;
+    if host.is_empty() || !(scheme == "https" || scheme == "http") {
+        return None;
+    }
+    Some(format!("{scheme}://{host}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Manifest;
+
+    fn service(widget: &str) -> Service {
+        let m = Manifest::from_toml(&format!(
+            "name = \"mail\"\nsummary = \"Mail\"\n[widget]\n{widget}\n[actions.send]\n[actions.send.input]\nto = \"email\"\n"
+        ))
+        .unwrap();
+        Service {
+            manifest: m,
+            url: "http://mail:8090".into(),
+            signer: crate::Signer::new(b"0123456789abcdef0123456789abcdef"),
+            oauth: None,
+        }
+    }
+
+    #[test]
+    fn widget_urls_are_absolute_or_resolved_against_the_public_url() {
+        let mut r = Registry::new();
+        r.add(service("url = \"widget/index.html\"\nname = \"E-mail\""))
+            .unwrap();
+        assert_eq!(
+            r.widget_of("mail"),
+            None,
+            "relative without a public URL: none"
+        );
+        r.set_public_url("mail", "https://mail.acme.example/");
+        let w = r.widget_of("mail").unwrap();
+        assert_eq!(w.url, "https://mail.acme.example/widget/index.html");
+        assert_eq!(w.name, "E-mail");
+        assert_eq!(
+            r.widget_origins(),
+            vec!["https://mail.acme.example".to_owned()]
+        );
+        assert_eq!(
+            r.describe()[0]["widget"]["url"],
+            "https://mail.acme.example/widget/index.html"
+        );
+
+        let mut r = Registry::new();
+        r.add(service("url = \"https://w.other.example:8443/mail/\""))
+            .unwrap();
+        let w = r.widget_of("mail").unwrap();
+        assert_eq!(w.name, "Mail", "the summary when the widget has no name");
+        assert_eq!(
+            r.widget_origins(),
+            vec!["https://w.other.example:8443".to_owned()]
+        );
+    }
+
+    #[test]
+    fn origins() {
+        assert_eq!(
+            origin_of("https://a.example/x?y"),
+            Some("https://a.example".into())
+        );
+        assert_eq!(
+            origin_of("http://a.example:8080"),
+            Some("http://a.example:8080".into())
+        );
+        assert_eq!(origin_of("ftp://a.example/"), None);
+        assert_eq!(origin_of("widget/index.html"), None);
     }
 }

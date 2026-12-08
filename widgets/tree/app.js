@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The Tree widget: the whole tree of spaces, create, drag and drop with a preview, archive, change kind, open.
-// Every change is an action of /_stroma/v0 (the single write path), signed in with the person's OpenID token.
-import { allowedKinds, canDrop, canOpen, describeChange, kindLabel, widgetParams } from "./model.js";
-import { WidgetApi } from "./widget-api.js";
+// Every change is an action of /_stroma/v0 (the single write path), signed in with the person's OpenID token
+// through the widget SDK (@stroma/widget-sdk, served next to this widget).
+import { allowedKinds, canDrop, canOpen, describeChange, kindLabel } from "./model.js";
+import { connect, widgetParams } from "../sdk/index.js";
 
-const API = new URL("../../", import.meta.url).pathname.replace(/\/$/, ""); // /_stroma/v0
+const API = new URL("../../", import.meta.url).href.replace(/\/$/, ""); // <origin>/_stroma/v0
 const params = widgetParams(location.search);
 const $ = (id) => document.getElementById(id);
-const state = { token: null, kinds: null, all: [], rows: [], selected: null, drag: -1, pending: null, createUnder: null, showArchived: false };
+const state = { session: null, kinds: null, all: [], rows: [], selected: null, drag: -1, pending: null, createUnder: null, showArchived: false };
 
 function status(text, error = false) {
   const el = $("status");
@@ -15,34 +16,14 @@ function status(text, error = false) {
   el.classList.toggle("error", error);
 }
 
-async function api(method, path, body) {
-  const res = await fetch(API + path, {
-    method,
-    headers: { "Content-Type": "application/json", ...(state.token ? { Authorization: `Bearer ${state.token}` } : {}) },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw Object.assign(new Error(json.error || res.statusText), { code: json.code, status: res.status });
-  return json;
+function api(method, path, body) {
+  return state.session.request(method, path, body);
 }
 
 async function signIn() {
-  if (window.parent === window || !params.widgetId) throw new Error("open this widget in a Matrix client");
-  const origin = params.parentUrl ? new URL(params.parentUrl).origin : "*";
-  const widget = new WidgetApi({ widgetId: params.widgetId, origin }).start();
-  state.widget = widget;
-  // The client answers requests only once capabilities are agreed (notify_capabilities).
-  await Promise.race([widget.ready, new Promise((r) => setTimeout(r, 15000))]);
-  let openid;
-  try {
-    openid = await widget.getOpenId();
-  } catch (e) {
-    await new Promise((r) => setTimeout(r, 2000));
-    openid = await widget.getOpenId();
-  }
-  const session = await api("POST", "/login/openid", openid);
-  state.token = session.token;
-  $("who").textContent = session.user_id;
+  state.session = await connect({ api: API, params });
+  $("who").textContent = state.session.userId;
+  document.body.dataset.user = state.session.userId;
 }
 
 async function loadTree() {
@@ -240,9 +221,13 @@ async function main() {
     state.kinds = await api("GET", "/kinds");
     await loadTree();
     status("");
+    document.body.dataset.state = "ready";
+    document.body.dataset.rows = String(state.all.length);
     const focus = document.querySelector(".node.focus");
     if (focus) focus.scrollIntoView({ block: "center" });
   } catch (e) {
+    document.body.dataset.state = "error";
+    document.body.dataset.code = e.code ?? "";
     status(e.message, true);
   }
 }

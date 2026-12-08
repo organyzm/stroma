@@ -1,0 +1,37 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* The e-mail widget: same quiet palette as the Tree widget (third-party context: Element's light theme first). */
+:root {
+  --ink: #17191c; --muted: #737d8c; --line: #e3e8f0; --surface: #ffffff; --hover: #f4f6fa;
+  --accent: #0dbd8b; --accent-ink: #ffffff; --danger: #d1394f; --note: #fff8e6;
+  font: 14px/1.4 Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: var(--ink); background: var(--surface);
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; padding-bottom: 40px; }
+.bar { display: flex; align-items: baseline; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.title { font-weight: 600; font-size: 15px; }
+.place { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.who { color: var(--muted); font-size: 12px; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.form, .pick { display: grid; grid-template-columns: 88px 1fr; gap: 8px 10px; align-items: center; padding: 12px 14px; }
+.form label, .pick label { color: var(--muted); font-size: 13px; }
+.form h2 { grid-column: 1 / -1; font-size: 13px; font-weight: 600; margin: 0; }
+.form .row, .form p { grid-column: 1 / -1; }
+.account { border-top: 1px solid var(--line); background: var(--hover); }
+.row { display: flex; align-items: center; gap: 10px; justify-content: space-between; }
+input, select, textarea { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); width: 100%; }
+textarea { resize: vertical; }
+input:disabled, select:disabled, textarea:disabled { background: var(--hover); color: var(--muted); }
+button { font: inherit; border: 0; border-radius: 8px; padding: 6px 14px; background: var(--accent); color: var(--accent-ink); cursor: pointer; white-space: nowrap; }
+button.ghost { background: transparent; color: var(--ink); border: 1px solid var(--line); }
+button:disabled { opacity: .5; cursor: default; }
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.banner { display: flex; align-items: center; gap: 10px; justify-content: space-between; margin: 0; padding: 10px 14px; background: var(--note); border-bottom: 1px solid var(--line); }
+.muted { color: var(--muted); }
+.small { font-size: 12px; }
+.status { position: fixed; left: 14px; right: 14px; bottom: 8px; margin: 0; font-size: 12px; color: var(--muted); }
+.status.error { color: var(--danger); }
+@media (max-width: 420px) {
+  .form, .pick { grid-template-columns: 1fr; }
+  .who { display: none; }
+}

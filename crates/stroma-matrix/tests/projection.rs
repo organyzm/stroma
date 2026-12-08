@@ -62,6 +62,7 @@ fn world() -> World {
         public_url: Some("https://stroma.example.org".into()),
         // Alice owns everything: invited everywhere, moderator everywhere.
         access: Arc::new(StaticAccess::new(&[ALICE], &[ALICE])),
+        widgets: Arc::new(stroma_actions::NoWidgets),
     };
     let authorizer = OnlyAlice;
     let pipeline = Arc::new(

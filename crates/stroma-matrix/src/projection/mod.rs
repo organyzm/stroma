@@ -28,8 +28,9 @@ use stroma_graph::ports::store::{ChangeFeed, FeedStart};
 use stroma_graph::{Change, ChangeEvent, Hydration, NodeKey, RoomId, RoomOrigin};
 
 use crate::events::{
-    NodeState, TREE_WIDGET_ID, WIDGET_LAYOUT_TYPE, WIDGET_TYPE, kinds_type, node_type,
-    power_levels, power_levels_drift, users_of, widget_content, widget_layout,
+    NodeState, TREE_WIDGET_ID, WIDGET_LAYOUT_TYPE, WIDGET_TYPE, capability_widget_content,
+    kinds_type, node_type, power_levels, power_levels_drift, users_of, widget_content,
+    widget_layout,
 };
 use crate::state::{Finding, Outcome};
 use crate::transport::client::StateEvent;
@@ -108,6 +109,13 @@ impl Projection {
             ChangeEvent::NodeRenamed { key, .. } | ChangeEvent::KindChanged { key, .. } => {
                 sync_node(ctx, key).await?;
             }
+            ChangeEvent::CapabilityChanged { key, .. } => {
+                // It holds there and below: every room of the subtree may gain or lose its widget.
+                sync_node(ctx, key).await?;
+                for n in self.below_all(key).await? {
+                    sync_node(ctx, &n).await?;
+                }
+            }
             ChangeEvent::ParentAdded { key, .. }
             | ChangeEvent::ParentRemoved { key, .. }
             | ChangeEvent::NodeMoved { key, .. } => {
@@ -142,6 +150,18 @@ impl Projection {
         let out = topology::top_hydrated(tx.as_mut(), &kinds, key, true).await?;
         tx.rollback().await?;
         Ok(out.into_iter().map(|n| n.key).collect())
+    }
+
+    /// Every node below `key` that has a room, at any depth.
+    async fn below_all(&self, key: &NodeKey) -> Result<Vec<NodeKey>, SyncError> {
+        let mut tx = self.ctx.store.begin().await?;
+        let out = tx.nodes_below(key).await?;
+        tx.rollback().await?;
+        Ok(out
+            .into_iter()
+            .filter(|n| matches!(n.hydration, Hydration::Ready { .. }))
+            .map(|n| n.key)
+            .collect())
     }
 
     async fn below(&self, key: &NodeKey) -> Result<Vec<NodeKey>, SyncError> {
@@ -210,6 +230,100 @@ impl Writer<'_> {
 
 pub(crate) fn find<'s>(state: &'s [StateEvent], t: &str, k: &str) -> Option<&'s StateEvent> {
     state.iter().find(|e| e.event_type == t && e.state_key == k)
+}
+
+/// The widgets of a command room (direct message with Stroma, D24): the Tree
+/// and the widgets of every capability offering one (no node: the widget lets
+/// the person pick a space). Writes only what differs; when Stroma may not
+/// write there (the person kept the power), nothing is added.
+pub async fn sync_command_room(ctx: &MatrixCtx, room: &RoomId) -> Result<usize, SyncError> {
+    let Some(url) = &ctx.public_url else {
+        return Ok(0);
+    };
+    let me = ctx.matrix.me();
+    let state = ctx.matrix.room_state(room).await?;
+    let caps = ctx.widgets.everywhere();
+    let mut want: Vec<(String, Value)> =
+        vec![(TREE_WIDGET_ID.to_owned(), widget_content(url, "", me))];
+    want.extend(
+        caps.iter()
+            .map(|s| (s.id.clone(), capability_widget_content(s, me))),
+    );
+    for e in state.iter().filter(|e| {
+        e.event_type == WIDGET_TYPE
+            && e.state_key
+                .starts_with(stroma_actions::CAPABILITY_WIDGET_PREFIX)
+            && e.content.as_object().is_some_and(|o| !o.is_empty())
+            && !caps.iter().any(|s| s.id == e.state_key)
+    }) {
+        want.push((e.state_key.clone(), json!({})));
+    }
+    let mut written = 0;
+    for (id, content) in &want {
+        if find(&state, WIDGET_TYPE, id).map(|e| &e.content) != Some(content) {
+            if let Err(e) = ctx.matrix.put_state(room, WIDGET_TYPE, id, content).await {
+                if e.is_transient() {
+                    return Err(e.into());
+                }
+                tracing::info!(room = %room, widget = %id, error = %e, "command room: widget not written");
+                return Ok(written);
+            }
+            written += 1;
+        }
+    }
+    let ids: Vec<&str> = caps.iter().map(|c| c.id.as_str()).collect();
+    let layout = widget_layout(&ids);
+    if find(&state, WIDGET_LAYOUT_TYPE, "").map(|e| &e.content) != Some(&layout) {
+        ctx.matrix
+            .put_state(room, WIDGET_LAYOUT_TYPE, "", &layout)
+            .await?;
+        written += 1;
+    }
+    Ok(written)
+}
+
+/// The capability widgets of a room brought in line with `want`: each one
+/// added or corrected, and any other capability widget removed (empty
+/// content: how clients remove a widget). Other widgets are left alone.
+pub(crate) async fn sync_capability_widgets(
+    w: &mut Writer<'_>,
+    room_id: &RoomId,
+    state: &[StateEvent],
+    want: &[stroma_actions::WidgetSpec],
+    me: &stroma_graph::UserId,
+) -> Result<(), SyncError> {
+    for spec in want {
+        let content = capability_widget_content(spec, me);
+        if find(state, WIDGET_TYPE, &spec.id).map(|e| &e.content) != Some(&content) {
+            w.put(
+                room_id,
+                "widget",
+                format!("{} widget", spec.capability),
+                WIDGET_TYPE,
+                &spec.id,
+                &content,
+            )
+            .await?;
+        }
+    }
+    for e in state.iter().filter(|e| {
+        e.event_type == WIDGET_TYPE
+            && e.state_key
+                .starts_with(stroma_actions::CAPABILITY_WIDGET_PREFIX)
+            && e.content.as_object().is_some_and(|o| !o.is_empty())
+            && !want.iter().any(|s| s.id == e.state_key)
+    }) {
+        w.put(
+            room_id,
+            "widget",
+            format!("{} removed", e.state_key),
+            WIDGET_TYPE,
+            &e.state_key,
+            &json!({}),
+        )
+        .await?;
+    }
+    Ok(())
 }
 
 /// Brings the room of `key` in line with the graph. Nothing to do when the
@@ -337,6 +451,13 @@ async fn sync_room(ctx: &MatrixCtx, key: &NodeKey, members: bool) -> Result<Sync
                 .await?;
             }
         }
+        // The widgets of the capabilities that hold here (none in an archived room).
+        let caps = if archived {
+            Vec::new()
+        } else {
+            ctx.widgets.at(key).await.map_err(SyncError::Other)?
+        };
+        sync_capability_widgets(&mut w, &room_id, &state, &caps, ctx.matrix.me()).await?;
         if let Some(url) = &ctx.public_url {
             let want = widget_content(url, key.as_str(), ctx.matrix.me());
             if find(&state, WIDGET_TYPE, TREE_WIDGET_ID).map(|e| &e.content) != Some(&want) {
@@ -350,7 +471,8 @@ async fn sync_room(ctx: &MatrixCtx, key: &NodeKey, members: bool) -> Result<Sync
                 )
                 .await?;
             }
-            let layout = widget_layout();
+            let ids: Vec<&str> = caps.iter().map(|c| c.id.as_str()).collect();
+            let layout = widget_layout(&ids);
             if find(&state, WIDGET_LAYOUT_TYPE, "").map(|e| &e.content) != Some(&layout) {
                 w.put(
                     &room_id,

@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { allowedKinds, canDrop, canOpen, describeChange, subtreeKeys, widgetParams } from "../model.js";
+import { allowedKinds, canDrop, canOpen, describeChange, subtreeKeys } from "../model.js";
 
 const kinds = {
   kinds: {
@@ -54,9 +54,8 @@ test("previews are told in words", () => {
     "Dupont moves from Clients to the top level; rooms keep their IDs");
 });
 
-test("widget parameters ignore unfilled template variables", () => {
-  const p = widgetParams("?node=$matrix_room_id&widgetId=w1&parentUrl=https%3A%2F%2Felement.example");
-  assert.equal(p.node, null);
-  assert.equal(p.widgetId, "w1");
-  assert.equal(widgetParams("?node=k3x9z2").node, "k3x9z2");
+test("the widget is written on the widget SDK, served next to it", async () => {
+  const app = await readFile(new URL("../app.js", import.meta.url), "utf8");
+  assert.match(app, /from "\.\.\/sdk\/index\.js"/);
+  assert.doesNotMatch(app, /login\/openid/, "signing in is the SDK's");
 });

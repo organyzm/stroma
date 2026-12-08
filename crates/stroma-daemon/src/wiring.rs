@@ -51,6 +51,10 @@ use tokio::sync::Notify;
 use crate::{config::Config, inbox::PgInbox};
 
 /// Shared state of the health and application-service routes.
+/// How long a person has to confirm, from their own device, a device-only
+/// action asked from a session (a widget, the API): one hour.
+pub const CONFIRM_TTL_MS: i64 = 3_600_000;
+
 #[derive(Debug, Clone)]
 pub struct AppState {
     pub config: Arc<Config>,
@@ -79,6 +83,9 @@ pub struct Components {
     pub approval: Option<ApprovalWiring>,
     /// Capabilities (stroma-capabilities); `None`: none loaded.
     pub capabilities: Option<CapabilitiesWiring>,
+    /// Origins allowed to call the API from a browser besides the widgets of
+    /// capabilities (`[api] cors_origins`).
+    pub cors_origins: Vec<String>,
 }
 
 /// The parts of stroma-capabilities chosen by the daemon.
@@ -114,6 +121,9 @@ pub fn registry(config: &crate::config::CapabilitiesConfig) -> Result<Registry, 
                 )) as Arc<dyn stroma_capabilities::OAuthProvider>
             }),
         })?;
+        if let Some(u) = &s.public_url {
+            r.set_public_url(&s.manifest.name, u);
+        }
     }
     Ok(r)
 }
@@ -248,6 +258,12 @@ pub fn assemble(c: &Components, authorizer: Arc<dyn Authorizer>) -> Result<Assem
     if c.requests.is_some() {
         stroma_requests::vouch::register(&mut catalog).map_err(|e| e.to_string())?;
     }
+    stroma_approval::access::register(&mut catalog).map_err(|e| e.to_string())?;
+    // Messages to people (approvals, access requests): from Stroma's device.
+    let notifier: Arc<dyn Notifier> = match &c.requests {
+        Some(r) => Arc::new(DeviceNotifier(r.handle.clone())),
+        None => Arc::new(NoNotifier),
+    };
     if let Some(cw) = &c.capabilities {
         stroma_capabilities::mgmt::register(&mut catalog).map_err(|e| e.to_string())?;
         cw.registry
@@ -272,10 +288,17 @@ pub fn assemble(c: &Components, authorizer: Arc<dyn Authorizer>) -> Result<Assem
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let sessions = Sessions::new(c.session_ttl);
     let approval_gate = ApprovalGate::new(approval.policy.clone(), c.authz.clone(), clock.clone());
-    let mut gate: Arc<dyn Gate> = Arc::new(DeviceGate::new(
-        Arc::new(approval_gate),
-        c.authz.model().device.clone(),
-    ));
+    let mut device_gate = DeviceGate::new(Arc::new(approval_gate), c.authz.model().device.clone());
+    if c.requests.is_some() {
+        // Device-only actions asked from a session (a widget, the API): held until the
+        // person confirms from their own verified device (stroma-08).
+        device_gate = device_gate.confirm_with(stroma_requests::gate::Confirm {
+            flow: stroma_approval::flow::DEFAULT_FLOW.to_owned(),
+            ttl_ms: CONFIRM_TTL_MS,
+            clock: clock.clone(),
+        });
+    }
+    let mut gate: Arc<dyn Gate> = Arc::new(device_gate);
     let mut impacts: Arc<dyn ImpactProvider> = c.authz.clone();
     if let Some(cw) = &c.capabilities {
         gate = Arc::new(
@@ -301,6 +324,14 @@ pub fn assemble(c: &Components, authorizer: Arc<dyn Authorizer>) -> Result<Assem
         .executor(
             ExecutorRef(EXECUTOR.to_owned()),
             Arc::new(AuthzExecutor::new(c.authz.clone())),
+        )
+        .executor(
+            ExecutorRef(stroma_approval::access::EXECUTOR.to_owned()),
+            Arc::new(stroma_approval::AccessRequestExecutor::new(
+                c.authz.clone(),
+                c.store.clone(),
+                notifier.clone(),
+            )),
         )
         .impacts(impacts);
     if let Some(cw) = &c.capabilities {
@@ -348,6 +379,14 @@ pub fn assemble(c: &Components, authorizer: Arc<dyn Authorizer>) -> Result<Assem
         state: c.state.clone(),
         public_url: c.public_url.clone(),
         access: c.authz.clone(),
+        widgets: match (&c.capabilities, &c.public_url) {
+            (Some(cw), Some(url)) => Arc::new(stroma_capabilities::CapabilityWidgets::new(
+                cw.registry.clone(),
+                cw.store.clone(),
+                format!("{}{}", url.trim_end_matches('/'), stroma_api::API_PREFIX),
+            )),
+            _ => Arc::new(stroma_actions::NoWidgets),
+        },
     };
     let api_state = ApiState {
         pipeline: pipeline.clone(),
@@ -391,10 +430,14 @@ pub fn assemble(c: &Components, authorizer: Arc<dyn Authorizer>) -> Result<Assem
             r.verify_code.clone(),
         ));
     }
-    let notifier: Arc<dyn Notifier> = match &c.requests {
-        Some(r) => Arc::new(DeviceNotifier(r.handle.clone())),
-        None => Arc::new(NoNotifier),
-    };
+    // Cross-origin calls from the widgets of capabilities (their origins) and the configured ones.
+    let mut origins = c.cors_origins.clone();
+    if let Some(cw) = &c.capabilities {
+        origins.extend(cw.registry.widget_origins());
+    }
+    origins.sort();
+    origins.dedup();
+    let api = stroma_api::cors::with_cors(api, origins);
     let runner = Runner::new(
         pipeline.clone(),
         c.store.clone(),

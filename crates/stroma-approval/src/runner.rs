@@ -18,7 +18,7 @@ use async_trait::async_trait;
 use serde_json::{Value, json};
 use stroma_actions::{Clock, Decider, HeldError, Pipeline};
 use stroma_graph::ns::EVENT_NS;
-use stroma_graph::ports::held::{HeldCall, HeldState, Solicitation};
+use stroma_graph::ports::held::{Approver, HeldCall, HeldState, Solicitation};
 use stroma_graph::ports::store::{ChangeFeed, FeedStart, GraphStore};
 use stroma_graph::{ChangeEvent, NodeKey, UserId};
 
@@ -386,7 +386,16 @@ impl Runner {
             input.truncate(cut);
             input.push('…');
         }
+        let own = matches!(&h.by, Approver::User(u) if u == &h.actor.user) && !h.actor.is_agent();
         let body = match (kind, audience) {
+            // A device-only action asked from a session the homeserver alone vouches for (a widget, the API):
+            // the person confirms it from their own verified device.
+            (Kind::Solicit | Kind::Remind, Audience::Approvers) if own => format!(
+                "🔐 Confirm from this device: you asked {} on {place}: {input} from a session your homeserver alone vouches for (a widget, the API). Reply approve to run it, or reject (from a device of yours that Stroma verified). Without an answer it expires on {}. Call {}.",
+                h.action,
+                utc(h.expires_at_ms),
+                h.call_id
+            ),
             (Kind::Solicit | Kind::Remind, Audience::Approvers) => format!(
                 "{} {} asks {} on {place}: {input}. Reply approve or reject to this message (from a device of yours that Stroma verified). Without a decision it expires on {}. Call {}.",
                 if kind == Kind::Remind {
