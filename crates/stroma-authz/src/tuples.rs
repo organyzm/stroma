@@ -9,6 +9,8 @@
 //!
 //! Also here: root owners (the person who creates a root, or moves a node to
 //! the top level, becomes its owner when it has none; subscriber `owners`),
+//! and the creator's role of a kind (`creator:`: the person who creates a node
+//! of that kind gets that role there when she holds none given there),
 //! and whether OpenFGA is behind Postgres.
 
 use std::collections::BTreeSet;
@@ -42,6 +44,22 @@ impl Authz {
                     ChangeEvent::NodeCreated { node } if node.parents.is_empty() => {
                         node.key.clone()
                     }
+                    ChangeEvent::NodeCreated { node } => {
+                        let role = self.engine.kind_def(&node.kind).and_then(|d| d.creator);
+                        if let (Some(role), Some(actor)) = (role, &item.change.actor)
+                            && self
+                                .give_creator_role(
+                                    &node.key,
+                                    actor,
+                                    &role,
+                                    item.change.call_id.clone(),
+                                )
+                                .await?
+                        {
+                            done += 1;
+                        }
+                        continue;
+                    }
                     ChangeEvent::NodeMoved { key, to: None, .. } => key.clone(),
                     _ => continue,
                 };
@@ -54,6 +72,52 @@ impl Authz {
                 }
             }
             self.feed().ack(OWNERS, last).await?;
+        }
+    }
+
+    /// The role a kind gives to the person who creates a node of it
+    /// (`creator:`), unless she already holds a role given on that node.
+    async fn give_creator_role(
+        &self,
+        key: &NodeKey,
+        actor: &Actor,
+        role: &str,
+        call_id: Option<String>,
+    ) -> Result<bool, AuthzError> {
+        if !self.model().roles.contains_key(role) {
+            tracing::warn!(role, node = %key, "authz: the kind's creator role is not a role of the model");
+            return Ok(false);
+        }
+        let held = self
+            .store()
+            .grants_on(std::slice::from_ref(key))
+            .await?
+            .iter()
+            .any(|g| g.user == actor.user);
+        if held {
+            return Ok(false);
+        }
+        let w = Write::Grant {
+            node: key.clone(),
+            user: actor.user.clone(),
+            role: role.to_owned(),
+        };
+        let ctx = WriteCtx {
+            by: Some(actor.user.clone()),
+            call_id,
+            journal: None,
+            only_if_none: false,
+        };
+        match self.store().write(&w, &ctx).await {
+            Ok(c) => {
+                if c.is_some() {
+                    self.bump();
+                    self.wake.notify_waiters();
+                }
+                Ok(c.is_some())
+            }
+            Err(AuthzError::NotFound(_)) => Ok(false),
+            Err(e) => Err(e),
         }
     }
 

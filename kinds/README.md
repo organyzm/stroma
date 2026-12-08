@@ -23,6 +23,8 @@ kinds:
     archive: false      # never archived (default true)
     move: false         # never moved, given or losing a parent (default true)
     create: manage      # the permission asked on the parent to create one (default: the model's)
+    creator: owner      # a role of the model given there to who creates one, when she holds none given there
+                        # (default: none; the roots' creators are their owners anyway)
     redact: 50          # level to redact others' messages in its room (default 100: nobody; 50: its moderators)
     capabilities: [mail] # enabled on a node of this kind when it is created or takes this kind (default instance,
                         # no account: capability.enable or account.set gives one); a node's own row wins
@@ -35,7 +37,8 @@ lists it in `children` (or at the top level if `root: true`); adding a parent or
 new parent; changing a node's kind checks every parent and every existing child; `space.hydrate`
 is refused for `hydrate: never`; `unique`, `archive: false` and `move: false` are checked on create, move, add
 or remove a parent, change of kind and archive (codes `unique_kind`, `kind_fixed`). `create` is checked by the
-Authorizer (stroma-authz) on the parent of `space.create` and `space.adopt`.
+Authorizer (stroma-authz) on the parent of `space.create` and `space.adopt`; `creator` is given by stroma-authz
+(subscriber `owners`, journaled in `authz_log` with the call) once the node exists.
 
 `redact` is the `redact` of the power levels of the rooms Stroma creates (reconciled when the kind changes).
 `capabilities` are enabled by the subscriber `kind-capabilities` of stroma-capabilities (journaled as

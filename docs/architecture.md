@@ -146,7 +146,7 @@ a Gate answering Hold; a flow orchestrates, it never makes a decision.
   order and a subscriber's cursor never skips a change.
 - **Kinds** (`kinds/*.yaml`): room type, hydration (`always | on_demand | never`), allowed
   children, root, `encrypted`, and what an organisation needs (oz-stroma-02, 02b: `members`, `unique`,
-  `archive`, `move`, `create`, `redact`, `capabilities`, `share`; kinds/README.md). Checked under the lock on create, add parent, move and change of
+  `archive`, `move`, `create`, `creator`, `redact`, `capabilities`, `share`; kinds/README.md). Checked under the lock on create, add parent, move and change of
   kind (every parent and every child).
 - **Archive**: a node is effectively archived when it or an ancestor is; nothing is written in an
   archived subtree except restoring the archived node.

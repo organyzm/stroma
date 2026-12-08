@@ -86,6 +86,12 @@ pub struct KindDef {
     /// the model's for `space.create`, `contribute` in `stroma/default`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub create: Option<String>,
+    /// A role of the model given on the new node to the person who creates a
+    /// node of this kind, when she holds no role given there (e.g. `owner`: a
+    /// member who may create a project runs it and sees it below a private
+    /// parent; the roots' creators are their owners anyway).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub creator: Option<String>,
     /// Level needed to redact others' messages in a room Stroma created
     /// (`redact` of its power levels): 0 to 100, default 100 (nobody but
     /// Stroma); 50 lets the space's moderators do it.

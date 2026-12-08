@@ -490,3 +490,84 @@ async fn a_kind_may_ask_its_own_permission_to_be_created() {
     // Allowed: Alice manages Acme.
     call(&p, ALICE, "space.create", new(&acme)).await.unwrap();
 }
+
+#[tokio::test]
+async fn a_kind_may_give_a_role_to_who_creates_a_node_of_it() {
+    let mut s = common::mem();
+    let fake = FakeMatrix::new("@stroma:acme.example");
+    let matrix: Arc<dyn MatrixApi> = Arc::new(fake.clone());
+    let kinds = KindSet::from_yaml(
+        "name: any\nversion: 1\nkinds:\n  n: {room: space, hydrate: on_demand, root: true, children: [\"*\"], members: here, create: contribute, creator: owner}\n",
+    )
+    .unwrap();
+    let a = authz(&s, matrix, kinds);
+    let p = pipeline(&a, &s);
+    let acme = create(&mut s, ALICE, "Acme", None).await;
+    a.catch_up_owners().await.unwrap();
+    // Bob holds member on Acme only (scope here): he may create a node there, then owns it.
+    grant(&s, &acme, BOB, "member").await;
+    let out = call(
+        &p,
+        BOB,
+        "space.create",
+        json!({"name": "Site", "kind": "n", "parent": acme.to_string()}),
+    )
+    .await
+    .unwrap();
+    a.catch_up_owners().await.unwrap();
+    let id = out["node"].as_str().unwrap().to_owned();
+    let site = NodeKey::parse(id.rsplit('~').next().unwrap()).unwrap();
+    let roles = s
+        .authz
+        .grants_on(std::slice::from_ref(&site))
+        .await
+        .unwrap();
+    assert!(
+        roles
+            .iter()
+            .any(|g| g.user == user(BOB) && g.role == "owner"),
+        "{roles:?}"
+    );
+    // He runs it: renaming it asks manage there.
+    call(
+        &p,
+        BOB,
+        "space.rename",
+        json!({"node": site.to_string(), "name": "Website"}),
+    )
+    .await
+    .unwrap();
+    // Alice, owner of Acme (below), holds no role given on the new node: she gets owner there, once.
+    let out = call(
+        &p,
+        ALICE,
+        "space.create",
+        json!({"name": "Blog", "kind": "n", "parent": acme.to_string()}),
+    )
+    .await
+    .unwrap();
+    a.catch_up_owners().await.unwrap();
+    let id = out["node"].as_str().unwrap().to_owned();
+    let blog = NodeKey::parse(id.rsplit('~').next().unwrap()).unwrap();
+    let roles = s
+        .authz
+        .grants_on(std::slice::from_ref(&blog))
+        .await
+        .unwrap();
+    assert_eq!(
+        roles.iter().filter(|g| g.user == user(ALICE)).count(),
+        1,
+        "{roles:?}"
+    );
+    // Carla, without a role, creates nothing.
+    assert!(
+        call(
+            &p,
+            CARLA,
+            "space.create",
+            json!({"name": "X", "kind": "n", "parent": acme.to_string()})
+        )
+        .await
+        .is_err()
+    );
+}

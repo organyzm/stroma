@@ -11,6 +11,8 @@ may change formats, always with a migration and a note here.
 - **Bench**: an overlay may also bring the developer's capabilities and services (`compose.overlay.yaml`,
   `config/capabilities.toml`: signing secrets, manifests and service entries; a bench capability of the same name gives
   way), install hooks (`hooks/before-up.sh`, `hooks/after-up.sh`) and series of its own (`--series <name>`).
+- **Kinds**: `creator: <role>`, the role given on a new node to who creates it when she holds none given there (a
+  member who may create a project runs it and sees it below a private parent; oz-stroma-06).
 - **Bench**: a developer's web client in the overlay (`site/`), served at `https://app.<domain>` (compose service
   `site`), for the developer's own browser series (Organyzm's app on Stroma).
 
