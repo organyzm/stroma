@@ -596,6 +596,7 @@ async function mcpScenario() {
 //   {request: {action, input}}             sent from the device as a structured request; gives Stroma's answer
 //   {approve: call_id, decision?: reject}  a reply to Stroma's solicitation about that call (approve by default)
 // The data of each phase is the outcome of the previous step ({ready} first, then {answer}, {solicitation}, {error}).
+const STARTED = Date.now().toString(36);
 async function deviceScenario() {
   const user = PLAN.user;
   const room = PLAN.rooms[user];
@@ -614,7 +615,8 @@ async function deviceScenario() {
     facts.steps += 1;
     try {
       if (step.request) {
-        const id = "device-" + RUN + "-" + i;
+        // unique across the runs of one series (a request ID seen before gets the stored answer, never run again)
+        const id = "device-" + RUN + "-" + STARTED + "-" + i;
         await structured(c, room, ".request.v1", { id, action: step.request.action, input: step.request.input ?? {} },
           step.request.action);
         last = { answer: await answer(c, room, id, 90000) };
