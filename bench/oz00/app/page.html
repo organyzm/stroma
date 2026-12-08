@@ -1,0 +1,19 @@
+<!doctype html><meta charset="utf-8"><title>oz-stroma-00 — appli (wasm) et règle R3</title>
+<style>body{font:13px/1.45 ui-monospace,monospace;background:#0f1115;color:#d8dee9;margin:16px}h1{font-size:15px;color:#e5c07b}
+.ok{color:#98c379}.ko{color:#e06c75}pre{white-space:pre-wrap;word-break:break-all;margin:2px 0}</style>
+<h1>oz-stroma-00 — matrix-sdk 0.19.1 de l'appli Organyzm (wasm, IndexedDB) contre le banc oz-stroma</h1>
+<div id="log"></div>
+<script src="pkg/organyzm_app.js"></script>
+<script>
+const ready = wasm_bindgen("pkg/organyzm_app_bg.wasm");
+window.step = async (cmd, label) => {
+  await ready;
+  const t0 = performance.now();
+  const r = JSON.parse(await wasm_bindgen.oz00(JSON.stringify(cmd)));
+  const p = document.createElement("pre");
+  p.className = r.ok ? "ok" : "ko";
+  p.textContent = (label || cmd.op) + " (" + Math.round(performance.now() - t0) + " ms) " + JSON.stringify(r.ok ? r.value : r.error).slice(0, 420);
+  document.getElementById("log").appendChild(p);
+  return r;
+};
+</script>
