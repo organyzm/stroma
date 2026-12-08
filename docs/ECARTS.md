@@ -310,3 +310,8 @@ before any code. Each line: what changed, why, and where it is decided.
   README's `list_approvals` dropped: an agent never sees what to decide).
 - **The MCP series drives a scripted MCP client** (Python, no model, no paid key) through Traefik as a remote client would,
   MAS's sign-in pages included; Bob's device is the REQUESTS series' node client (mode `mcp`), which stops at each phase.
+- **Found at the bench**: an agent's decision sent from its own command room (Eve, the APPROVAL series) was denied by the
+  delegation Gate before the core could record the refusal in the call's history: such a decision goes on to the core,
+  which refuses it and records it (through MCP it stays denied by the Gate). The reason of a refusal took an older,
+  expired delegation for the cause after a revocation (second run of the MCP series): the delegation that ended last
+  says why.
