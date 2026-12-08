@@ -21,3 +21,16 @@ requires = "contribute"
 [actions.child.input]
 name = "string"
 kind = "string"
+
+# oz-stroma-02b (SOCLE series): a second space named by the call (manage asked there) and a private output.
+[actions.move]
+summary = "Bench: names a second space (to: manage asked there) and says what it received of both."
+requires = "contribute"
+[actions.move.input]
+to = "node:manage"
+
+[actions.peek]
+summary = "Bench: a private output, given to the caller only (never journaled, never written to Matrix)."
+requires = "view"
+mutates = false
+output = "private"

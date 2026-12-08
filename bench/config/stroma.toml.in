@@ -92,6 +92,13 @@ manifest = "/config/capabilities/tickets.toml"
 url = "http://${STROMA_BENCH_NAME}-capability-tickets:8090"
 signing_secret_file = "/config/capability_tickets_signing"
 
+# Invitations by e-mail (member.invite, oz-stroma-02b): the link goes out with mail.send, as the person who invites,
+# to the bench's Mailpit (mail must be enabled where the invitation is made).
+[invitations]
+send = "mail.send"
+link = "https://element.${STROMA_BENCH_DOMAIN}/#/stroma/invite/{token}"
+ttl_days = 14
+
 [graph]
 kinds = "organyzm"
 reconcile_interval_secs = 300

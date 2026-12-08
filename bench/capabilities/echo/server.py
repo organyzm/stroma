@@ -137,6 +137,10 @@ class Handler(BaseHTTPRequestHandler):
             s2, archived = api(call, "POST", "/actions/space.archive", {"node": node or call["node"]["id"]})
             return self.answer(200, {"output": {"create_status": s1, "node": node, "archive_status": s2,
                                                 "archive_code": (archived or {}).get("code")}})
+        if self.path == "/actions/echo.move":
+            return self.answer(200, {"output": {"node": call["node"], "to": (call.get("targets") or {}).get("to")}})
+        if self.path == "/actions/echo.peek":
+            return self.answer(200, {"output": {"user": call["actor"]["user"], "note": "peek-" + call["call_id"]}})
         return self.answer(404, {"error": "unknown action"})
 
 

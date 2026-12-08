@@ -23,12 +23,24 @@ The encrypted part (Alice's device) is the client of the REQUESTS series in mode
   S11 Dan, crew of Circle now (a role given there), is invited to Circle's room
   S12 stroma authz compare: 0 differences with OpenFGA (scope here compiled without "from ancestor")
   S13 refusals journaled
+  oz-stroma-02b:
+  S14 capabilities of a kind: Circle got echo when created, a project when it became a circle (journaled by_kind);
+      a team (none listed) has none
+  S15 share: false: Alice works in her personal space; a role for Bob, opening it, inviting someone there: refused
+  S16 redact by kind: 50 in a circle's room (its moderators redact), 100 in a team's
+  S17 space.describe: Alice describes Circle (kept, shown as the room's topic); Bob (no manage) refused
+  S18 a capability's second target: echo.move from Circle to Web, Alice permitted; Bob (no manage on Web) refused
+  S19 a private output: echo.peek answers Alice; the journal keeps {private: true} only
+  S20 member.invite: Alice invites Dan's address as crew of Circle B (mail.send, Mailpit); Bob (no grant) refused
+  S21 member.accept: Dan with another address's link refused; with his own, crew of Circle B and invited; again refused
+  S22 member.invite_revoke: the withdrawn link refused; no token in the journal
 
 Prints one line per check, then RESUME; exit 0 only when every check passes. Result in
 <STROMA_BENCH_HOME>/state/socle-last.json.
 """
 import json
 import os
+import re
 import sys
 import time
 
@@ -192,6 +204,119 @@ def main():
                       "AND created_at > now() - interval '30 minutes'" % (b.q(bob.id), b.q(carla.id), b.q(dan.id)))
                 or 0)
         check("S13", "every refusal is journaled (Bob's, Carla's, Dan's)", n >= 6, n)
+
+        # oz-stroma-02b: S14-S22.
+        def key(node):
+            return (node or "-").split("~")[-1]
+
+        def installed(node, cap):
+            return int(b.sql("SELECT count(*) FROM capability_installs WHERE node = %s AND capability = %s AND enabled"
+                             % (b.q(key(node)), b.q(cap))) or 0)
+
+        # S14: capabilities of a kind, at creation and at a change of kind.
+        later = g.create(alice, "Later %s" % RUN, "project", acme)
+        sk, ok_ = alice.call("space.set_kind", {"node": later, "kind": "circle"})
+        circle_echo = b.wait_for(lambda: installed(circle, "echo") == 1, 30, 1)
+        later_echo = b.wait_for(lambda: installed(later, "echo") == 1, 30, 1)
+        by_kind = b.sql("SELECT count(*) FROM action_calls WHERE action = 'capability.enable' AND output->>'by_kind' = "
+                        "'circle' AND input->>'node' IN (%s, %s)" % (b.q(key(circle)), b.q(key(later))))
+        check("S14", "capabilities of a kind: Circle got echo at its creation, Later when it became a circle (journaled "
+              "by_kind); Web (team, none listed) has none",
+              circle_echo and sk == 200 and later_echo and by_kind == "2" and installed(web, "echo") == 0,
+              (circle_echo, sk, ok_, later_echo, by_kind, installed(web, "echo")))
+
+        # S15: share: false.
+        mine = g.create(alice, "Mine %s" % RUN, "personal")
+        roots.append(mine)
+        t1, _ = alice.call("space.create", {"name": "Note %s" % RUN, "kind": "task", "parent": mine})
+        r1, o1 = alice.call("role.grant", {"node": mine, "user": bob.id, "role": "guest"})
+        r2, o2 = alice.call("space.set_visibility", {"node": mine, "visibility": "internal"})
+        r3, o3 = alice.call("member.invite", {"node": mine, "email": "bob-%s@example.com" % RUN, "role": "guest"})
+        check("S15", "share: false: Alice works in her personal space; giving Bob a role there, opening it, inviting "
+              "someone: refused (403, share: false)",
+              t1 == 200 and all(s == 403 and "share: false" in o.get("error", "") for s, o in ((r1, o1), (r2, o2), (r3, o3))),
+              (t1, r1, o1, r2, o2, r3, o3))
+
+        # S16: the redact level of a kind.
+        g.accept(alice, web_room)
+        rooms.append(web_room)
+        pl_c = bob.state(circle_room, "m.room.power_levels") or {}
+        pl_w = alice.state(web_room, "m.room.power_levels") or {}
+        check("S16", "redact by kind: in Circle's room (circle: redact 50) moderators may redact; Web's (team) keeps 100",
+              pl_c.get("redact") == 50 and pl_w.get("redact") == 100, (pl_c.get("redact"), pl_w.get("redact")))
+
+        # S17: space.describe.
+        text = "What the circle of %s is about" % RUN
+        d1, od1 = alice.call("space.describe", {"node": circle, "description": text})
+        d2, od2 = bob.call("space.describe", {"node": circle, "description": "Bob's"})
+        topic = b.wait_for(lambda: (bob.state(circle_room, "m.room.topic") or {}).get("topic") == text, 60, 1)
+        stored = b.sql("SELECT description FROM nodes WHERE key = %s" % b.q(key(circle)))
+        check("S17", "space.describe: Alice describes Circle, kept by Stroma and shown as its room's topic; Bob (crew, "
+              "no manage) refused", d1 == 200 and stored == text and topic and d2 == 403, (d1, od1, stored, topic, d2, od2))
+
+        # S18-S19: a capability's second target and private output (echo, enabled on Circle by its kind).
+        for p in (alice, bob):
+            p.call("account.connect", {"capability": "echo", "account": {"access_token": "bench-%s" % RUN}})
+        m1, om1 = alice.call("echo.move", {"node": circle, "to": web})
+        m2, om2 = bob.call("echo.move", {"node": circle, "to": web})
+        check("S18", "second target: Alice's echo.move from Circle to Web reaches echo with both spaces; Bob (crew of Web, "
+              "no manage there) refused on the target to (403)",
+              m1 == 200 and (om1.get("output", {}).get("to") or {}).get("key") == key(web)
+              and m2 == 403 and "(to:" in om2.get("error", ""), (m1, om1, m2, om2))
+        k1, ok1 = alice.call("echo.peek", {"node": circle})
+        note = ok1.get("output", {}).get("note", "")
+        logged = b.sql("SELECT output::text FROM action_calls WHERE call_id = %s" % b.q(ok1.get("call_id") or "-"))
+        check("S19", "private output: Alice gets echo.peek's answer; the journal keeps {private: true}, never the answer",
+              k1 == 200 and note.startswith("peek-") and logged is not None and "private" in logged and note not in logged,
+              (k1, ok1, logged))
+
+        # S20-S22: invitations by e-mail.
+        mailpit = "http://127.0.0.1:" + b.CONF["STROMA_MAILPIT_LOCAL_PORT"]
+        smtp = "smtp://bench:%s@%s-mailpit:1025" % (RUN, b.CONF["STROMA_BENCH_NAME"])
+        alice.call("capability.enable", {"node": acme, "capability": "mail", "settings": {"from": "acme-%s@example.com" % RUN},
+                                         "account": {"smtp_url": smtp}})
+        circle_b = g.create(alice, "Circle B %s" % RUN, "circle", acme)
+        room_b = g.room_of(alice, circle_b)
+        dan_mail, other_mail = "dan-%s@example.com" % RUN, "someone-%s@example.com" % RUN
+        i1, oi1 = alice.call("member.invite", {"node": circle_b, "email": dan_mail, "role": "crew"})
+        i2, oi2 = alice.call("member.invite", {"node": circle_b, "email": other_mail, "role": "crew"})
+        i3, oi3 = bob.call("member.invite", {"node": circle_b, "email": dan_mail, "role": "crew"})
+
+        def token_for(addr):
+            s, body = b.http("GET", mailpit + "/api/v1/messages?limit=200")
+            for m in (body.get("messages", []) if s == 200 else []):
+                if any(t.get("Address") == addr for t in m.get("To") or []):
+                    s2, full = b.http("GET", mailpit + "/api/v1/message/%s" % m["ID"])
+                    found = re.search(r"/invite/([0-9a-f]{32}\.[0-9a-f]{64})", (full or {}).get("Text", ""))
+                    if found:
+                        return found.group(1)
+            return None
+
+        tok_dan = b.wait_for(lambda: token_for(dan_mail), 60, 2)
+        tok_other = b.wait_for(lambda: token_for(other_mail), 60, 2)
+        delivery = oi1.get("output", {}).get("delivery", {})
+        check("S20", "member.invite: Alice invites Dan's address as crew of Circle B: pending, the link sent with "
+              "mail.send (done) and found in Mailpit; Bob (no grant there) refused",
+              i1 == 200 and i2 == 200 and delivery.get("sent") is True and (delivery.get("mail") or {}).get("status") == "done"
+              and bool(tok_dan) and bool(tok_other) and i3 == 403, (i1, oi1, i2, i3, oi3, bool(tok_dan), bool(tok_other)))
+        a1, oa1 = dan.call("member.accept", {"token": tok_other or "x" * 40, "email": dan_mail})
+        a2, oa2 = dan.call("member.accept", {"token": tok_dan or "x" * 40, "email": dan_mail})
+        a3, oa3 = dan.call("member.accept", {"token": tok_dan or "x" * 40, "email": dan_mail})
+        crew_b = az.can(dan, dan.id, "contribute", circle_b)
+        dan_b = b.wait_for(lambda: az.stroma_invites(room_b, dan.id) > 0, 60, 1) if room_b else False
+        check("S21", "member.accept: Dan with the link sent to another address: refused; with his own: crew of Circle B, "
+              "invited to its room; the same link again: refused",
+              a1 == 400 and "another address" in oa1.get("error", "") and a2 == 200 and crew_b.get("allowed") is True
+              and dan_b and a3 == 400, (a1, oa1, a2, oa2, crew_b, dan_b, a3, oa3))
+        inv_other = oi2.get("output", {}).get("invitation")
+        v1, ov1 = alice.call("member.invite_revoke", {"node": circle_b, "invitation": inv_other or "0" * 32})
+        v2, ov2 = dan.call("member.accept", {"token": tok_other or "x" * 40, "email": other_mail})
+        leaked = int(b.sql("SELECT count(*) FROM action_calls WHERE action = 'member.accept' AND input::text LIKE %s"
+                           % b.q("%" + (tok_dan or "-").split(".")[-1] + "%")) or 0)
+        check("S22", "member.invite_revoke: the other link stops working; no token in the journal",
+              v1 == 200 and v2 == 400 and "withdrawn" in ov2.get("error", "") and leaked == 0, (v1, ov1, v2, ov2, leaked))
+        if room_b:
+            rooms.append(room_b)
     except Exception as err:  # noqa: BLE001
         check("S99", "the series ran to the end", False, repr(err))
     finally:

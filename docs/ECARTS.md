@@ -363,3 +363,24 @@ before any code. Each line: what changed, why, and where it is decided.
 - **Not done in this chantier** (oz-stroma-02, listed in its report): invitations by e-mail (`member.invite` /
   `member.accept`), `capabilities:` of a kind enabled at creation, a capability's second target and private output,
   `space.describe`, the moderators' `redact` level.
+
+## The rest of what an organisation needs (oz-stroma-02b, Organyzm on Stroma)
+
+- **Invitations by e-mail** (`member.invite`, `member.accept`, `member.invite_resend`, `member.invite_revoke`; table
+  `invitations`): the invitation keeps a fingerprint of the address, never the address, and the hash of a one-time link;
+  the link goes out with the capability action `[invitations] send`, called through the write path as who invites (no
+  e-mail code in the core). Gaps: the address stays in the journal (input of `member.invite`, `to` of the e-mail's call);
+  `member.accept` checks the address against the fingerprint but Stroma does not know the addresses of Matrix accounts:
+  the token (sent to that mailbox only) is the proof, the address a guard against a forwarded link used as is (D90).
+  Without `[invitations]`, `member.invite` is refused (no link given to who invites).
+- **Capabilities of a kind** (`capabilities:`): a feed subscriber (`kind-capabilities`) enables them, caught up before
+  every capability call; a node's own row is never overwritten; nodes that existed before the subscriber started are
+  not filled in (start `Now`).
+- **`share: false`**: refusals in the Authorizer (roles to others, invitations, entries, visibility); visibility is still
+  inherited from above, so a kind `share: false` is meant for roots (Organyzm's "My space"), not checked when such a node
+  is moved under an open space (it has `move: false` in Organyzm's model).
+- **A capability's second target** (input type `node[:permission]`) and **private output** (`output = "private"`:
+  not journaled, `{"private": true}` in rooms; never held: denied instead, D89).
+- **`space.describe`** (`nodes.description`, `node.described`, `m.room.topic` of created rooms) and the kind's
+  **`redact`** level in the power levels of created rooms.
+

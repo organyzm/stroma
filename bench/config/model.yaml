@@ -28,6 +28,8 @@ device: [space.set_visibility]
 # - entries (joins): guest taken at once, crew on request, on internal spaces;
 # - the kinds: Organyzm's, plus `circle` (rooms invite only the roles given there: members: here; created by who
 #   manages the parent) and `lobby` (one per organisation, never archived nor moved).
+# oz-stroma-02b: a circle gets the capability echo when it is created (capabilities:) and lets its moderators redact
+#   (redact: 50); `personal` is never shared (share: false).
 roles:
   crew:
     summary: Works in this space only (not below it); may propose people.
@@ -53,5 +55,6 @@ kinds:
     project: {label: Project, room: space, hydrate: always, children: [project, deliverable, task], encrypted: false}
     deliverable: {label: Deliverable, room: space, hydrate: on_demand, children: [deliverable, task], encrypted: false}
     task: {label: Task, room: room, hydrate: on_demand, children: [task], encrypted: false}
-    circle: {label: Circle, room: space, hydrate: always, children: [circle, project, task], encrypted: false, members: here, create: manage}
+    circle: {label: Circle, room: space, hydrate: always, children: [circle, project, task], encrypted: false, members: here, create: manage, capabilities: [echo], redact: 50}
     lobby: {label: Lobby, room: space, hydrate: never, children: [task], encrypted: false, unique: true, archive: false, move: false}
+    personal: {label: Personal, room: space, hydrate: always, root: true, children: [task], encrypted: false, share: false}

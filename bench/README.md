@@ -161,6 +161,17 @@ authority (`authority` in the held call's output); **S11** Dan is then invited t
 compare`: 0 differences; **S13** refusals journaled. Result in `<home>/state/socle-last.json`; the last line is
 `RESUME SOCLE: n/m ok`.
 
+oz-stroma-02b adds to the bench model: `circle` gets the capability echo at creation (`capabilities: [echo]`) and lets its
+moderators redact (`redact: 50`); a root kind `personal` is never shared (`share: false`); echo gains `echo.move` (a second
+space `to`, manage asked there) and `echo.peek` (private output); `[invitations]` sends links with `mail.send` to Mailpit.
+**S14** Circle got echo when created, a project when it became a circle (`by_kind`), a team none; **S15** in Alice's
+personal space: a role for Bob, opening it, an invitation refused (`share: false`); **S16** redact 50 in Circle's room,
+100 in Web's; **S17** Alice describes Circle (stored, room topic), Bob refused; **S18** Alice's `echo.move` Circle → Web
+reaches echo with both spaces, Bob's refused on `to`; **S19** `echo.peek` answers Alice, the journal keeps `{private:
+true}`; **S20** Alice invites Dan's address as crew of Circle B (mail.send, Mailpit), Bob refused; **S21** Dan with
+another address's link refused, with his own: crew and invited, the link again refused; **S22** a withdrawn link
+refused, no token in the journal.
+
 For people testing by hand in Element: `!grant <Web> @bob:… crew`, then Bob writes in Web but not below it; Bob's
 `!role.grant node=<Circle> user=@dan:… role=crew` waits for an owner (`oui` from her verified device).
 
