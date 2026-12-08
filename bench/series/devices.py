@@ -39,7 +39,7 @@ def held_for_device(status, body):
     return None
 
 
-def _drive(person, steps):
+def _drive(person, steps, reset=False):
     """Runs the person's device through the steps ({request: {action, input}}); the answers in order."""
     rq.node_client()
     _, room, _reply = rq.secure_room(person)
@@ -58,7 +58,8 @@ def _drive(person, steps):
             return {"end": True}
         return left.pop(0) if left else {"end": True}
 
-    rq.run_client({"mode": "device", "user": person.user, "rooms": {person.user: room}, "ns": g.NS},
+    rq.run_client({"mode": "device", "user": person.user, "rooms": {person.user: room}, "ns": g.NS,
+                   "reset_identity": reset},
                   users=(person.user,), on_phase=on_phase)
     return answers
 
@@ -104,7 +105,15 @@ def recovery_key(person):
             return (json.load(open(path)).get(person.user) or {}).get("recoveryKey")
         except (OSError, ValueError):
             return None
-    _drive(person, [])
+    def kept_id():
+        try:
+            return (json.load(open(path)).get(person.user) or {}).get("keyId")
+        except (OSError, ValueError):
+            return None
+    s, default = person.mx("GET", "/user/%s/account_data/m.secret_storage.default_key" % g.enc(person.id))
+    # another client (the developer's) made the account's default key: a key kept here would not open it for that client
+    stale = bool(kept_id()) and s == 200 and default.get("key") != kept_id()
+    _drive(person, [], reset=stale)
     return kept()
 
 

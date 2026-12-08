@@ -601,7 +601,8 @@ async function deviceScenario() {
   const user = PLAN.user;
   const room = PLAN.rooms[user];
   const c = await login(user, "D1");
-  await identity(c, user);
+  // reset: the series saw that the kept key is no longer the account's default secret storage key (devices.py key)
+  await identity(c, user, { reset: !!PLAN.reset_identity });
   await join(c, room);
   const v = await ensureVerified(c, room);
   await sleep(3000);
