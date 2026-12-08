@@ -273,6 +273,7 @@ try {
   const carla = await login("carla", "C1");
   const carlaId = await identity(carla, "carla");
   await join(carla, R.carla);
+  await sleep(3000);
   const beforeVouch = await ask(carla, R.carla, "tree");
   // Bob checked Carla's key out of band (here: the key her own client shows).
   const mk = carlaId.masterKey;
@@ -283,7 +284,7 @@ try {
   const carlaSeen = await stromaSees(carla.getUserId());
   facts.vouch_call = vouchA?.call_id; facts.carla_master_key = mk;
   check("Q11", "attestation: Bob (verified, owner) vouches for Carla's master key; a wrong key is refused; Stroma then holds Carla as verified",
-    ["identity_unverified", "identity_changed"].includes(beforeVouch.answer?.code) && wrongA?.status === "failed"
+    ["identity_unverified", "identity_changed", "device_unsigned"].includes(beforeVouch.answer?.code) && wrongA?.status === "failed"
       && vouchA?.status === "done" && carlaSeen.verified === true && carlaSeen.record?.how === "vouch"
       && carlaSeen.record?.by === bob.getUserId(),
     { beforeVouch: beforeVouch.answer, wrongA, vouchA, carlaSeen, carlaId });

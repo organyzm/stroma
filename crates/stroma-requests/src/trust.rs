@@ -119,7 +119,7 @@ fn refuse(code: &str, reason: &str) -> Verdict {
     })
 }
 
-const UNSIGNED: &str = "this device is not verified by you (not signed by your identity): verify it from another of your sessions";
+const UNSIGNED: &str = "this device is not verified by you (not signed by your identity): verify it from another of your sessions; if you just did, send the request again";
 const CHANGED: &str = "your identity changed since Stroma verified it: verify Stroma again (emojis, on the Stroma verification page)";
 
 /// Rule R3. `pinned`: the master key Stroma pinned for this person in `tofu`
