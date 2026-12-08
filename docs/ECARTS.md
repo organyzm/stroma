@@ -172,3 +172,5 @@ before any code. Each line: what changed, why, and where it is decided.
 - **Delays are parameters** of the flow (`remind_after`, `expire_after`), overridable by the configuration and per
   action in the model (`params`); the bench uses seconds for `space.rename` to see the reminder and the expiry.
 - **Witnesses (level 2) are not done**: the solicitation already reaches each approver's own encrypted room.
+- **Answers in a command room are cut at 24 KB** (found by the bench: `tree` for a person who sees thousands of
+  spaces made an encrypted event over the homeserver's 64 KiB, and no answer came); the HTML is dropped then.

@@ -267,10 +267,32 @@ pub struct Answer {
     pub response: Value,
 }
 
+/// Above this size (bytes of text), an answer is cut: an encrypted event must stay
+/// under the homeserver's 64 KiB (a whole `tree` of a large organisation would not).
+pub const ANSWER_MAX_BYTES: usize = 24_000;
+
 impl Answer {
-    /// The content of the notice (text, HTML and the structured response).
+    /// The content of the notice (text, HTML and the structured response),
+    /// cut to [`ANSWER_MAX_BYTES`] (the HTML dropped then).
     pub fn content(&self) -> Value {
         let mut c = self.reply.content();
+        let body = c
+            .get("body")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned();
+        if body.len() > ANSWER_MAX_BYTES {
+            let mut cut = ANSWER_MAX_BYTES;
+            while !body.is_char_boundary(cut) {
+                cut -= 1;
+            }
+            let short = format!(
+                "{}\n… (cut: {} bytes in all; ask for a part, e.g. tree <space>)",
+                &body[..cut],
+                body.len()
+            );
+            c = json!({ "msgtype": c.get("msgtype").cloned().unwrap_or_else(|| json!("m.notice")), "body": short });
+        }
         c[response_key()] = self.response.clone();
         c
     }
@@ -827,6 +849,24 @@ fn replayed(request_id: &str, done: Option<Finished>) -> Answer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn long_answers_are_cut_to_fit_an_event() {
+        let a = Answer {
+            reply: Reply::text("x".repeat(100_000)),
+            response: json!({ "request_id": "$r", "status": "read" }),
+        };
+        let c = a.content();
+        let body = c["body"].as_str().unwrap();
+        assert!(body.len() < ANSWER_MAX_BYTES + 200 && body.contains("cut: 100000 bytes"));
+        assert!(c.get("formatted_body").is_none());
+        assert_eq!(c[response_key()]["status"], "read");
+        let small = Answer {
+            reply: Reply::text("ok"),
+            response: json!({}),
+        };
+        assert_eq!(small.content()["body"], "ok");
+    }
 
     #[test]
     fn decisions_are_replies_words_or_structured() {

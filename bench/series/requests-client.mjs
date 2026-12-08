@@ -330,11 +330,12 @@ async function ensureVerified(c, roomId) {
   if ((await stromaSees(c.getUserId())).verified === true) return { already: true };
   return { already: false, sas: await sas(c, roomId) };
 }
-// The first message of a device signed a moment ago may be refused (device_unsigned): a harmless request until one passes.
+// The first message of a device signed a moment ago may be refused (device_unsigned): a harmless request until one passes
+// (the tree of the run only: Alice sees every tree the series made).
 async function warm(c, roomId) {
   let last = null;
   for (let i = 0; i < 4; i++) {
-    last = (await ask(c, roomId, "tree")).answer;
+    last = (await ask(c, roomId, "tree " + PLAN.root)).answer;
     if (last?.status === "read") return last;
     await sleep(2000);
   }
