@@ -74,7 +74,16 @@ def decide(person, call_ids, decision="approve"):
     if not ids:
         return {}
     answers = send(person, [{"action": "approval.decide", "input": {"call": c, "decision": decision}} for c in ids])
-    return dict(zip(ids, answers + [None] * (len(ids) - len(answers))))
+    out = dict(zip(ids, answers + [None] * (len(ids) - len(answers))))
+    # The client may miss an answer Stroma sent (a late key, a gap of its sync): the call's state, from Stroma, says
+    # whether the decision was made.
+    for c in ids:
+        if not approved(out[c]) and decision == "approve":
+            s, h = person.api("GET", "/approvals/%s" % c)
+            if s == 200 and h.get("state") == "done" and (h.get("decided_by") or "") == person.id:
+                out[c] = {"status": "done", "output": {"decision": "approve", "state": "done"}, "from": "state",
+                          "missed": out[c]}
+    return out
 
 
 def approved(answer):
