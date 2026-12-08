@@ -535,6 +535,19 @@ async fn an_adopted_room_is_reconciled_and_commands_answer() {
     inbound.handle(&msg("!help")).await.unwrap();
     let help = w.fake.sent_to(&dm).last().unwrap().2.clone();
     assert!(help["body"].as_str().unwrap().contains("space.move"));
+    // A structured request in this unencrypted room is never run: answered, with the way to the encrypted room.
+    let key = stroma_graph::ns::event_type("request.v1");
+    let mut structured = msg("space.create");
+    structured["content"][key.as_str()] = json!({"id": "r1", "action": "space.create", "input": {"name": "X", "kind": "organization"}});
+    assert_eq!(
+        inbound.handle(&structured).await.unwrap(),
+        "structured request in the clear: refused"
+    );
+    let answer = w.fake.sent_to(&dm).last().unwrap().2.clone();
+    let resp = &answer[stroma_graph::ns::event_type("response.v1").as_str()];
+    assert_eq!(resp["request_id"], "r1", "{answer}");
+    assert_eq!(resp["code"], "unencrypted", "{answer}");
+    assert!(answer["body"].as_str().unwrap().contains("!secure"));
     assert_eq!(w.ctx.matrix.me().as_str(), "@stroma:example.org");
 }
 

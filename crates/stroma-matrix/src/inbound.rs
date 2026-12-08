@@ -47,6 +47,15 @@ pub struct Inbound {
     secure: Option<Arc<dyn SecureRooms>>,
 }
 
+/// The Stroma key of a structured message (`EVENT_NS.request.v1`, `.approval.v1`…), if any.
+fn structured_key(ev: &Value) -> Option<String> {
+    ev.pointer("/content")
+        .and_then(Value::as_object)?
+        .keys()
+        .find(|k| is_stroma_type(k))
+        .cloned()
+}
+
 fn text<'a>(ev: &'a Value, key: &str) -> &'a str {
     ev.get(key).and_then(Value::as_str).unwrap_or_default()
 }
@@ -85,6 +94,11 @@ impl Inbound {
         if !body.trim_start().starts_with('!') {
             return Ok(false);
         }
+        self.from_room_owner(ev).await
+    }
+
+    /// The message comes from the person whose (unencrypted) command room it is in.
+    async fn from_room_owner(&self, ev: &Value) -> Result<bool, SyncError> {
         let Ok(room) = RoomId::parse(text(ev, "room_id")) else {
             return Ok(false);
         };
@@ -117,6 +131,11 @@ impl Inbound {
         if event_type == "m.room.message" {
             if self.is_command(ev).await? {
                 return self.command(&room, sender, ev).await;
+            }
+            if let Some(key) = structured_key(ev)
+                && self.from_room_owner(ev).await?
+            {
+                return self.structured_in_clear(&room, ev, &key).await;
             }
             return Ok("ignored: message");
         }
@@ -218,6 +237,35 @@ impl Inbound {
             .send(room, "m.room.message", &welcome)
             .await?;
         Ok("command room opened")
+    }
+
+    /// A structured request (`EVENT_NS.request.v1`…) sent in the unencrypted
+    /// direct message: never run (the homeserver alone cannot vouch for it),
+    /// answered so that an app does not wait for nothing (oz-stroma-00 H2).
+    async fn structured_in_clear(
+        &self,
+        room: &RoomId,
+        ev: &Value,
+        key: &str,
+    ) -> Result<&'static str, SyncError> {
+        let request_id = ev
+            .pointer("/content")
+            .and_then(|c| c.get(key))
+            .and_then(|r| r.get("id"))
+            .and_then(Value::as_str)
+            .unwrap_or_else(|| text(ev, "event_id"))
+            .to_owned();
+        let reason = "a structured request is read only in your encrypted command room with Stroma, where it is checked from your device: send !secure here to get it, then send it there";
+        let mut content = json!({ "msgtype": "m.notice", "body": format!("⛔ {reason}.") });
+        content[stroma_graph::ns::event_type("response.v1")] = json!({
+            "request_id": request_id, "status": "refused", "code": "unencrypted", "reason": reason,
+        });
+        self.ctx
+            .matrix
+            .send(room, "m.room.message", &content)
+            .await?;
+        tracing::info!(room = %room, sender = text(ev, "sender"), key, "structured request in the clear: not run");
+        Ok("structured request in the clear: refused")
     }
 
     async fn command(

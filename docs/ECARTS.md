@@ -336,3 +336,30 @@ before any code. Each line: what changed, why, and where it is decided.
   of documentation ([cold-install-trial.md](cold-install-trial.md)).
 - **Not done (part B, waiting for Julien)**: the definitive namespace (`EVENT_NS`), the public repository, npm packages
   under `@stroma`, public images, version 0.1; Stroma creating its agent accounts, Client ID Metadata Documents.
+
+## What an organisation needs (oz-stroma-02, Organyzm on Stroma)
+
+- **Scope of a role** (`roles.<r>.scope: here`, D45): a model may narrow a role it extends to the node it is given on;
+  the owner always holds below (every node keeps an owner). Evaluated by the engine and compiled into OpenFGA (no `from
+  ancestor` branch); visibility still opens `view` to the members of the root.
+- **Members of a kind** (`members: here`, D71): Stroma invites only the roles given on the node; the others whose role
+  holds there belong (moderators keep their level, D69; nobody is removed) and enter on demand with **`space.join`**, which
+  needs a role that holds there (visibility alone lets one see, not enter). `Audience` says who belongs (`members`) and,
+  when not all of them, who is invited (`invited`).
+- **Ask lower than run** (`approvals.<a>.ask`, `on`): the Authorizer answers `Propose` instead of refusing; a proposal
+  never runs on the proposer's authority (the pipeline holds it itself when the Gate lets it through) and runs, once
+  approved, with the approver's authority, checked again then; the journal keeps the proposer as the caller, the output
+  says `authority` and `proposed_by`.
+- **Entries** (`joins:`, `member.join`): a role taken by oneself on an internal or public space, at once (`open`) or on
+  request (a proposal, approved by `by`, default grant); never the owner role, never by an agent; the role goes to the
+  person who asked (the journal's caller), even when the call runs with the approver's authority.
+- **Kinds that stay put**: `unique`, `archive: false`, `move: false` (also no parent added or removed) checked by the
+  graph's rules (`unique_kind`, `kind_fixed`); `create: <permission>` asked on the parent by the Authorizer.
+- **`[approval] identity = "tofu"`** (D42): a decision may come from an identity pinned on first use; a vouch
+  (`member.vouch`) still needs a verified identity (a pin never becomes a verification). Answers to a request say
+  "identity pinned on first use" rather than "verified device" in tofu mode.
+- **A structured request in the unencrypted direct message is answered** (`EVENT_NS.response.v1`, code `unencrypted`,
+  "send !secure"), never run; before, it was ignored without a word (oz-stroma-00 H2).
+- **Not done in this chantier** (oz-stroma-02, listed in its report): invitations by e-mail (`member.invite` /
+  `member.accept`), `capabilities:` of a kind enabled at creation, a capability's second target and private output,
+  `space.describe`, the moderators' `redact` level.
