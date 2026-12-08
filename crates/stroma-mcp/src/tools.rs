@@ -153,22 +153,19 @@ impl Tools {
         let Ok(req) = req.body(body) else {
             return (StatusCode::BAD_REQUEST, json!({ "code": "invalid_input" }));
         };
-        match self.api.clone().oneshot(req).await {
-            Ok(res) => {
-                let status = res.status();
-                let bytes = axum::body::to_bytes(res.into_body(), 8 << 20)
-                    .await
-                    .unwrap_or_default();
-                (
-                    status,
-                    serde_json::from_slice(&bytes).unwrap_or(Value::Null),
-                )
-            }
-            Err(e) => (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                json!({ "code": "internal", "error": e.to_string() }),
-            ),
-        }
+        // A router never fails (its error type is Infallible).
+        let res = match self.api.clone().oneshot(req).await {
+            Ok(res) => res,
+            Err(never) => match never {},
+        };
+        let status = res.status();
+        let bytes = axum::body::to_bytes(res.into_body(), 8 << 20)
+            .await
+            .unwrap_or_default();
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
     }
 
     /// The person this agent acts for: the one named, else the only one who
