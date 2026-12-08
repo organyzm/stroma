@@ -225,6 +225,7 @@ mod tests {
             archived: false,
             hydration: stroma_graph::Hydration::Dormant,
             version: 0,
+            description: None,
         })
         .await
         .unwrap();

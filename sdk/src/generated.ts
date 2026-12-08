@@ -407,6 +407,35 @@ export interface ActionInputs {
     /** Every delegation you gave to this agent. */
     agent?: string;
   };
+  /** Accept an invitation by e-mail, signed in: the role goes to you. The link's token and the address it was sent to are both needed; never by an agent. */
+  "member.accept": {
+    /** The token of the link (never journaled). Write-only: a secret, never read back. */
+    token: string;
+    /** The address the link is sent to (kept only as a fingerprint). */
+    email: string;
+  };
+  /** Invite someone by e-mail to take a role on a space: Stroma keeps a pending invitation (a fingerprint of the address) and sends a one-time link with the capability action of [invitations] send; the person accepts it signed in (member.accept). Inviting the same address again on the same space sends a new link. You give only a role you hold there. */
+  "member.invite": {
+    node: string;
+    /** The address the link is sent to (kept only as a fingerprint). */
+    email: string;
+    /** The role the person gets on accepting. */
+    role: string;
+  };
+  /** Send a new link for a pending invitation (the former link stops working); the address is needed again, Stroma keeps only its fingerprint. */
+  "member.invite_resend": {
+    node: string;
+    /** The invitation (its id, in the output of member.invite). */
+    invitation: string;
+    /** The address the link is sent to (kept only as a fingerprint). */
+    email: string;
+  };
+  /** Withdraw a pending invitation: its link stops working. */
+  "member.invite_revoke": {
+    node: string;
+    /** The invitation (its id, in the output of member.invite). */
+    invitation: string;
+  };
   /** Take a role on a space by yourself, where the model opens an entry for it (joins:): at once (mode open) or once someone who holds the right approves (mode request). Only on a space you see by its visibility (internal or public); never the owner role. */
   "member.join": {
     node: string;
@@ -455,6 +484,12 @@ export interface ActionInputs {
     kind: string;
     parent?: string;
     slug?: string;
+  };
+  /** Say what a space is about: kept by Stroma and shown as the topic of its room. An empty text removes it. */
+  "space.describe": {
+    node: string;
+    /** Plain text, at most 1000 characters, trimmed; empty to remove it. */
+    description: string;
   };
   /** Give a space its room ("Open"). Refused for kinds that never get one; nothing happens if it already has one. */
   "space.hydrate": {

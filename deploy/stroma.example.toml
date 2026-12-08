@@ -142,6 +142,14 @@ allowed_origins = []
 # client_id = "Iv1.0123456789"
 # client_secret_file = "/run/secrets/github_client_secret"
 
+# Invitations by e-mail (member.invite, oz-stroma-02b): the link is sent with a capability action (here mail.send of
+# examples/capabilities/send-email), called as the person who invites, where that capability is enabled. The link opens
+# your application's page, which calls member.accept for the person signed in. Unset: member.invite is refused.
+# [invitations]
+# send = "mail.send"
+# link = "https://app.acme.example/invite/{token}"
+# ttl_days = 14
+
 [log]
 # "json" (default) or "pretty". STROMA_LOG overrides the filter.
 format = "json"

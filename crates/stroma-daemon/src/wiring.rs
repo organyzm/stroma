@@ -34,6 +34,9 @@ use stroma_actions::{Authorizer, Catalog, Clock, ExecutorRef, Gate, Pipeline, Sy
 use stroma_api::{ApiState, OpenIdVerifier, Sessions};
 use stroma_authz::Authz;
 use stroma_authz::executor::{AuthzExecutor, EXECUTOR};
+use stroma_authz::invitations::{
+    InvitationStore, InvitationsExecutor, InviteSettings, Mailer, MemInvitations,
+};
 use stroma_authz::rooms::Rooms;
 use stroma_capabilities::executor::Callback;
 use stroma_capabilities::{CapStore, Registry, Sealer};
@@ -89,6 +92,64 @@ pub struct Components {
     /// Agents, delegations and the MCP server (stroma-mcp); `None`: the
     /// configuration's `[agents] users` only, no delegation, no MCP.
     pub mcp: Option<McpWiring>,
+    /// Invitations by e-mail; `None`: kept in memory and refused (not configured).
+    pub invitations: Option<InvitationsWiring>,
+}
+
+/// Invitations by e-mail (`member.invite`): where they are kept and how they are sent.
+#[derive(Debug, Clone)]
+pub struct InvitationsWiring {
+    pub store: Arc<dyn InvitationStore>,
+    /// `None`: not configured (`[invitations]`), `member.invite` is refused.
+    pub settings: Option<InviteSettings>,
+    /// The capability action that sends the link, and its instance.
+    pub send: Option<(String, Option<String>)>,
+}
+
+/// Sends an invitation's link with a capability action, through the write path, as the
+/// person who invites (their rights, the capability's installation, its approvals).
+#[derive(Debug)]
+struct PipelineMailer {
+    pipeline: std::sync::Weak<Pipeline>,
+    action: String,
+    instance: Option<String>,
+}
+
+#[async_trait]
+impl Mailer for PipelineMailer {
+    async fn send(
+        &self,
+        inviter: &stroma_graph::Actor,
+        node: &stroma_graph::Node,
+        to: &str,
+        subject: &str,
+        text: &str,
+    ) -> Result<Value, String> {
+        let p = self
+            .pipeline
+            .upgrade()
+            .ok_or_else(|| "the write path is gone".to_owned())?;
+        let mut input = serde_json::json!({
+            "node": node.id().to_string(), "to": to, "subject": subject, "text": text,
+        });
+        if let Some(i) = &self.instance {
+            input["instance"] = Value::String(i.clone());
+        }
+        let req = stroma_actions::CallRequest {
+            actor: inviter.clone(),
+            action: self.action.clone(),
+            input,
+        };
+        match p.call(req).await {
+            Ok(stroma_actions::CallOutcome::Done { call_id, .. }) => Ok(serde_json::json!({
+                "action": self.action, "call_id": call_id, "status": "done",
+            })),
+            Ok(stroma_actions::CallOutcome::Held { call_id, reason }) => Ok(serde_json::json!({
+                "action": self.action, "call_id": call_id, "status": "held", "reason": reason,
+            })),
+            Err(f) => Err(format!("{} ({}): {}", self.action, f.call_id, f.error)),
+        }
+    }
 }
 
 /// The parts of stroma-mcp chosen by the daemon.
@@ -264,6 +325,8 @@ pub struct Assembled {
     pub runner: Runner,
     /// Webhooks to subscribed capabilities (stroma-capabilities), if any subscribes.
     pub relay: Option<stroma_capabilities::Relay>,
+    /// Capabilities of the kinds (\`capabilities:\`), enabled on new nodes.
+    pub kind_capabilities: Option<Arc<stroma_capabilities::KindCapabilities>>,
     /// `/_stroma/v0`.
     pub api: Router,
 }
@@ -274,6 +337,7 @@ pub struct Assembled {
 pub fn assemble(c: &Components, authorizer: Arc<dyn Authorizer>) -> Result<Assembled, String> {
     let mut catalog = Catalog::builtin().map_err(|e| e.to_string())?;
     stroma_authz::executor::register(&mut catalog).map_err(|e| e.to_string())?;
+    stroma_authz::invitations::register(&mut catalog).map_err(|e| e.to_string())?;
     if c.requests.is_some() {
         stroma_requests::vouch::register(&mut catalog).map_err(|e| e.to_string())?;
     }
@@ -334,16 +398,26 @@ pub fn assemble(c: &Components, authorizer: Arc<dyn Authorizer>) -> Result<Assem
     }
     let mut gate: Arc<dyn Gate> = Arc::new(device_gate);
     let mut impacts: Arc<dyn ImpactProvider> = c.authz.clone();
+    let mut kind_capabilities = None;
     if let Some(cw) = &c.capabilities {
-        gate = Arc::new(
-            stroma_capabilities::CapabilityGate::new(
-                gate,
-                cw.registry.clone(),
-                cw.store.clone(),
-                c.kinds.clone(),
-            )
-            .allow_reads_in_encrypted(cw.reads_in_encrypted.clone()),
-        );
+        let kc = Arc::new(stroma_capabilities::KindCapabilities::new(
+            cw.registry.clone(),
+            cw.store.clone(),
+            c.feed.clone(),
+            c.kinds.clone(),
+        ));
+        let mut cg = stroma_capabilities::CapabilityGate::new(
+            gate,
+            cw.registry.clone(),
+            cw.store.clone(),
+            c.kinds.clone(),
+        )
+        .allow_reads_in_encrypted(cw.reads_in_encrypted.clone());
+        if kc.is_needed() {
+            cg = cg.with_kind_capabilities(kc.clone());
+            kind_capabilities = Some(kc);
+        }
+        gate = Arc::new(cg);
         impacts = Arc::new(stroma_capabilities::SecretsImpacts::new(
             impacts,
             cw.registry.clone(),
@@ -393,6 +467,21 @@ pub fn assemble(c: &Components, authorizer: Arc<dyn Authorizer>) -> Result<Assem
             )),
         )
         .impacts(impacts);
+    let mailer: Arc<std::sync::OnceLock<Arc<dyn Mailer>>> = Arc::new(std::sync::OnceLock::new());
+    let (inv_store, inv_settings, inv_send): (Arc<dyn InvitationStore>, _, _) = match &c.invitations
+    {
+        Some(w) => (w.store.clone(), w.settings.clone(), w.send.clone()),
+        None => (Arc::new(MemInvitations::default()), None, None),
+    };
+    builder = builder.executor(
+        ExecutorRef(stroma_authz::invitations::EXECUTOR.to_owned()),
+        Arc::new(InvitationsExecutor::new(
+            c.authz.clone(),
+            inv_store,
+            inv_settings,
+            mailer.clone(),
+        )),
+    );
     if let Some(cw) = &c.capabilities {
         let callback = cw.api_url.as_ref().map(|u| Callback {
             sessions: sessions.clone(),
@@ -434,6 +523,13 @@ pub fn assemble(c: &Components, authorizer: Arc<dyn Authorizer>) -> Result<Assem
         builder = builder.executor(ExecutorRef(stroma_mcp::delegation::EXECUTOR.to_owned()), ex);
     }
     let pipeline = Arc::new(builder.build().map_err(|e| e.to_string())?);
+    if let Some((action, instance)) = inv_send {
+        let _ = mailer.set(Arc::new(PipelineMailer {
+            pipeline: Arc::downgrade(&pipeline),
+            action,
+            instance,
+        }));
+    }
     let ctx = MatrixCtx {
         store: c.store.clone(),
         matrix: c.matrix.clone(),
@@ -541,6 +637,7 @@ pub fn assemble(c: &Components, authorizer: Arc<dyn Authorizer>) -> Result<Assem
     Ok(Assembled {
         runner,
         relay,
+        kind_capabilities,
         projection: Projection::new(ctx.clone(), c.feed.clone()),
         inbound,
         processor,

@@ -84,7 +84,48 @@ struct RawConfig {
     #[serde(default)]
     mcp: RawMcp,
     #[serde(default)]
+    invitations: InvitationsConfig,
+    #[serde(default)]
     log: LogConfig,
+}
+
+/// Invitations by e-mail (`member.invite`, oz-stroma-02b): the capability action that
+/// sends the link and the application's page the link opens.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InvitationsConfig {
+    /// The capability action that sends the e-mail, called as the person who invites
+    /// with `{node, to, subject, text}` (e.g. `mail.send`). Unset: invitations are refused.
+    pub send: Option<String>,
+    /// Which installation of that capability (default: the one that holds there).
+    pub instance: Option<String>,
+    /// The link, with `{token}` where the token goes: the application's page,
+    /// which calls `member.accept` for the person signed in.
+    pub link: Option<String>,
+    /// How long a link works (default 14 days).
+    pub ttl_days: Option<u32>,
+}
+
+impl InvitationsConfig {
+    fn validate(&self) -> Result<(), ConfigError> {
+        match (&self.send, &self.link) {
+            (None, None) => Ok(()),
+            (Some(_), Some(l)) if l.contains("{token}") => validate_url("invitations.link", l),
+            (Some(_), Some(_)) => Err(ConfigError("invitations.link must contain {token}".into())),
+            _ => Err(ConfigError("invitations: send and link go together".into())),
+        }?;
+        if self.ttl_days == Some(0) {
+            return Err(ConfigError(
+                "invitations.ttl_days must be at least 1".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    /// How long a link works, in milliseconds.
+    pub fn ttl_ms(&self) -> i64 {
+        i64::from(self.ttl_days.unwrap_or(14)) * 86_400_000
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -646,6 +687,7 @@ pub struct Config {
     pub agents: AgentsConfig,
     pub capabilities: CapabilitiesConfig,
     pub mcp: McpConfig,
+    pub invitations: InvitationsConfig,
     pub log: LogConfig,
 }
 
@@ -1095,6 +1137,10 @@ impl Config {
             agents: raw.agents,
             capabilities,
             mcp,
+            invitations: {
+                raw.invitations.validate()?;
+                raw.invitations
+            },
             log: raw.log,
         })
     }

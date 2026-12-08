@@ -25,6 +25,7 @@ pub const ROLE_REVOKE: &str = "role.revoke";
 pub const SPACE_SET_VISIBILITY: &str = "space.set_visibility";
 pub const SPACE_JOIN: &str = "space.join";
 pub const MEMBER_JOIN: &str = "member.join";
+pub use crate::invitations::MEMBER_INVITE;
 /// Name of the executor in the catalog.
 pub const EXECUTOR: &str = "authz";
 

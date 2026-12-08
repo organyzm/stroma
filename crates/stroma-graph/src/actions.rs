@@ -35,9 +35,13 @@ pub const SPACE_RESTORE: &str = "space.restore";
 pub const SPACE_SET_KIND: &str = "space.set_kind";
 pub const SPACE_HYDRATE: &str = "space.hydrate";
 pub const SPACE_ADOPT: &str = "space.adopt";
+pub const SPACE_DESCRIBE: &str = "space.describe";
+
+/// Longest description of a space, in characters.
+pub const DESCRIPTION_MAX_CHARS: usize = 1000;
 
 /// Every built-in graph action, in catalog order.
-pub const BUILTIN_ACTIONS: [&str; 10] = [
+pub const BUILTIN_ACTIONS: [&str; 11] = [
     SPACE_CREATE,
     SPACE_RENAME,
     SPACE_ADD_PARENT,
@@ -48,6 +52,7 @@ pub const BUILTIN_ACTIONS: [&str; 10] = [
     SPACE_SET_KIND,
     SPACE_HYDRATE,
     SPACE_ADOPT,
+    SPACE_DESCRIBE,
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -73,6 +78,14 @@ pub struct RenameInput {
     /// Keep the current slug.
     #[serde(default)]
     pub keep_slug: bool,
+}
+
+/// Describe a space (the topic of its room); an empty text removes it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DescribeInput {
+    pub node: NodeRef,
+    pub description: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -133,6 +146,7 @@ pub enum SpaceAction {
     SetKind(SetKindInput),
     Hydrate(NodeInput),
     Adopt(AdoptInput),
+    Describe(DescribeInput),
 }
 
 impl SpaceAction {
@@ -151,6 +165,7 @@ impl SpaceAction {
             SPACE_SET_KIND => Self::SetKind(serde_json::from_value(v)?),
             SPACE_HYDRATE => Self::Hydrate(serde_json::from_value(v)?),
             SPACE_ADOPT => Self::Adopt(serde_json::from_value(v)?),
+            SPACE_DESCRIBE => Self::Describe(serde_json::from_value(v)?),
             _ => return Ok(None),
         }))
     }
@@ -167,6 +182,7 @@ impl SpaceAction {
             Self::SetKind(_) => SPACE_SET_KIND,
             Self::Hydrate(_) => SPACE_HYDRATE,
             Self::Adopt(_) => SPACE_ADOPT,
+            Self::Describe(_) => SPACE_DESCRIBE,
         }
     }
 }
@@ -243,6 +259,7 @@ pub async fn execute(
             insert_new(tx, ctx, &i.name, &i.kind, parent, slug, room).await?
         }
         SpaceAction::Rename(i) => rename(tx, i).await?,
+        SpaceAction::Describe(i) => describe(tx, i).await?,
         SpaceAction::AddParent(i) => add_parent(tx, ctx.kinds, i).await?,
         SpaceAction::RemoveParent(i) => remove_parent(tx, ctx.kinds, i).await?,
         SpaceAction::Move(i) => move_node(tx, ctx.kinds, i).await?,
@@ -386,6 +403,7 @@ async fn insert_new(
             None => Hydration::Dormant,
         },
         version: 1,
+        description: None,
     };
     tx.insert_node(&node).await?;
     if let Some(p) = &parent {
@@ -474,6 +492,37 @@ async fn rename(tx: &mut dyn GraphTx, i: &RenameInput) -> Result<Executed, Actio
             old_name,
             old_slug,
         }],
+    })
+}
+
+async fn describe(tx: &mut dyn GraphTx, i: &DescribeInput) -> Result<Executed, ActionError> {
+    let key = resolve(tx, &i.node).await?;
+    tx.lock_for(std::slice::from_ref(&key)).await?;
+    let mut node = load(tx, &key).await?;
+    writable(tx, &node).await?;
+    let text = i.description.trim();
+    if text.chars().count() > DESCRIPTION_MAX_CHARS {
+        return Err(ActionError::Invalid(format!(
+            "description longer than {DESCRIPTION_MAX_CHARS} characters"
+        )));
+    }
+    if text
+        .chars()
+        .any(|c| c.is_control() && c != '\n' && c != '\t')
+    {
+        return Err(ActionError::Invalid(
+            "description: control character".into(),
+        ));
+    }
+    let description = (!text.is_empty()).then(|| text.to_owned());
+    if description == node.description {
+        return Ok(nothing(&node));
+    }
+    node.description.clone_from(&description);
+    tx.update_node(&node).await?;
+    Ok(Executed {
+        node: node.id(),
+        changes: vec![ChangeEvent::NodeDescribed { key, description }],
     })
 }
 

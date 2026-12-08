@@ -13,7 +13,7 @@ use stroma_graph::actions::BUILTIN_ACTIONS;
 use crate::descriptor::{ActionDescriptor, ExecutorRef, SchemaMeta};
 
 /// Schemas of the built-in actions, embedded at build time.
-pub const BUILTIN_SCHEMAS: [(&str, &str); 10] = [
+pub const BUILTIN_SCHEMAS: [(&str, &str); 11] = [
     (
         "space.create",
         include_str!("../../../schemas/actions/space.create.json"),
@@ -53,6 +53,10 @@ pub const BUILTIN_SCHEMAS: [(&str, &str); 10] = [
     (
         "space.adopt",
         include_str!("../../../schemas/actions/space.adopt.json"),
+    ),
+    (
+        "space.describe",
+        include_str!("../../../schemas/actions/space.describe.json"),
     ),
 ];
 
@@ -166,6 +170,11 @@ impl Catalog {
         let meta: SchemaMeta =
             serde_json::from_value(schema.get("x-stroma").cloned().unwrap_or(Value::Null))
                 .map_err(|e| err(format!("x-stroma: {e}")))?;
+        let private_output = match meta.output.as_deref() {
+            None | Some("journal") => false,
+            Some("private") => true,
+            Some(o) => return Err(err(format!("x-stroma.output {o}: journal or private"))),
+        };
         let props = schema.get("properties").and_then(Value::as_object);
         for t in &meta.targets {
             if !props.is_some_and(|p| p.contains_key(&t.field)) {
@@ -195,6 +204,7 @@ impl Catalog {
             mutates: meta.mutates,
             kinds: meta.kinds,
             executor,
+            private_output,
         };
         self.entries.insert(
             name,
@@ -209,6 +219,13 @@ impl Catalog {
 
     pub fn get(&self, name: &str) -> Option<&ActionDescriptor> {
         self.entries.get(name).map(|e| &e.descriptor)
+    }
+
+    /// Whether the output of `name` goes to its caller only (`output = "private"`).
+    pub fn is_private(&self, name: &str) -> bool {
+        self.entries
+            .get(name)
+            .is_some_and(|e| e.descriptor.private_output)
     }
 
     /// Whether the input of `name` carries secrets (write-only fields).

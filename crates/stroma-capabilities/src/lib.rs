@@ -26,6 +26,7 @@
 //! message.
 
 pub mod api;
+pub mod defaults;
 pub mod executor;
 pub mod gate;
 pub mod impacts;
@@ -40,6 +41,7 @@ pub mod sign;
 pub mod store;
 pub mod widgets;
 
+pub use defaults::KindCapabilities;
 pub use executor::HttpExecutor;
 pub use gate::CapabilityGate;
 pub use impacts::SecretsImpacts;

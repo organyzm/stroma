@@ -53,6 +53,25 @@ A request is a proposal (`Propose`): it waits (the Gate's rule if the model has 
 once approved, runs with the approver's authority; the role goes to the person who asked. Never the owner role, never
 on a private space, never for an agent; taking a role one already holds (or a lower one) changes nothing.
 
+**Invitations by e-mail** (oz-stroma-02b): `member.invite {node, email, role}` (permission `grant`, and the role
+held there, like `role.grant`) keeps a **pending invitation**: a fingerprint of the address (SHA-256 of the address in
+lower case, never the address), a hint (`d***@acme.example`), the hash of a one-time link, an expiry (`[invitations]
+ttl_days`, 14). The link (`[invitations] link`, the application's page, `{token}` in it) is sent by the capability
+action `[invitations] send` (e.g. `mail.send`), called through the write path **as the person who invites** (their
+rights, the capability's installation and approvals; its journal entry is the e-mail's); the answer says
+`delivery.sent` and the mail call. Inviting the same address on the same space again sends a new link (the former
+one stops working), as does `member.invite_resend {node, invitation, email}`; `member.invite_revoke {node,
+invitation}` withdraws it. `member.accept {token, email}`, by the person signed in (never an agent): the token
+(write-only, never journaled) and the address it was sent to; refused for another address, an old or used link, an
+expired or withdrawn invitation, or when who invited no longer holds `grant` and the role there; then the role goes to
+the person who accepts (journaled as theirs, `by` who invited) and the room worker invites them. Table `invitations`
+(migration `0018_invitations`). The address is in the journal of the e-mail's call (`to`) and in `member.invite`'s
+input: the fingerprint keeps it out of the invitation, not out of the journal (docs/ECARTS.md).
+
+**Spaces never shared** (`share: false` of a kind, oz-stroma-02b): on such a node or below it, the Authorizer refuses
+`role.grant` to anyone but oneself, `member.invite`, `member.join` and `space.set_visibility` other than `private`
+("… is a personal (share: false): never shared …"). Its owner works there as anywhere.
+
 **Who owns a root**: the person who creates it (or adopts it, or moves a node to the top level) becomes its
 owner when it has none (outbox subscriber `owners`, also run before each decision).
 
@@ -113,6 +132,12 @@ of 200 rooms) but **belong**: they keep their level (moderators), are never remo
 `space.join {node}` (the app's "Open" button): Stroma invites them. `space.join` is refused to anyone without a
 role that holds there (visibility alone lets one see, not enter), for a node without a room (`space.hydrate`
 first), an archived one or an adopted room (its admins invite).
+
+**What the room says** (oz-stroma-02b): `space.describe {node, description}` (`manage`) keeps a description in
+Postgres (`nodes.description`, migration `0017_node_description`, at most 1000 characters, empty to remove) and the
+projection writes it as the `m.room.topic` of rooms Stroma created (adopted rooms keep theirs). The `redact` level of
+those rooms' power levels comes from the kind (`redact: 50` lets the moderators redact; default 100, nobody), and the
+reconciliation brings it back when it drifts or the kind changes.
 
 **Correction after the fact** (what power levels cannot block, spike stroma-00): a moderator may invite anyone
 (`invite` 50, D23); a person without a role invited to, or joining, a room @stroma created is removed with the

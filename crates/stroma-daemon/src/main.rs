@@ -212,7 +212,25 @@ async fn serve(config: Config) -> std::io::Result<()> {
     if let Some(o) = &mcp_oauth {
         tracing::info!(resource = %o.resource(), mas = o.mas.is_some(), "MCP server on /_stroma/mcp");
     }
+    let invitations = wiring::InvitationsWiring {
+        store: Arc::new(stroma_authz::invitations::PgInvitations(
+            PgStore::from_pool(db.clone()),
+        )),
+        settings: match (&config.invitations.send, &config.invitations.link) {
+            (Some(_), Some(link)) => Some(stroma_authz::invitations::InviteSettings {
+                link: link.clone(),
+                ttl_ms: config.invitations.ttl_ms(),
+            }),
+            _ => None,
+        },
+        send: config
+            .invitations
+            .send
+            .clone()
+            .map(|a| (a, config.invitations.instance.clone())),
+    };
     let components = wiring::Components {
+        invitations: Some(invitations),
         mcp: Some(wiring::McpWiring {
             store: mcp_store,
             user_prefix: config.matrix.user_prefix.clone(),

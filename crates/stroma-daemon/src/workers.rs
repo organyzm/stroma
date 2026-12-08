@@ -223,6 +223,18 @@ pub fn spawn(
             }
         }));
     }
+    if let Some(kc) = a.kind_capabilities.clone() {
+        tasks.push(tokio::spawn(async move {
+            loop {
+                match kc.catch_up().await {
+                    Ok(0) => {}
+                    Ok(n) => tracing::info!(enabled = n, "capabilities: enabled by kind"),
+                    Err(e) => tracing::warn!(error = %e, "capabilities: kinds not caught up"),
+                }
+                tokio::time::sleep(every.relay).await;
+            }
+        }));
+    }
     if let Some(relay) = a.relay.clone() {
         tasks.push(tokio::spawn(async move {
             loop {

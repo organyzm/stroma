@@ -591,6 +591,12 @@ impl Processor {
                         None,
                     )
                 };
+                // A private output is given through the API only, never in a room.
+                let output = if self.pipeline.catalog().is_private(action) {
+                    json!({ "private": true })
+                } else {
+                    output
+                };
                 let a = Answer {
                     reply: Reply::text(text),
                     response: json!({ "request_id": request_id, "status": "done", "call_id": call_id,

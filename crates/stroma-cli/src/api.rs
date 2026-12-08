@@ -538,7 +538,7 @@ async fn search(o: &Opts, c: &Client, args: &[String]) -> Result<(u16, Value), S
 
 async fn nodes(o: &Opts, c: &Client, args: &[String]) -> Result<(u16, Value), String> {
     let sub = args.first().map(String::as_str).unwrap_or_default();
-    let u = "nodes get|create|rename|move|set-kind|archive|restore|search …";
+    let u = "nodes get|create|rename|describe|move|set-kind|archive|restore|search …";
     match sub {
         "get" => {
             c.get(&format!("/nodes/{}", enc(need(args, 1, u)?)), &[])
@@ -559,6 +559,13 @@ async fn nodes(o: &Opts, c: &Client, args: &[String]) -> Result<(u16, Value), St
             c.call(
                 "space.rename",
                 json!({ "node": need(args, 1, u)?, "name": need(args, 2, u)? }),
+            )
+            .await
+        }
+        "describe" => {
+            c.call(
+                "space.describe",
+                json!({ "node": need(args, 1, u)?, "description": args.get(2).cloned().unwrap_or_default() }),
             )
             .await
         }

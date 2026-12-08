@@ -49,6 +49,7 @@ visibility:
 actions:
   space.create: {parent: contribute}
   space.rename: {node: manage}
+  space.describe: {node: manage}
   space.add_parent: {node: manage, parent: contribute}
   space.remove_parent: {node: manage, parent: manage}
   space.move: {node: manage, from: manage, to: contribute}
@@ -69,6 +70,8 @@ actions:
   space.view: {node: view}
   space.list: {node: view}
   member.invite: {node: grant}
+  member.invite_resend: {node: grant}
+  member.invite_revoke: {node: grant}
   member.remove: {node: manage}
   member.vouch: {node: manage}
   message.read: {node: view}

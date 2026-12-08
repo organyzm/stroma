@@ -106,7 +106,9 @@ impl Projection {
                     sync_node(ctx, &n).await?;
                 }
             }
-            ChangeEvent::NodeRenamed { key, .. } | ChangeEvent::KindChanged { key, .. } => {
+            ChangeEvent::NodeRenamed { key, .. }
+            | ChangeEvent::NodeDescribed { key, .. }
+            | ChangeEvent::KindChanged { key, .. } => {
                 sync_node(ctx, key).await?;
             }
             ChangeEvent::CapabilityChanged { key, .. } => {
@@ -425,6 +427,24 @@ async fn sync_room(ctx: &MatrixCtx, key: &NodeKey, members: bool) -> Result<Sync
             )
             .await?;
         }
+        // The description (space.describe) is the room's topic.
+        let topic = find(&state, "m.room.topic", "")
+            .and_then(|e| e.content.get("topic"))
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let want_topic = node.description.as_deref().unwrap_or_default();
+        if topic != want_topic {
+            let detail = format!("topic {:?}", topic.chars().take(40).collect::<String>());
+            w.put(
+                &room_id,
+                "topic",
+                detail,
+                "m.room.topic",
+                "",
+                &json!({ "topic": want_topic }),
+            )
+            .await?;
+        }
         let rule = find(&state, "m.room.join_rules", "")
             .and_then(|e| e.content.get("join_rule"))
             .and_then(Value::as_str);
@@ -443,7 +463,10 @@ async fn sync_room(ctx: &MatrixCtx, key: &NodeKey, members: bool) -> Result<Sync
         let pl = find(&state, "m.room.power_levels", "")
             .map(|e| e.content.clone())
             .unwrap_or(Value::Null);
-        let mut drift = power_levels_drift(&pl, archived);
+        let redact = kinds
+            .get(&node.kind)
+            .map_or(stroma_graph::kinds::REDACT_DEFAULT, |d| d.redact_level());
+        let mut drift = power_levels_drift(&pl, archived, redact);
         let mut users = users_of(&pl);
         users.remove(&me);
         // D69: in a room Stroma created, `users` is the model's: its moderators at
@@ -467,7 +490,7 @@ async fn sync_room(ctx: &MatrixCtx, key: &NodeKey, members: bool) -> Result<Sync
                 detail,
                 "m.room.power_levels",
                 "",
-                &power_levels(&users, archived),
+                &power_levels(&users, archived, redact),
             )
             .await?;
         }

@@ -555,3 +555,44 @@ fn kinds_that_stay_put_and_kinds_that_are_unique() {
     w.run("space.archive", json!({"node": web.as_str()}))
         .unwrap();
 }
+
+#[test]
+fn a_space_is_described_and_the_description_removed() {
+    let mut w = World::new(org_kinds());
+    let acme = w.create("Acme", "organization", None);
+    let done = w
+        .run(
+            "space.describe",
+            json!({"node": acme.as_str(), "description": "  Our studio  "}),
+        )
+        .unwrap();
+    assert!(matches!(
+        &done.changes[..],
+        [ChangeEvent::NodeDescribed { description: Some(d), .. }] if d == "Our studio"
+    ));
+    assert_eq!(
+        w.store.node(&acme).unwrap().description.as_deref(),
+        Some("Our studio")
+    );
+    // The same text again changes nothing; an empty one removes it.
+    let same = w
+        .run(
+            "space.describe",
+            json!({"node": acme.as_str(), "description": "Our studio"}),
+        )
+        .unwrap();
+    assert!(same.changes.is_empty());
+    w.run(
+        "space.describe",
+        json!({"node": acme.as_str(), "description": ""}),
+    )
+    .unwrap();
+    assert_eq!(w.store.node(&acme).unwrap().description, None);
+    assert!(matches!(
+        w.run(
+            "space.describe",
+            json!({"node": acme.as_str(), "description": "x".repeat(1001)}),
+        ),
+        Err(ActionError::Invalid(_))
+    ));
+}

@@ -145,12 +145,13 @@ a Gate answering Hold; a flow orchestrates, it never makes a decision.
   close a cycle. Appending to the outbox takes one more lock, so sequence numbers follow commit
   order and a subscriber's cursor never skips a change.
 - **Kinds** (`kinds/*.yaml`): room type, hydration (`always | on_demand | never`), allowed
-  children, root, `encrypted`. Checked under the lock on create, add parent, move and change of
+  children, root, `encrypted`, and what an organisation needs (oz-stroma-02, 02b: `members`, `unique`,
+  `archive`, `move`, `create`, `redact`, `capabilities`, `share`; kinds/README.md). Checked under the lock on create, add parent, move and change of
   kind (every parent and every child).
 - **Archive**: a node is effectively archived when it or an ancestor is; nothing is written in an
   archived subtree except restoring the archived node.
 - **Changes** (`stroma-graph/src/change.rs`, `CHANGE_FORMAT_VERSION` = 1): `node.created`,
-  `node.renamed`, `node.parent_added`, `node.parent_removed`, `node.moved` (with ancestors gained
+  `node.renamed`, `node.described` (oz-stroma-02b: `space.describe`, the room's topic), `node.parent_added`, `node.parent_removed`, `node.moved` (with ancestors gained
   and lost), `node.archived`, `node.restored`, `node.kind_changed`, `node.hydration_requested`,
   `node.room_attached`, `node.capability_changed` (stroma-08: a capability enabled or disabled on a node); each with
   `v`, `at_ms`, `call_id`, `actor`. Subscribers read them with a

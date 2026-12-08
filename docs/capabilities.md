@@ -40,6 +40,22 @@ subject = "string"
 text = "string?"
 ```
 
+**A second space** (oz-stroma-02b): an input field of type `node` (`to = "node"`: the action's `requires`;
+`to = "node:manage"`: that permission; `"node?"` optional) names another space: it is resolved like `node` (aliases
+too), is a **target** of the Authorizer in the role of its field name (`to`), with its permission (the model may set
+another one: `memory.move: {node: contribute, to: manage}`, and `approvals.<a>.on: to`), and reaches the capability in
+`targets.<field>` (`{ id, key, name, kind }`). The capability must be enabled on `node`, not on the second space.
+
+**A private output** (`output = "private"` on an action, oz-stroma-02b): the output is given to the caller only, in the
+answer of the API, the SDK or the MCP tool; the journal keeps `{"private": true}`, an answer in a room (a command, a
+device's request) says `{"private": true}` too, and such a call never waits for an approval (it is denied instead of
+held: nobody would be waiting for its output).
+
+**Capabilities of a kind** (`capabilities: [mail]` in the kind set, oz-stroma-02b): enabled on a node created with that
+kind or taking it (`space.set_kind`), default instance, no settings nor account (set them with `capability.enable` or
+`account.set`); journaled as `capability.enable` of who created it, output `by_kind`; never over a row of the node's own
+(a capability disabled there on purpose stays disabled), nothing when it already holds from above.
+
 Every action gets two more fields: `node` (required: the space it runs in, its target in the role `node` with the
 permission `requires`) and `instance` (optional, see below). `approval` becomes a rule of the approval policy, exactly
 like the model's `approvals:`; when the model names the same action, **the model's rule wins** (the operator over the
@@ -75,6 +91,7 @@ Once the pipeline lets a call through (or once it is approved), the HTTP executo
 ```json
 { "v": 1, "call_id": "0193…", "action": "mail.send", "capability": "mail", "instance": "default",
   "node": { "id": "dupont~k3x9a2", "key": "k3x9a2", "name": "Dupont", "kind": "project" },
+  "targets": {},
   "actor": { "user": "@tom:acme.example", "kind": "person" },
   "input": { "node": "dupont~k3x9a2", "to": "contact@bakery.fr", "subject": "Your homepage" },
   "settings": { "from": "studio@acme.example" },

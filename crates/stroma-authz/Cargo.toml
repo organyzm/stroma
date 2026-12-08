@@ -18,6 +18,8 @@ stroma-store.workspace = true
 stroma-actions.workspace = true
 stroma-matrix.workspace = true
 async-trait.workspace = true
+hex.workspace = true
+ring.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -26,6 +28,7 @@ sqlx.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true
+uuid.workspace = true
 
 [dev-dependencies]
 uuid.workspace = true

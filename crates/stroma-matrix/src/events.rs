@@ -77,8 +77,9 @@ pub fn reserved_types() -> Vec<String> {
 /// Power levels of a room created by @stroma (room v12: @stroma is its
 /// creator and is not listed in `users`). People are at 0 unless `users`
 /// says otherwise; only @stroma writes structure; moderators (50) may invite;
-/// an archived room is read-only (`events_default` 100).
-pub fn power_levels(users: &BTreeMap<String, i64>, read_only: bool) -> Value {
+/// an archived room is read-only (`events_default` 100); `redact` is the
+/// kind's (default 100, 50 for its moderators).
+pub fn power_levels(users: &BTreeMap<String, i64>, read_only: bool, redact: i64) -> Value {
     let events: Map<String, Value> = reserved_types()
         .into_iter()
         .map(|t| (t, json!(STRUCTURE)))
@@ -90,7 +91,7 @@ pub fn power_levels(users: &BTreeMap<String, i64>, read_only: bool) -> Value {
         "invite": MODERATOR,
         "kick": STRUCTURE,
         "ban": STRUCTURE,
-        "redact": STRUCTURE,
+        "redact": redact,
         "notifications": { "room": STRUCTURE },
         "events": events,
         "users": users,
@@ -99,8 +100,8 @@ pub fn power_levels(users: &BTreeMap<String, i64>, read_only: bool) -> Value {
 
 /// How the power levels of a room created by @stroma differ from what they
 /// must be (`users` aside). Empty when they are right.
-pub fn power_levels_drift(actual: &Value, read_only: bool) -> Vec<String> {
-    let expected = power_levels(&BTreeMap::new(), read_only);
+pub fn power_levels_drift(actual: &Value, read_only: bool, redact: i64) -> Vec<String> {
+    let expected = power_levels(&BTreeMap::new(), read_only, redact);
     let mut out = Vec::new();
     for key in [
         "users_default",
@@ -263,7 +264,7 @@ mod tests {
 
     #[test]
     fn structure_is_reserved_to_level_100() {
-        let pl = power_levels(&BTreeMap::new(), false);
+        let pl = power_levels(&BTreeMap::new(), false, STRUCTURE);
         assert_eq!(pl["state_default"], 100);
         assert_eq!(pl["users_default"], 0);
         assert_eq!(pl["events_default"], 0);
@@ -278,18 +279,32 @@ mod tests {
             assert_eq!(pl["events"][t], 100, "{t}");
         }
         assert_eq!(pl["events"][node_type()], 100);
-        assert!(power_levels_drift(&pl, false).is_empty());
-        assert_eq!(power_levels(&BTreeMap::new(), true)["events_default"], 100);
+        assert!(power_levels_drift(&pl, false, STRUCTURE).is_empty());
+        assert_eq!(
+            power_levels(&BTreeMap::new(), true, STRUCTURE)["events_default"],
+            100
+        );
+    }
+
+    #[test]
+    fn redact_follows_the_kind() {
+        let pl = power_levels(&BTreeMap::new(), false, MODERATOR);
+        assert_eq!(pl["redact"], MODERATOR);
+        assert!(power_levels_drift(&pl, false, MODERATOR).is_empty());
+        assert_eq!(
+            power_levels_drift(&pl, false, STRUCTURE),
+            vec!["redact=50".to_owned()]
+        );
     }
 
     #[test]
     fn drift_is_found() {
-        let mut pl = power_levels(&BTreeMap::new(), false);
+        let mut pl = power_levels(&BTreeMap::new(), false, STRUCTURE);
         pl["events"]["m.space.child"] = json!(0);
         pl["state_default"] = json!(50);
-        let d = power_levels_drift(&pl, false);
+        let d = power_levels_drift(&pl, false, STRUCTURE);
         assert_eq!(d.len(), 2, "{d:?}");
-        assert!(!power_levels_drift(&pl, true).is_empty());
+        assert!(!power_levels_drift(&pl, true, STRUCTURE).is_empty());
     }
 
     #[test]

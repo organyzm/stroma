@@ -23,7 +23,9 @@ use stroma_graph::actions::SPACE_ADOPT;
 use stroma_graph::{RoomId, UserId};
 
 use crate::Authz;
-use crate::executor::{MEMBER_JOIN, ROLE_GRANT, ROLE_REVOKE, SPACE_JOIN};
+use crate::executor::{
+    MEMBER_INVITE, MEMBER_JOIN, ROLE_GRANT, ROLE_REVOKE, SPACE_JOIN, SPACE_SET_VISIBILITY,
+};
 use crate::store::AuthzError;
 
 /// Level needed in a room to adopt it.
@@ -122,7 +124,10 @@ impl Authz {
                 )));
             }
         }
-        if req.action == ROLE_GRANT {
+        if let Some(reason) = self.share_refusal(req).await? {
+            return Ok(Some(reason));
+        }
+        if req.action == ROLE_GRANT || req.action == MEMBER_INVITE {
             let role = req
                 .input
                 .get("role")
@@ -236,6 +241,46 @@ impl Authz {
             }
         }
         Ok(None)
+    }
+}
+
+impl Authz {
+    /// `share: false` (a kind that is never shared, e.g. a person's own space):
+    /// on such a node or below it, nobody else is given a role, invited or let in,
+    /// and its visibility stays private.
+    async fn share_refusal(&self, req: &AuthzRequest) -> Result<Option<String>, AuthzError> {
+        let shares = match req.action.as_str() {
+            ROLE_GRANT => {
+                req.input.get("user").and_then(Value::as_str) != Some(req.actor.user.as_str())
+            }
+            MEMBER_JOIN | MEMBER_INVITE => true,
+            SPACE_SET_VISIBILITY => {
+                req.input.get("visibility").and_then(Value::as_str) != Some("private")
+            }
+            _ => false,
+        };
+        if !shares {
+            return Ok(None);
+        }
+        let Some(node) = req
+            .targets
+            .iter()
+            .find(|t| t.role == "node")
+            .and_then(|t| t.node.clone())
+        else {
+            return Ok(None);
+        };
+        Ok(self.engine.unshared(&node).await?.map(|n| {
+            let place = if n.key == node {
+                format!("{} is", n.name)
+            } else {
+                format!("{} is under {}, which is", node, n.name)
+            };
+            format!(
+                "{place} a {} (share: false): never shared, nobody else is given a role, invited or let in ({})",
+                n.kind, req.action
+            )
+        }))
     }
 }
 

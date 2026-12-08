@@ -65,6 +65,11 @@ pub async fn hydrate(
         json!({ "type": "m.room.history_visibility", "state_key": "", "content": { "history_visibility": "shared" } }),
         json!({ "type": "m.room.guest_access", "state_key": "", "content": { "guest_access": "forbidden" } }),
     ];
+    if let Some(topic) = &node.description {
+        initial.push(
+            json!({ "type": "m.room.topic", "state_key": "", "content": { "topic": topic } }),
+        );
+    }
     if def.encrypted() {
         initial.push(json!({ "type": "m.room.encryption", "state_key": "",
                              "content": { "algorithm": "m.megolm.v1.aes-sha2" } }));
@@ -85,7 +90,7 @@ pub async fn hydrate(
         "preset": "private_chat",
         "visibility": "private",
         "name": node.name,
-        "power_level_content_override": power_levels(&users, archived),
+        "power_level_content_override": power_levels(&users, archived, def.redact_level()),
         "initial_state": initial,
     });
     if def.room == RoomType::Space {

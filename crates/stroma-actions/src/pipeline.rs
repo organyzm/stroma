@@ -349,6 +349,13 @@ impl Pipeline {
                     req.action
                 )));
             }
+            GateDecision::Hold(_) if self.catalog.is_private(&req.action) => {
+                // A private output goes to who calls, at once: it is never kept while waiting.
+                return Err(CallError::Denied(format!(
+                    "{} answers its caller only (private output): it never waits for an approval",
+                    req.action
+                )));
+            }
             GateDecision::Hold(hold) => {
                 return self.hold(req, call_id, now, entry, hold, &targets).await;
             }

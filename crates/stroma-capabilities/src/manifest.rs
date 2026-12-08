@@ -48,9 +48,10 @@ pub const RESERVED: [&str; 12] = [
 ];
 
 /// Change types a capability may subscribe to (the change format of stroma-graph).
-pub const CHANGE_TYPES: [&str; 10] = [
+pub const CHANGE_TYPES: [&str; 11] = [
     "node.created",
     "node.renamed",
+    "node.described",
     "node.parent_added",
     "node.parent_removed",
     "node.moved",
@@ -129,6 +130,9 @@ struct RawAction {
     version: u32,
     #[serde(default)]
     input: Option<Value>,
+    /// `journal` (default) or `private`: the output goes to the caller only.
+    #[serde(default)]
+    output: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -192,6 +196,10 @@ pub struct ActionDecl {
     pub approval: Option<ApprovalDecl>,
     /// The action's JSON Schema (title, `x-stroma`), ready for the catalog.
     pub schema: Value,
+    /// Input fields naming another space (type `node`), each a target with its permission.
+    pub node_fields: Vec<String>,
+    /// The output goes to the caller only (`output = "private"`).
+    pub private_output: bool,
 }
 
 /// A loaded, validated manifest.
@@ -337,9 +345,18 @@ impl Manifest {
                     )));
                 }
             }
+            let private_output = match a.output.as_deref() {
+                None | Some("journal") => false,
+                Some("private") => true,
+                Some(o) => {
+                    return Err(err(format!(
+                        "action {short}: output {o} (journal or private)"
+                    )));
+                }
+            };
             let full = format!("{}.{short}", raw.name);
-            let schema =
-                action_schema(&full, a).map_err(|m| err(format!("action {short}: {m}")))?;
+            let (schema, node_fields) = action_schema(&full, a, private_output)
+                .map_err(|m| err(format!("action {short}: {m}")))?;
             actions.insert(
                 full.clone(),
                 ActionDecl {
@@ -348,6 +365,8 @@ impl Manifest {
                     requires: a.requires.clone(),
                     approval: a.approval.clone(),
                     schema,
+                    node_fields,
+                    private_output,
                 },
             );
         }
@@ -388,7 +407,12 @@ impl Manifest {
 /// The JSON Schema of a capability's action: its input plus `node` and
 /// `instance`, and the `x-stroma` member (target `node`, the permission it
 /// requires, kinds).
-fn action_schema(full: &str, a: &RawAction) -> Result<Value, String> {
+fn action_schema(
+    full: &str,
+    a: &RawAction,
+    private_output: bool,
+) -> Result<(Value, Vec<String>), String> {
+    let mut node_fields: Vec<(String, String)> = Vec::new();
     let mut props = Map::new();
     let mut required: Vec<Value> = Vec::new();
     let mut additional = Value::Bool(false);
@@ -412,6 +436,27 @@ fn action_schema(full: &str, a: &RawAction) -> Result<Value, String> {
                 let spec = v.as_str().ok_or_else(|| {
                     format!("input.{k}: a type name (string, integer…) or a JSON Schema")
                 })?;
+                // Another space the call names: `node` (the action's permission),
+                // `node:<permission>`, optional with `?`. A target of the Authorizer.
+                let bare = spec.strip_suffix('?').unwrap_or(spec);
+                if bare == "node" || bare.starts_with("node:") {
+                    let permission = bare
+                        .strip_prefix("node:")
+                        .map_or_else(|| a.requires.clone(), str::to_owned);
+                    if !valid_name(&permission, 40, false) || permission.contains('-') {
+                        return Err(format!("input.{k}: {permission} is not a permission"));
+                    }
+                    props.insert(
+                        k.clone(),
+                        json!({ "type": "string", "pattern": NODE_REF_PATTERN,
+                                "description": "A space: slug~key or the key alone." }),
+                    );
+                    if !spec.ends_with('?') {
+                        required.push(Value::String(k.clone()));
+                    }
+                    node_fields.push((k.clone(), permission));
+                    continue;
+                }
                 let (schema, optional) =
                     short_type(spec).ok_or_else(|| format!("input.{k}: unknown type {spec}"))?;
                 props.insert(k.clone(), schema);
@@ -444,11 +489,18 @@ fn action_schema(full: &str, a: &RawAction) -> Result<Value, String> {
                 "description": "Which installation, when several are enabled here (default: \"default\")." }),
     );
     required.insert(0, Value::String("node".into()));
+    let mut targets = vec![json!({ "role": "node", "field": "node", "permission": a.requires })];
+    for (f, p) in &node_fields {
+        targets.push(json!({ "role": f, "field": f, "permission": p }));
+    }
     let mut meta = json!({
         "version": a.version,
         "mutates": a.mutates,
-        "targets": [{ "role": "node", "field": "node", "permission": a.requires }],
+        "targets": targets,
     });
+    if private_output {
+        meta["output"] = json!("private");
+    }
     if let Some(k) = &a.kinds {
         meta["kinds"] = json!(k);
     }
@@ -465,7 +517,7 @@ fn action_schema(full: &str, a: &RawAction) -> Result<Value, String> {
     if let Some(d) = defs {
         schema["$defs"] = d;
     }
-    Ok(schema)
+    Ok((schema, node_fields.into_iter().map(|(f, _)| f).collect()))
 }
 
 #[cfg(test)]
@@ -531,6 +583,77 @@ text = "string?"
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn a_second_target_and_a_private_output() {
+        let m = Manifest::from_toml(
+            r#"
+name = "memory"
+[actions.move]
+requires = "contribute"
+[actions.move.input]
+item = "string"
+to = "node:manage"
+also = "node?"
+[actions.read]
+requires = "view"
+output = "private"
+[actions.read.input]
+item = "string"
+"#,
+        )
+        .unwrap();
+        let mv = &m.actions["memory.move"];
+        assert_eq!(mv.node_fields, ["also", "to"]);
+        assert!(!mv.private_output && m.actions["memory.read"].private_output);
+        let mut c = Catalog::empty();
+        c.register(mv.schema.clone(), ExecutorRef("memory".into()))
+            .unwrap();
+        c.register(
+            m.actions["memory.read"].schema.clone(),
+            ExecutorRef("memory".into()),
+        )
+        .unwrap();
+        let d = c.get("memory.move").unwrap();
+        let t: Vec<(&str, &str)> = d
+            .targets
+            .iter()
+            .map(|t| (t.role.as_str(), t.permission.as_str()))
+            .collect();
+        assert_eq!(
+            t,
+            [
+                ("node", "contribute"),
+                ("also", "contribute"),
+                ("to", "manage")
+            ]
+        );
+        assert!(c.is_private("memory.read") && !c.is_private("memory.move"));
+        assert!(
+            c.validate(
+                "memory.move",
+                &json!({"node": "k3x9a2", "item": "i", "to": "p7d2q0"})
+            )
+            .is_ok()
+        );
+        assert!(
+            c.validate("memory.move", &json!({"node": "k3x9a2", "item": "i"}))
+                .is_err()
+        );
+        assert!(
+            c.validate(
+                "memory.move",
+                &json!({"node": "k3x9a2", "item": "i", "to": "Not A Node"})
+            )
+            .is_err()
+        );
+        for bad in [
+            "name = \"m\"\n[actions.a]\noutput = \"secret\"\n",
+            "name = \"m\"\n[actions.a.input]\nto = \"node:Not-Perm\"\n",
+        ] {
+            assert!(Manifest::from_toml(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

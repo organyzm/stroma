@@ -86,7 +86,23 @@ pub struct KindDef {
     /// the model's for `space.create`, `contribute` in `stroma/default`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub create: Option<String>,
+    /// Level needed to redact others' messages in a room Stroma created
+    /// (`redact` of its power levels): 0 to 100, default 100 (nobody but
+    /// Stroma); 50 lets the space's moderators do it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub redact: Option<i64>,
+    /// Capabilities enabled on a node of this kind when it is created or
+    /// takes this kind (default instance, no account: `capability.enable` sets one).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub capabilities: Vec<String>,
+    /// May be shared (default true). `false`: nobody is given a role, invited
+    /// or let in on a node of this kind or below it, and it stays private.
+    #[serde(default = "yes", skip_serializing_if = "is_true")]
+    pub share: bool,
 }
+
+/// Level needed to redact in a room Stroma created, unless the kind says otherwise.
+pub const REDACT_DEFAULT: i64 = 100;
 
 fn yes() -> bool {
     true
@@ -103,6 +119,11 @@ fn is_false(b: &bool) -> bool {
 impl KindDef {
     pub fn encrypted(&self) -> bool {
         self.encrypted.unwrap_or(self.room == RoomType::Room)
+    }
+
+    /// The `redact` level of the rooms of this kind.
+    pub fn redact_level(&self) -> i64 {
+        self.redact.unwrap_or(REDACT_DEFAULT)
     }
 }
 
@@ -155,6 +176,24 @@ impl KindSet {
             return Err(KindsError::Invalid("no kind may be a root".into()));
         }
         for (name, def) in &self.kinds {
+            if let Some(r) = def.redact
+                && !(0..=REDACT_DEFAULT).contains(&r)
+            {
+                return Err(KindsError::Invalid(format!(
+                    "kind {name}: redact {r} is not a level from 0 to {REDACT_DEFAULT}"
+                )));
+            }
+            for c in &def.capabilities {
+                let ok = c.chars().next().is_some_and(|ch| ch.is_ascii_lowercase())
+                    && c.len() <= 40
+                    && c.chars()
+                        .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '_');
+                if !ok {
+                    return Err(KindsError::Invalid(format!(
+                        "kind {name}: capability {c:?} is not a capability name"
+                    )));
+                }
+            }
             for child in &def.children {
                 let known = child == ANY_KIND
                     || KindName::parse(child).is_ok_and(|c| self.kinds.contains_key(&c));
@@ -239,9 +278,30 @@ mod tests {
             "name: t\nversion: 1\nkinds:\n  a: {room: space, hydrate: always, root: true, children: [zz]}\n",
             "name: t\nversion: 1\nkinds:\n  a: {room: space, hydrate: sometimes, root: true}\n",
             "name: t\nversion: 1\nkinds:\n  a: {room: space, hydrate: always, root: true, colour: red}\n",
+            "name: t\nversion: 1\nkinds:\n  a: {room: space, hydrate: always, root: true, redact: 101}\n",
+            "name: t\nversion: 1\nkinds:\n  a: {room: space, hydrate: always, root: true, capabilities: [Mail]}\n",
         ] {
             assert!(KindSet::from_yaml(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn redact_capabilities_and_share() {
+        let set = KindSet::from_yaml(
+            "name: t\nversion: 1\nkinds:\n  a: {room: space, hydrate: always, root: true, children: [b], redact: 50, capabilities: [mail, echo]}\n  b: {room: room, hydrate: always, share: false}\n",
+        )
+        .unwrap();
+        let a = set.get(&k("a")).unwrap();
+        let b = set.get(&k("b")).unwrap();
+        assert_eq!(a.redact_level(), 50);
+        assert_eq!(b.redact_level(), REDACT_DEFAULT);
+        assert_eq!(a.capabilities, ["mail", "echo"]);
+        assert!(a.share && !b.share);
+        // Defaults are not written back (kind sets published unchanged).
+        let v = serde_json::to_value(&set).unwrap();
+        assert!(v["kinds"]["a"].get("share").is_none());
+        assert_eq!(v["kinds"]["b"]["share"], false);
+        assert_eq!(KindSet::from_json(v).unwrap(), set);
     }
 
     #[test]

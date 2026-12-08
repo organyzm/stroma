@@ -26,6 +26,7 @@ fn node(key: &NodeKey, name: &str) -> Node {
         archived: false,
         hydration: Hydration::Dormant,
         version: 1,
+        description: None,
     }
 }
 

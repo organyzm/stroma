@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "SPDX-License-Identifier: Apache-2.0",
+  "title": "member.invite",
+  "description": "Invite someone by e-mail to take a role on a space: Stroma keeps a pending invitation (a fingerprint of the address) and sends a one-time link with the capability action of [invitations] send; the person accepts it signed in (member.accept). Inviting the same address again on the same space sends a new link. You give only a role you hold there.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["node","email","role"],
+  "properties": {
+    "node": { "$ref": "#/$defs/nodeRef" },
+    "email": { "type": "string", "format": "email", "maxLength": 320, "description": "The address the link is sent to (kept only as a fingerprint)." },
+    "role": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,39}$", "description": "The role the person gets on accepting." }
+  },
+  "$defs": {
+    "nodeRef": {
+      "type": "string",
+      "description": "A node: slug~key (any current or former slug) or the key alone. The key decides.",
+      "pattern": "^([a-z0-9]+(-[a-z0-9]+)*~)?[0-9a-hjkmnp-tv-z]{4,16}$"
+    }
+  },
+  "x-stroma": {
+    "version": 1,
+    "mutates": true,
+    "targets": [{ "role": "node", "field": "node", "permission": "grant" }]
+  }
+}

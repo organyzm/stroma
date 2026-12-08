@@ -67,6 +67,7 @@ fn components() -> Components {
         approval: None,
         capabilities: None,
         cors_origins: Vec::new(),
+        invitations: None,
         mcp: Some(McpWiring {
             store: Arc::new(stroma_mcp::MemMcpStore::new()),
             user_prefix: "stroma_".into(),

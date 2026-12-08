@@ -133,12 +133,12 @@ impl fmt::Debug for PgTx {
 
 /// Columns of a full node (`parents` ordered, the carrier first).
 const NODE_COLS: &str = "
-    SELECT n.key, n.slug, n.name, n.kind, n.archived, n.hydration, n.room_id, n.room_origin, n.version,
+    SELECT n.key, n.slug, n.name, n.kind, n.archived, n.hydration, n.room_id, n.room_origin, n.version, n.description,
            COALESCE((SELECT array_agg(e.parent ORDER BY e.position) FROM edges e WHERE e.child = n.key), '{}'::text[]) AS parents
       FROM nodes n";
 
 const NODE_SELECT: &str = "
-    SELECT n.key, n.slug, n.name, n.kind, n.archived, n.hydration, n.room_id, n.room_origin, n.version,
+    SELECT n.key, n.slug, n.name, n.kind, n.archived, n.hydration, n.room_id, n.room_origin, n.version, n.description,
            COALESCE((SELECT array_agg(e.parent ORDER BY e.position) FROM edges e WHERE e.child = n.key), '{}'::text[]) AS parents
       FROM nodes n WHERE n.key = $1";
 
@@ -188,6 +188,7 @@ fn row_to_node(row: &PgRow) -> Result<Node, StoreError> {
         archived: row.try_get("archived").map_err(get)?,
         hydration,
         version: row.try_get("version").map_err(get)?,
+        description: row.try_get("description").map_err(get)?,
     })
 }
 
@@ -361,8 +362,8 @@ impl GraphTx for PgTx {
     async fn insert_node(&mut self, node: &Node) -> Result<(), StoreError> {
         let (room_id, origin) = room_cols(&node.hydration);
         sqlx::query(
-            "INSERT INTO nodes (key, slug, name, kind, archived, hydration, room_id, room_origin, version)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 1)",
+            "INSERT INTO nodes (key, slug, name, kind, archived, hydration, room_id, room_origin, version, description)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 1, $9)",
         )
         .bind(node.key.as_str())
         .bind(node.slug.as_str())
@@ -372,6 +373,7 @@ impl GraphTx for PgTx {
         .bind(node.hydration.state())
         .bind(room_id)
         .bind(origin)
+        .bind(node.description.as_deref())
         .execute(self.conn())
         .await
         .map_err(db_err)?;
@@ -382,7 +384,7 @@ impl GraphTx for PgTx {
         let (room_id, origin) = room_cols(&node.hydration);
         let done = sqlx::query(
             "UPDATE nodes SET slug = $2, name = $3, kind = $4, archived = $5, hydration = $6, room_id = $7,
-                    room_origin = $8, version = version + 1, updated_at = now()
+                    room_origin = $8, description = $9, version = version + 1, updated_at = now()
               WHERE key = $1",
         )
         .bind(node.key.as_str())
@@ -393,6 +395,7 @@ impl GraphTx for PgTx {
         .bind(node.hydration.state())
         .bind(room_id)
         .bind(origin)
+        .bind(node.description.as_deref())
         .execute(self.conn())
         .await
         .map_err(db_err)?;

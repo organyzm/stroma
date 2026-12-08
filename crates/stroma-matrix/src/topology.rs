@@ -129,6 +129,7 @@ kinds:
                 origin: RoomOrigin::Created,
             }),
             version: 1,
+            description: None,
         }
     }
 

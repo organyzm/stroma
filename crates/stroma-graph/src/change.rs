@@ -30,6 +30,13 @@ pub enum ChangeEvent {
         old_name: String,
         old_slug: Slug,
     },
+    /// The description changed (`space.describe`; `None`: removed).
+    #[serde(rename = "node.described")]
+    NodeDescribed {
+        key: NodeKey,
+        #[serde(default)]
+        description: Option<String>,
+    },
     /// A parent was added; `gained`: ancestors the node did not have before
     /// (its descendants gain them too).
     #[serde(rename = "node.parent_added")]
@@ -95,6 +102,7 @@ impl ChangeEvent {
         match self {
             Self::NodeCreated { node } => &node.key,
             Self::NodeRenamed { key, .. }
+            | Self::NodeDescribed { key, .. }
             | Self::ParentAdded { key, .. }
             | Self::ParentRemoved { key, .. }
             | Self::NodeMoved { key, .. }
@@ -112,6 +120,7 @@ impl ChangeEvent {
         match self {
             Self::NodeCreated { .. } => "node.created",
             Self::NodeRenamed { .. } => "node.renamed",
+            Self::NodeDescribed { .. } => "node.described",
             Self::ParentAdded { .. } => "node.parent_added",
             Self::ParentRemoved { .. } => "node.parent_removed",
             Self::NodeMoved { .. } => "node.moved",

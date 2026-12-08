@@ -207,6 +207,7 @@ mod tests {
             archived,
             hydration: Hydration::Dormant,
             version: 1,
+            description: None,
         }
     }
 

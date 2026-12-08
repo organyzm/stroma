@@ -169,6 +169,9 @@ pub struct Node {
     pub hydration: Hydration,
     /// Incremented by the store on every update.
     pub version: i64,
+    /// What the space is about (`space.describe`): the topic of its room.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
 }
 
 impl Node {

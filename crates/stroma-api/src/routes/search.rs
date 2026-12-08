@@ -192,6 +192,7 @@ mod tests {
             archived: false,
             hydration: Hydration::Dormant,
             version: 1,
+            description: None,
         }
     }
 

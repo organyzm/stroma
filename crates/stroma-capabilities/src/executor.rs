@@ -223,6 +223,18 @@ impl Executor for HttpExecutor {
             });
         }
         let (account, _) = self.account(s, call, &node, &instance).await?;
+        // The other spaces the input names (fields of type node), as the node above.
+        let mut targets = serde_json::Map::new();
+        for f in &decl.node_fields {
+            if let Some(text) = call.input.get(f).and_then(Value::as_str) {
+                let n = node_of(self.graph.as_ref(), &json!({ "node": text })).await?;
+                targets.insert(
+                    f.clone(),
+                    json!({ "id": NodeId::new(n.slug.clone(), n.key.clone()).to_string(),
+                            "key": n.key.as_str(), "name": n.name, "kind": n.kind.to_string() }),
+                );
+            }
+        }
         let api = match &self.callback {
             Some(cb) if !s.manifest.calls.is_empty() => {
                 let token =
@@ -239,6 +251,7 @@ impl Executor for HttpExecutor {
             "capability": cap,
             "instance": instance,
             "node": { "id": node_id.to_string(), "key": node.key.as_str(), "name": node.name, "kind": node.kind.to_string() },
+            "targets": targets,
             "actor": { "user": call.actor.user.as_str(), "kind": call.actor.kind.as_str() },
             "input": call.input,
             "settings": install.settings,
@@ -260,7 +273,12 @@ impl Executor for HttpExecutor {
         // idempotency key there, so a retry after a crash does not do it twice).
         let mut entry = journal.clone();
         entry.status = CallStatus::Done;
-        entry.output = Some(output.clone());
+        // A private output goes to the caller only: the journal says that it was given.
+        entry.output = Some(if decl.private_output {
+            json!({ "private": true })
+        } else {
+            output.clone()
+        });
         let mut last = StoreError::Retry("not attempted".into());
         for _ in 0..3 {
             let mut tx = self.graph.begin().await?;

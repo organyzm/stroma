@@ -41,6 +41,10 @@ pub struct ActionDescriptor {
     /// Kinds of the main target this action is offered in; `None`: any.
     pub kinds: Option<Vec<KindName>>,
     pub executor: ExecutorRef,
+    /// The output is given to the caller only (`x-stroma.output = "private"`):
+    /// never journaled, never written to Matrix, never kept while waiting.
+    #[serde(default)]
+    pub private_output: bool,
 }
 
 /// The `x-stroma` member of an action schema.
@@ -54,4 +58,7 @@ pub(crate) struct SchemaMeta {
     pub targets: Vec<TargetSpec>,
     #[serde(default)]
     pub kinds: Option<Vec<KindName>>,
+    /// `journal` (default) or `private`.
+    #[serde(default)]
+    pub output: Option<String>,
 }

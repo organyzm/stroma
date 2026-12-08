@@ -33,6 +33,7 @@ pub mod executor;
 pub mod fga;
 pub mod impacts;
 pub mod import;
+pub mod invitations;
 pub mod model;
 pub mod rooms;
 pub mod store;

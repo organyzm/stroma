@@ -26,6 +26,8 @@ pub struct CapabilityGate {
     kinds: Arc<dyn KindSource>,
     /// Capabilities allowed to read messages in encrypted rooms.
     reads_in_encrypted: BTreeSet<String>,
+    /// The kinds' capabilities, caught up before each decision.
+    defaults: Option<Arc<crate::defaults::KindCapabilities>>,
 }
 
 impl CapabilityGate {
@@ -41,7 +43,14 @@ impl CapabilityGate {
             store,
             kinds,
             reads_in_encrypted: BTreeSet::new(),
+            defaults: None,
         }
+    }
+
+    /// Catches up the kinds' capabilities before each decision.
+    pub fn with_kind_capabilities(mut self, d: Arc<crate::defaults::KindCapabilities>) -> Self {
+        self.defaults = Some(d);
+        self
     }
 
     /// Lets these capabilities read messages in encrypted rooms.
@@ -53,6 +62,11 @@ impl CapabilityGate {
     async fn check_capability(&self, req: &GateRequest) -> Option<String> {
         let (s, _) = self.registry.of_action(&req.action)?;
         let cap = &s.manifest.name;
+        if let Some(d) = &self.defaults
+            && let Err(e) = d.catch_up().await
+        {
+            tracing::warn!(error = %e, "kind capabilities: not caught up");
+        }
         let Some(target) = req
             .targets
             .iter()

@@ -1010,6 +1010,7 @@ async fn write_new(
         archived: c.archived,
         hydration,
         version: 1,
+        description: None,
     };
     tx.insert_node(&node).await?;
     w.nodes += 1;

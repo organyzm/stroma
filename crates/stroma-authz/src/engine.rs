@@ -162,6 +162,18 @@ impl Engine {
         Ok(p)
     }
 
+    /// The node, itself or above it, whose kind may not be shared (`share: false`), if any.
+    pub async fn unshared(&self, key: &NodeKey) -> Result<Option<Node>, AuthzError> {
+        let Some(p) = self.path(key).await? else {
+            return Err(AuthzError::NotFound(format!("node {key}")));
+        };
+        let mut chain = vec![p.node];
+        chain.extend(p.above.into_iter().map(|(n, _)| n));
+        Ok(chain
+            .into_iter()
+            .find(|n| self.kind_def(&n.kind).is_some_and(|d| !d.share)))
+    }
+
     /// The effective visibility of a path.
     fn visibility(&self, p: &Path, vis: &BTreeMap<NodeKey, Visibility>) -> Visibility {
         p.keys()
