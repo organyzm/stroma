@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Which installation of a capability holds for a node: the nearest row on the
 //! node or above decides, per instance (a lower row may disable what a higher
-//! one enabled). A call naming no instance takes `default` when it exists,
-//! else the only instance enabled there.
+//! one enabled). A call naming no instance takes `default` when a row of it
+//! holds there (enabled or disabled: a disabled default is not replaced by
+//! another instance), else the only instance enabled there.
 
 use std::collections::BTreeMap;
 
@@ -52,8 +53,14 @@ pub fn choose<'a>(
             }
         }),
         None => {
-            if let Some(i) = eff.get(DEFAULT_INSTANCE).filter(|i| i.enabled) {
-                return Ok(i);
+            if let Some(i) = eff.get(DEFAULT_INSTANCE) {
+                return if i.enabled {
+                    Ok(i)
+                } else {
+                    Err(ResolveError::NotEnabled {
+                        capability: capability.to_owned(),
+                    })
+                };
             }
             let on: Vec<&&Install> = eff.values().filter(|i| i.enabled).collect();
             match on.as_slice() {
@@ -136,5 +143,16 @@ mod tests {
         );
         let rows = vec![row("p7d2q0", "support", true)];
         assert_eq!(choose(&rows, "mail", None).unwrap().instance, "support");
+        // A default disabled below is not replaced by another instance.
+        let rows = vec![
+            row("t4sk22", "default", false),
+            row("p7d2q0", "support", true),
+            row("k3x9a2", "default", true),
+        ];
+        assert!(choose(&rows, "mail", None).is_err());
+        assert_eq!(
+            choose(&rows, "mail", Some("support")).unwrap().instance,
+            "support"
+        );
     }
 }

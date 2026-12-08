@@ -536,7 +536,7 @@ impl Processor {
                 return answer;
             }
         };
-        if let Err(why) = self.resolve_names(&msg.sender, &mut input).await {
+        if let Err(why) = self.resolve_names(&msg.sender, action, &mut input).await {
             return Answer {
                 reply: Reply::text(format!("⛔ {action}: {why}")),
                 response: json!({ "request_id": request_id, "status": "refused", "code": "names", "reason": why }),
@@ -651,9 +651,20 @@ impl Processor {
 
     /// Names of spaces where a node is expected (`under "Website"`): the one
     /// node of that name the person may see; IDs and keys are left as they are.
-    async fn resolve_names(&self, user: &UserId, input: &mut Value) -> Result<(), String> {
+    /// Only the fields the action's schema names as targets (a capability's `to`
+    /// may be an e-mail address); for an action outside the catalog, the usual ones.
+    async fn resolve_names(
+        &self,
+        user: &UserId,
+        action: &str,
+        input: &mut Value,
+    ) -> Result<(), String> {
         let mut all: Option<Vec<Node>> = None;
-        for field in NODE_FIELDS {
+        let fields: Vec<String> = match self.pipeline.catalog().get(action) {
+            Some(d) => d.targets.iter().map(|t| t.field.clone()).collect(),
+            None => NODE_FIELDS.iter().map(|f| (*f).to_owned()).collect(),
+        };
+        for field in fields.iter().map(String::as_str) {
             let Some(v) = input.get(field).and_then(Value::as_str).map(str::to_owned) else {
                 continue;
             };

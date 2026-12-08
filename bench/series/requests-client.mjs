@@ -477,10 +477,10 @@ async function capabilitiesScenario() {
   facts.again = await answer(alice, R.alice, again, 90000);
 
   // A secret in a message is refused (it would stay in the room's history).
-  const secretId = "secret-" + RUN;
-  await structured(bob, R.bob, ".request.v1", { id: secretId, action: "account.set",
+  // A message refused before it is read as a request is answered by its event ID.
+  const secretEv = await structured(bob, R.bob, ".request.v1", { id: "secret-" + RUN, action: "account.set",
     input: { node: PLAN.dupont, capability: "mail", account: { smtp_url: "smtp://never:in-a-message@x" } } }, "account.set");
-  facts.secret_answer = await answer(bob, R.bob, secretId);
+  facts.secret_answer = await answer(bob, R.bob, secretEv).catch((e) => ({ error: String(e) }));
 }
 
 try {
