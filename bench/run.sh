@@ -96,7 +96,7 @@ if [ "$DEPLOY" = 1 ]; then
   git -C "$ROOT" archive --format=tar HEAD | $SSH "sudo bash -c '
     set -e; H=$STROMA_BENCH_HOME; mkdir -p \$H; chmod 711 \$H; rm -rf \$H/src.new; mkdir -p \$H/src.new
     tar --no-same-owner -C \$H/src.new -xf -
-    if [ -s \$H/overlay.tar ]; then tar --no-same-owner -C \$H/src.new/bench -xf \$H/overlay.tar; fi
+    if [ -s \$H/overlay.tar ]; then tar --no-same-owner --no-overwrite-dir -C \$H/src.new/bench -xf \$H/overlay.tar; fi
     rm -f \$H/overlay.tar
     echo $SHA > \$H/src.new/.source-sha; echo \"$OVERLAY_SRC\" > \$H/src.new/.overlay-source
     echo $CONF64 | base64 -d > \$H/src.new/bench/bench.conf
