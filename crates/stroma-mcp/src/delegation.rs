@@ -146,25 +146,68 @@ impl Delegation {
     }
 }
 
-/// Why no live delegation lets `agent` act for `person`: none at all, all
-/// revoked, or expired.
+/// Why no live delegation lets `agent` act for `person`: none at all, or how
+/// the one that ended last ended (revoked, or expired).
 pub fn why_none(all: &[Delegation], person: &UserId, agent: &UserId, now_ms: i64) -> String {
-    if all.is_empty() {
+    // When each delegation stopped holding, and whether by a revocation.
+    let end = |d: &Delegation| match d.revoked_at_ms {
+        Some(r) if r < d.expires_at_ms => (r, true),
+        _ => (d.expires_at_ms, false),
+    };
+    let Some((at, revoked)) = all.iter().map(end).max() else {
         return format!("{person} delegated nothing to {agent}");
+    };
+    let ago = (now_ms - at).max(0) / 1000;
+    if revoked {
+        format!("the delegation from {person} to {agent} was revoked ({ago} s ago)")
+    } else {
+        format!(
+            "the delegation from {person} to {agent} expired ({ago} s ago): ask {person} to delegate again"
+        )
     }
-    if all.iter().all(|d| d.revoked_at_ms.is_some()) {
-        return format!("every delegation from {person} to {agent} was revoked");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn d(created: i64, expires: i64, revoked: Option<i64>) -> Delegation {
+        Delegation {
+            id: format!("dlg_{created}"),
+            delegator: UserId::parse("@bob:acme.example").unwrap(),
+            agent: UserId::parse("@stroma_agent_eve:acme.example").unwrap(),
+            node: NodeKey::parse("k3x9a2").unwrap(),
+            actions: vec!["space.*".into()],
+            note: None,
+            created_at_ms: created,
+            expires_at_ms: expires,
+            revoked_at_ms: revoked,
+            revoked_by: None,
+            call_id: "c".into(),
+        }
     }
-    let last = all
-        .iter()
-        .filter(|d| d.revoked_at_ms.is_none())
-        .map(|d| d.expires_at_ms)
-        .max()
-        .unwrap_or(0);
-    format!(
-        "the delegation from {person} to {agent} expired ({} s ago): ask {person} to delegate again",
-        (now_ms - last).max(0) / 1000
-    )
+
+    #[test]
+    fn the_last_delegation_to_end_says_why() {
+        let bob = UserId::parse("@bob:acme.example").unwrap();
+        let eve = UserId::parse("@stroma_agent_eve:acme.example").unwrap();
+        assert!(why_none(&[], &bob, &eve, 0).contains("delegated nothing"));
+        // An older one expired, the last one was revoked: revoked.
+        let all = [d(0, 40_000, None), d(100_000, 900_000, Some(200_000))];
+        assert!(why_none(&all, &bob, &eve, 300_000).contains("revoked"));
+        // An older one revoked, the last one expired: expired.
+        let all = [d(0, 900_000, Some(10_000)), d(100_000, 140_000, None)];
+        assert!(why_none(&all, &bob, &eve, 300_000).contains("expired (160 s ago)"));
+        // Revoked after its deadline: it had expired.
+        let all = [d(0, 40_000, Some(50_000))];
+        assert!(why_none(&all, &bob, &eve, 60_000).contains("expired"));
+        assert!(d(0, 40_000, None).live(39_999) && !d(0, 40_000, None).live(40_000));
+        assert!(!d(0, 40_000, Some(1)).live(2));
+        assert!(
+            d(0, 1, None).covers_action("space.create")
+                && !d(0, 1, None).covers_action("role.grant")
+        );
+    }
 }
 
 /// Runs `delegation.grant`, `delegation.revoke`, `agent.register`,

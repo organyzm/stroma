@@ -113,7 +113,12 @@ fn main_node(r: &GateRequest) -> Option<NodeKey> {
 #[async_trait]
 impl Gate for DelegationGate {
     async fn check(&self, r: &GateRequest) -> GateDecision {
+        // An agent's decision on a held call from its own command room (no
+        // delegation) goes on to the core, which refuses it and records the attempt
+        // in the call's history; through MCP it is denied here.
+        let core_refuses = r.actor.agent.is_none() && r.action == stroma_actions::APPROVAL_DECIDE;
         if r.actor.is_agent()
+            && !core_refuses
             && let Some(reason) = never_for_agents(&self.secrets, &r.action)
         {
             return GateDecision::Deny { reason };
