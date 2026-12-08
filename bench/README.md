@@ -144,7 +144,7 @@ archive reaches echo as a signed webhook; **C18** the secret nowhere (journal, h
 Result in `<home>/state/capabilities-last.json`; the last line is `RESUME CAPABILITIES: n/m ok`.
 
 For people testing by hand: Alice enables mail on a space through the API (`capability.enable` with `account.smtp_url =
-smtp://mailpit:1025`); Bob writes `!mail.send node=<space> to=client@example.com subject="Hello"`; Alice approves in her encrypted
+smtp://stroma-bench-mailpit:1025`, the bench's Mailpit by its own name); Bob writes `!mail.send node=<space> to=client@example.com subject="Hello"`; Alice approves in her encrypted
 command room; the e-mail shows in Mailpit (ssh tunnel to its loopback port).
 
 ## WIDGETS series (`series/widgets.py`, `series/widgets-browser.mjs`, stroma-08)
@@ -174,7 +174,9 @@ Alice enabled mail, as Bob (the form) then as Carla (read-only, "Request access"
 
 Synapse and MAS are also on the server's `traefik` network, where another bench may have services called `synapse`
 or `mas`: the bench network gives ours names of their own (`<STROMA_BENCH_NAME>-synapse`, `<STROMA_BENCH_NAME>-mas`),
-and the configurations use them (found by stroma-04: the daemon reached the Organyzm bench's Synapse).
+and the configurations use them (found by stroma-04: the daemon reached the Organyzm bench's Synapse). The same for
+Mailpit (`<STROMA_BENCH_NAME>-mailpit`), since capability-send-email joined the `traefik` network for its widget
+(found by stroma-08).
 
 ## One server, ready for more
 

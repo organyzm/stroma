@@ -113,7 +113,10 @@ services:
     environment: {MP_MAX_MESSAGES: "500", MP_SMTP_AUTH_ACCEPT_ANY: "true", MP_SMTP_AUTH_ALLOW_INSECURE: "true"}
     ports: ["127.0.0.1:${STROMA_MAILPIT_LOCAL_PORT:-28125}:8025"]
     mem_limit: 64m
-    networks: [bench]
+    # A name of its own: capability-send-email is also on the shared traefik network (its widget, stroma-08), where
+    # another bench may answer to "mailpit" (found by stroma-08: an e-mail of the series reached the other one).
+    networks:
+      bench: {aliases: ["${STROMA_BENCH_NAME:-stroma-bench}-mailpit"]}
 
   # Capabilities (stroma-07): HTTP services Stroma calls, signed. Plain Python, mounted from the copied repository.
   # send-email sends through Mailpit; echo is the bench's test capability and its fake OAuth provider. Loopback ports

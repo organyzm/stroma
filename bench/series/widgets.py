@@ -54,6 +54,8 @@ check = rq.check
 WIDGET_TYPE = "im.vector.modular.widgets"
 LAYOUT_TYPE = "io.element.widgets.layout"
 MAIL_ORIGIN = "https://mail." + b.DOMAIN
+# The bench's own Mailpit, by its alias (the send-email service is also on the shared traefik network).
+MAILPIT_HOST = "%s-mailpit" % b.CONF["STROMA_BENCH_NAME"]
 STATE_DIR = os.path.join(b.HOME, "state")
 PLAN_FILE = os.path.join(STATE_DIR, "widgets-plan.json")
 PREP_FILE = os.path.join(STATE_DIR, "widgets-prepare.json")
@@ -94,7 +96,7 @@ def prepare():
         sender = "studio-%s@%s" % (RUN, b.DOMAIN)
         secret = "w1dget-%s-%s" % (RUN, secrets.token_hex(6))
         s, out = alice.call("capability.enable", {"node": clients, "capability": "mail", "settings": {"from": sender},
-                                                  "account": {"smtp_url": "smtp://bench:%s@mailpit:1025" % secret}})
+                                                  "account": {"smtp_url": "smtp://bench:%s@%s:1025" % (secret, MAILPIT_HOST)}})
         if s != 200:
             raise RuntimeError("enable: %s %s" % (s, out))
         key = dupont.split("~")[-1]
@@ -171,7 +173,7 @@ def prepare():
             "to": "client-%s@bakery.example" % RUN, "subject": "Quote %s" % RUN,
             "smtp_secret": "w1dget-dupont-%s" % secrets.token_hex(6),
         }
-        plan["smtp"] = "smtp://bench:%s@mailpit:1025" % plan["smtp_secret"]
+        plan["smtp"] = "smtp://bench:%s@%s:1025" % (plan["smtp_secret"], MAILPIT_HOST)
         plan["secrets"] = [secret, plan["smtp_secret"]]
     except Exception as e:  # noqa: BLE001
         check("W0", "the WIDGETS set-up ran", False, repr(e))

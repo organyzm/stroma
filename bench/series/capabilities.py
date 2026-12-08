@@ -54,7 +54,9 @@ MAILPIT = "http://127.0.0.1:" + b.CONF["STROMA_MAILPIT_LOCAL_PORT"]
 SENDMAIL = "http://127.0.0.1:" + b.CONF["STROMA_SENDMAIL_LOCAL_PORT"]
 ECHO = "http://127.0.0.1:" + b.CONF["STROMA_ECHO_LOCAL_PORT"]
 SECRET = "s3cret-%s-%s" % (RUN, secrets.token_hex(6))
-SMTP = "smtp://bench:%s@mailpit:1025" % SECRET
+# The bench's own Mailpit, by its alias (the send-email service is also on the shared traefik network).
+MAILPIT_HOST = "%s-mailpit" % b.CONF["STROMA_BENCH_NAME"]
+SMTP = "smtp://bench:%s@%s:1025" % (SECRET, MAILPIT_HOST)
 TO = "client-%s@bakery.example" % RUN
 
 
