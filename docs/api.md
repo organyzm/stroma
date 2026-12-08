@@ -1,54 +1,83 @@
-# HTTP API `/_stroma/v0`
+# HTTP API `/_stroma/v1`
 
-Served by `stroma-daemon` (same listener as the application-service routes). Description:
-`GET /_stroma/v0/openapi.json`. Action inputs: `schemas/actions/` (also `GET /_stroma/v0/actions`).
+Served by `stroma-daemon` (same listener as the application-service routes). Description (OpenAPI 3.1, with the shape
+of every answer): `GET /_stroma/v1/openapi.json`, kept in the repository as [`openapi-v1.json`](openapi-v1.json) (a test
+checks both agree). Action inputs: `schemas/actions/` (also `GET /_stroma/v1/actions`). Clients:
+[`@stroma/sdk`](../sdk) (TypeScript, typed from this description) and `stroma` (the command line, below).
+
+**Versions.** `/_stroma/v1` is the stable API (stroma-09). `/_stroma/v0` answers the same routes, as an alias kept while
+URLs already handed out use it: the widgets' URLs in the rooms (`stroma_api`) and the OAuth redirect URI registered with
+providers (`/_stroma/v0/accounts/callback`). A route never changes meaning within a version; a later version gets a new
+prefix. `GET /version` says which: `{api: "1", prefix, aliases, server, event_ns}`.
 
 ## Signing in
 
 1. The client asks the person's homeserver for an OpenID token:
    `POST /_matrix/client/v3/user/{userId}/openid/request_token` (a widget asks its client: `get_openid`).
-2. `POST /_stroma/v0/login/openid` with that token (`{access_token, matrix_server_name, token_type, expires_in}`, and
+2. `POST /_stroma/v1/login/openid` with that token (`{access_token, matrix_server_name, token_type, expires_in}`, and
    optionally `user_id`: who the client says is using it; a token of another account is then refused,
    `401 openid_mismatch`; widgets always send it).
    Stroma asks **the server named in the token** who it belongs to
    (`/_matrix/federation/v1/openid/userinfo`), and accepts only a user of that same server. The server is found
-   as federation does (`[openid.servers]` override, else `.well-known/matrix/server`, else port 8448).
+   as federation does (`[openid.servers]` override, else `.well-known/matrix/server`, else port 8448). Any homeserver
+   works the same way: Stroma never assumes the person is local (designed for, not tested across servers: decision 9).
 3. The answer `{token, user_id, expires_in}`: send `Authorization: Bearer <token>` (sessions live in memory:
-   after a restart, sign in again).
+   after a restart, sign in again; the SDK does it by itself).
+
+How the client gets the Matrix token is its own business: local accounts sign in with MAS (password through the
+compatibility login, or the OAuth 2.0 device grant: `signInWithPassword`, `signInWithDeviceCode` in the SDK); people of
+other servers with their own server's token (`signInWithMatrix`).
 
 ## Routes
 
 | Method and path | What |
 |---|---|
+| `GET /version` | `{api, prefix, aliases, server, event_ns}` (no session) |
 | `POST /login/openid` | sign in (above) |
 | `GET /whoami` | `{user_id, kind}` |
 | `GET /kinds` | the active kind set |
-| `GET /actions` | the catalog: `{actions: [{name, version, summary, mutates, input_schema}]}` |
-| `POST /actions/{name}` | run an action; body: its input (or `{"input": …}`) |
+| `GET /actions` | the catalog: `{actions: [{name, version, summary, mutates, input_schema}]}` (built-in and capabilities') |
+| `GET /actions/{name}` | one action of the catalog |
+| `POST /actions/{name}` | **the generic call** of any action of the catalog; body: its input (or `{"input": …}`) |
 | `POST /preview/{name}` | `{structure: {action, node, changes[]}, impacts[], gate?}`: exact (run, then rolled back); `gate: {decision: hold, reason, approver, approvers[]}` when the call would wait for an approval |
 | `GET /nodes/{ref}` | one node: `slug~key`, a former slug, or the key alone |
 | `GET /tree?root=&cursor=&limit=` | depth-first list, children by name, `depth` and `parent` per entry; pages of `limit` (500, at most 2000), `next_cursor` |
+| `GET /search?q=&root=&kind=&archived=&limit=` | spaces the person sees whose name or slug holds every word of `q` (or the key), with `path` (the names above); archived ones only with `archived=true`; `{nodes, total}`, at most `limit` (50, at most 500) |
+| `GET /can?user=&permission=&node=` | `{user, permission, node, allowed, reason, path[]}` |
+| `GET /approvals` | the held calls the person may decide (pending; never for an agent) |
+| `GET /approvals/{call_id}` | one held call with its `history` and `may_decide`, for who asked it or may decide it (else 404) |
+| `GET /calls?cursor=&limit=` | the person's own journal, newest first; pages of `limit` (50, at most 500), `next_cursor` |
+| `GET /calls/{call_id}` | one of the person's calls, with `held` (its approval) when it waited |
+| `GET /capabilities`, `GET /capabilities/at/{node}`, `GET /capabilities/{name}/where`, `GET /accounts`, `POST /accounts/{capability}/connect`, `GET /accounts/callback` | capabilities and accounts (below) |
+| `GET /openapi.json` | the description |
 | `GET /widgets/tree/{file}` | the Tree widget |
 | `GET /widgets/sdk/{file}` | the widget SDK (`index.js`, `index.d.ts`), to any origin ([widgets](widgets.md)) |
 
 A node: `{id, key, slug, name, kind, parents[], archived, archived_effective, hydration, room_id, origin, link,
-version}`.
+version}`. A journaled call: `{call_id, action, actor: {user, kind, via: server|device}, input, status, reason, output,
+at_ms}` (secrets journaled as `[secret]`). A held call: `{call_id, action, actor, input, node, by: {permission}|{user},
+reason, state, held_at_ms, expires_at_ms, decided_by, decided_at_ms, note, output, flow}`.
 
 ## Answers of `POST /actions/{name}`
 
 | Status | Body | When |
 |---|---|---|
 | 200 | `{status: "done", call_id, node, changes[], output}` | done |
-| 202 | `{status: "held", call_id, reason}` | suspended by the Gate (approval, stroma-approval) |
+| 202 | `{status: "held", call_id, reason}` | suspended by the Gate (an approval; or the person's confirmation from their own device) |
 | 400 | `code: invalid_input \| kind_not_offered` | the input does not match the schema |
 | 401 | `code: unauthorized` | no session |
-| 403 | `code: refused \| denied` | the Authorizer refused / the Gate denied, with the reason |
+| 403 | `code: refused \| denied \| out_of_scope` | the Authorizer refused / the Gate denied, with the reason / a bounded token outside its `calls` |
 | 404 | `code: unknown_action \| not_found` | |
 | 409 | `code` of the rule: `cycle`, `kind_not_allowed`, `archived`, `room_taken`… | a rule of the graph |
 | 503 | `code: store` | the database is unavailable |
 
-Every call is journaled (`action_calls`), whatever its outcome. Reading (`/tree`, `/nodes/{ref}`) shows only what
-the person may `view` (stroma-authz); a hidden node answers 404.
+Every call is journaled (`action_calls`), whatever its outcome. Reading (`/tree`, `/search`, `/nodes/{ref}`) shows only
+what the person may `view` (stroma-authz); a hidden node answers 404. A held call is followed with `GET /calls/{id}`
+until it is `done` or `failed` (`wait()` in the SDK).
+
+**Deciding** a held call is the action `approval.decide` (`{call, decision: approve|reject, note?}`), device-only: sent
+from the person's own verified device in their encrypted command room (rule R3), never with a session. The API lists
+what to decide; the decision goes through the device (the SDK's `withDevice` and `commandRoom`).
 
 ## Roles and visibility (stroma-authz)
 
@@ -71,8 +100,8 @@ See `capabilities.md`. A capability's actions are in `GET /actions` and run with
 - `GET /capabilities/{name}/where`: the spaces the caller sees where `name` is enabled (`{capability, spaces: [{node, id,
   name, kind, instance}]}`): a widget opened in a command room lets the person pick one.
 - `GET /capabilities` gives each manifest's `widget` with the URL browsers reach (stroma-08).
-- A **bounded token** (`stcap_…`, handed to a capability with a call) reads like any session but calls only the actions
-  its capability declared (`calls`): any other answers `403 {code: "out_of_scope"}`.
+- A **bounded token** (`stcap_…`, handed to a capability with a call, its `api.url` on `/_stroma/v1`) reads like any
+  session but calls only the actions its capability declared (`calls`): any other answers `403 {code: "out_of_scope"}`.
 
 ## Widgets (stroma-08)
 
@@ -86,7 +115,28 @@ See `widgets.md`. Cross-origin calls (CORS) are answered for the origins of the 
 
 ## Command line
 
-`stroma tree | call <action> '<json>' | preview <action> '<json>' | kinds | whoami | can <user> <permission> <node>` with `--api`
-(`STROMA_API_URL`), `--homeserver` (`STROMA_HOMESERVER_URL`) and a Matrix access token (`STROMA_MATRIX_TOKEN` or
-`--token-file`): it signs in exactly like a widget. `stroma authz compare --config <daemon.toml> [--fix]` and
-`stroma authz model [--file <model.yaml>]` work on the model directly (see `authz.md`).
+`stroma` talks to the API with `--api` (`STROMA_API_URL`: an origin gets `/_stroma/v1`), `--homeserver`
+(`STROMA_HOMESERVER_URL`) and a Matrix access token (`STROMA_MATRIX_TOKEN` or `--token-file`): it signs in exactly like
+a widget. Options may come before or after the command.
+
+| Command | What |
+|---|---|
+| `stroma init <name> [--kind organization] [--visibility v]` | a new organisation (a root space); prints its ID |
+| `stroma nodes get <node>` / `create <name> --kind k [--parent n]` / `rename <node> <name>` / `move <node> --to n [--from n] [--dry-run]` / `set-kind <node> <kind>` / `archive <node>` / `restore <node>` | spaces |
+| `stroma tree [--root n]`, `stroma search <words> [--root n] [--kind k]` | reading |
+| `stroma grant <node> <user> <role>`, `stroma revoke <node> <user>`, `stroma can <user> <permission> <node>` | rights (`can` exits 1 when not) |
+| `stroma capabilities [<node>]`, `stroma enable <node> <capability> [--instance i] [--settings '<json>'] [--account-file f.json]`, `stroma disable …` | capabilities (the account read from a file, never from the command line) |
+| `stroma approvals [<call>]`, `stroma calls [<call>] [--limit n]` | what to decide; one's journal |
+| `stroma call <action> '<json>'` or `stroma call <action> key=value…`, `stroma preview …` | **any action of the catalog** (a value that reads as JSON is taken as such) |
+| `stroma actions [<action>]`, `stroma kinds`, `stroma whoami` | the catalog |
+
+Next to the daemon, without signing in:
+
+- `stroma install <capability.toml> --url <service url> [--secret-file f] [--public-url u]`: checks the manifest as the
+  daemon loads it, writes a signing secret if the file does not exist (owner only) and prints the
+  `[[capabilities.services]]` entry to add (the daemon loads manifests from files: restart it). Enabling the capability
+  on a space is then `stroma enable`.
+- `stroma rebuild --config <daemon.toml> [--fix]`: recomputes what Postgres derives and compares: the ancestors table
+  from the edges, and the OpenFGA tuples when OpenFGA is configured (as `stroma authz compare`); `--fix` writes the
+  difference (the tables locked meanwhile). One JSON report; exit 0 when nothing differs (or once fixed).
+- `stroma register …` (the application-service file), `stroma authz compare | model` (see `authz.md`).

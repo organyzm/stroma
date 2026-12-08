@@ -12,8 +12,8 @@ crates/
                    actions.rs (space.* actions + built-in executor), ports/{store,impacts,kinds}.rs
   stroma-store/    Postgres: migrations 0001_nodes 0002_edges 0003_ancestors 0004_slug_history
                    0005_kindsets 0006_outbox 0007_calls 0008_appservice_inbox 0009_matrix 0010_authz
-                   0011_requests 0012_held_calls 0013_capabilities; pg_store.rs, ancestors.rs,
-                   locks.rs (advisory lock per root), outbox.rs (cursor per subscriber)
+                   0011_requests 0012_held_calls 0013_capabilities 0014_calls_by_actor; pg_store.rs, ancestors.rs,
+                   locks.rs (advisory lock per root), outbox.rs (cursor per subscriber), rebuild.rs (stroma rebuild)
   stroma-actions/  catalog.rs, descriptor.rs, pipeline.rs, executor.rs (builtin),
                    held.rs (held calls: decisions, resume, expiry), journal.rs, ports/{authorizer,gate,access,widgets}.rs
   stroma-matrix/   transport/{mod,appservice}.rs (+ bot.rs later), events.rs,
@@ -23,10 +23,11 @@ crates/
                    (evaluation over Postgres), store/{mem,pg}.rs (roles, visibility, log, mirror),
                    authorizer.rs, executor.rs (role.*, space.set_visibility), tuples.rs (writer),
                    rooms.rs (membership from roles), impacts.rs, import.rs (v0 levels), compare.rs, fga.rs
-  stroma-api/      routes/{nodes,tree,actions,preview,kinds}.rs, auth/openid.rs, openapi.rs, widgets.rs (Tree, SDK),
-                   cors.rs (the widgets' origins)
+  stroma-api/      routes/{nodes,tree,search,actions,preview,kinds,can,approvals,calls}.rs, auth/openid.rs,
+                   openapi.rs (OpenAPI 3.1, = docs/openapi-v1.json), widgets.rs (Tree, SDK), cors.rs (the widgets'
+                   origins); /_stroma/v1, /_stroma/v0 an alias (versioned())
   stroma-daemon/   main.rs, config.rs, wiring.rs (chooses implementations), workers.rs, health.rs
-  stroma-cli/      the `stroma` command
+  stroma-cli/      the `stroma` command: api.rs (/_stroma/v1), ops.rs (install, rebuild), authz.rs, register.rs
   stroma-requests/ trust.rs (rule R3), request.rs (lifecycle, names, journal lines), store.rs (rooms,
                    request_log, identities), gate.rs (device-only actions), vouch.rs (member.vouch),
                    device.rs (MSC4190 device, loopback proxy), client.rs (matrix-sdk device), verify.rs (page)
@@ -41,12 +42,15 @@ crates/
   stroma-mcp/ (10)
 kinds/           simple.yaml, organyzm.yaml
 schemas/         state events, actions, flows, API (Apache-2.0)
-widgets/tree/    "Tree" widget          widgets/sdk/ (@stroma/widget-sdk)    sdk/ (09)
+widgets/tree/    "Tree" widget          widgets/sdk/ (@stroma/widget-sdk)
+sdk/             @stroma/sdk (TypeScript, Apache-2.0): client.ts (on the widget SDK's Session), generated.ts (from
+                 docs/openapi-v1.json and schemas/actions), capability.ts + serve.ts, device.ts, cli.ts (stroma-sdk)
 deploy/          daemon configuration, registration example
 bench/           end-to-end series (run on the VPS)
 docs/            architecture.md, events.md, api.md, ECARTS.md, adr/
 models/          default.yaml (stroma/default), default.tests.yaml, flows/approval.yaml
-examples/        capabilities/send-email (a capability in plain Python, the bench's mail)
+examples/        capabilities/send-email (a capability in plain Python, the bench's mail), capabilities/tickets
+                 (TypeScript, @stroma/sdk, the SDK series)
 ci/              checks run by the CI (dependency direction, event namespace, npm packages)
 ```
 
@@ -59,7 +63,8 @@ Done (stroma-04): `stroma-authz`, the model and its two outputs (OpenFGA tuples,
 `stroma-actions` and `stroma-approval`, human approval, see `approval.md`. Done (stroma-07): `stroma-capabilities`, actions
 on the outside world served by signed HTTP endpoints, with their accounts, see `capabilities.md`. Done (stroma-08):
 `widgets/sdk` (`@stroma/widget-sdk`), the widgets of capabilities in the rooms, the Tree widget on the SDK, see
-`widgets.md`. Crates marked with a number are created by that chantier, not before. See also `events.md` and
+`widgets.md`. Done (stroma-09): the stable API `/_stroma/v1` (`api.md`, `openapi-v1.json`), `sdk/` (`@stroma/sdk`) and
+the `stroma` command line. Crates marked with a number are created by that chantier, not before. See also `events.md` and
 `api.md`.
 
 ## Dependency direction
@@ -170,7 +175,7 @@ a Gate answering Hold; a flow orchestrates, it never makes a decision.
 ## Entries
 
 All entries build a `CallRequest` with an actor they verified and call `Pipeline::call` / `Pipeline::preview`:
-commands in a direct message (sender as given by the homeserver), `/_stroma/v0` (session from an OpenID token
+commands in a direct message (sender as given by the homeserver), `/_stroma/v1` (session from an OpenID token
 checked against the person's homeserver), the Tree widget (through the API), `stroma` (the CLI, through the
 API) and, since stroma-05, **requests in the encrypted command rooms** (the actor checked from the person's
 device by rule R3: `Actor.proof = Device { device, identity }`; the others carry `Proof::Server`). The Gate

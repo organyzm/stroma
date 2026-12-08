@@ -1,0 +1,2115 @@
+{
+  "components": {
+    "schemas": {
+      "Accounts": {
+        "properties": {
+          "accounts": {
+            "items": {
+              "properties": {
+                "capability": {
+                  "type": "string"
+                },
+                "fields": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "updated_at_ms": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "capability",
+                "fields"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "accounts"
+        ],
+        "type": "object"
+      },
+      "Action": {
+        "properties": {
+          "input_schema": {
+            "description": "JSON Schema (2020-12) with x-stroma: version, targets",
+            "type": "object"
+          },
+          "mutates": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "version",
+          "summary",
+          "mutates",
+          "input_schema"
+        ],
+        "type": "object"
+      },
+      "ApprovalDetail": {
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "actor": {
+            "$ref": "#/components/schemas/CallActor"
+          },
+          "by": {
+            "properties": {
+              "permission": {
+                "type": "string"
+              },
+              "user": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "call_id": {
+            "type": "string"
+          },
+          "decided_at_ms": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "decided_by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expires_at_ms": {
+            "type": "integer"
+          },
+          "flow": {
+            "type": "string"
+          },
+          "held_at_ms": {
+            "type": "integer"
+          },
+          "history": {
+            "items": {
+              "properties": {
+                "at_ms": {
+                  "type": "integer"
+                },
+                "by": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "detail": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "event": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "at_ms",
+                "event"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "input": {},
+          "may_decide": {
+            "type": "boolean"
+          },
+          "node": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "output": {},
+          "reason": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "pending",
+              "approved",
+              "running",
+              "done",
+              "failed",
+              "rejected",
+              "expired",
+              "cancelled"
+            ]
+          }
+        },
+        "required": [
+          "call_id",
+          "action",
+          "actor",
+          "input",
+          "by",
+          "reason",
+          "state",
+          "held_at_ms",
+          "expires_at_ms",
+          "flow"
+        ],
+        "type": "object"
+      },
+      "Approvals": {
+        "properties": {
+          "approvals": {
+            "items": {
+              "$ref": "#/components/schemas/HeldCall"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "approvals"
+        ],
+        "type": "object"
+      },
+      "Call": {
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "actor": {
+            "$ref": "#/components/schemas/CallActor"
+          },
+          "at_ms": {
+            "type": "integer"
+          },
+          "call_id": {
+            "type": "string"
+          },
+          "input": {},
+          "output": {},
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "enum": [
+              "rejected",
+              "refused",
+              "denied",
+              "held",
+              "done",
+              "failed"
+            ]
+          }
+        },
+        "required": [
+          "call_id",
+          "action",
+          "actor",
+          "input",
+          "status",
+          "at_ms"
+        ],
+        "type": "object"
+      },
+      "CallActor": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "person",
+              "agent"
+            ]
+          },
+          "user": {
+            "type": "string"
+          },
+          "via": {
+            "enum": [
+              "server",
+              "device"
+            ]
+          }
+        },
+        "required": [
+          "user",
+          "kind"
+        ],
+        "type": "object"
+      },
+      "CallDetail": {
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "actor": {
+            "$ref": "#/components/schemas/CallActor"
+          },
+          "at_ms": {
+            "type": "integer"
+          },
+          "call_id": {
+            "type": "string"
+          },
+          "held": {
+            "$ref": "#/components/schemas/HeldCall"
+          },
+          "input": {},
+          "output": {},
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "enum": [
+              "rejected",
+              "refused",
+              "denied",
+              "held",
+              "done",
+              "failed"
+            ]
+          }
+        },
+        "required": [
+          "call_id",
+          "action",
+          "actor",
+          "input",
+          "status",
+          "at_ms"
+        ],
+        "type": "object"
+      },
+      "CallDone": {
+        "properties": {
+          "call_id": {
+            "type": "string"
+          },
+          "changes": {
+            "items": {},
+            "type": "array"
+          },
+          "node": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "output": {},
+          "status": {
+            "const": "done"
+          }
+        },
+        "required": [
+          "status",
+          "call_id",
+          "changes",
+          "output"
+        ],
+        "type": "object"
+      },
+      "CallHeld": {
+        "properties": {
+          "call_id": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "status": {
+            "const": "held"
+          }
+        },
+        "required": [
+          "status",
+          "call_id",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "CallsPage": {
+        "properties": {
+          "calls": {
+            "items": {
+              "$ref": "#/components/schemas/Call"
+            },
+            "type": "array"
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "calls"
+        ],
+        "type": "object"
+      },
+      "Can": {
+        "properties": {
+          "allowed": {
+            "type": "boolean"
+          },
+          "node": {
+            "type": "string"
+          },
+          "path": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "permission": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "user": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "user",
+          "permission",
+          "node",
+          "allowed",
+          "reason",
+          "path"
+        ],
+        "type": "object"
+      },
+      "Capabilities": {
+        "properties": {
+          "capabilities": {
+            "items": {
+              "$ref": "#/components/schemas/Manifest"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "capabilities"
+        ],
+        "type": "object"
+      },
+      "CapabilitiesAt": {
+        "properties": {
+          "capabilities": {
+            "items": {
+              "properties": {
+                "account": {
+                  "properties": {
+                    "fields": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "set_on": {},
+                    "updated_at_ms": {
+                      "type": "integer"
+                    }
+                  },
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                },
+                "account_kind": {
+                  "type": "string"
+                },
+                "capability": {
+                  "type": "string"
+                },
+                "enabled": {
+                  "type": "boolean"
+                },
+                "installed_on": {
+                  "type": "string"
+                },
+                "instance": {
+                  "type": "string"
+                },
+                "settings": {}
+              },
+              "required": [
+                "capability",
+                "instance",
+                "enabled",
+                "installed_on"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "node": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "node",
+          "capabilities"
+        ],
+        "type": "object"
+      },
+      "CapabilityWhere": {
+        "properties": {
+          "capability": {
+            "type": "string"
+          },
+          "spaces": {
+            "items": {
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "instance": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "node": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "node",
+                "id",
+                "name",
+                "kind",
+                "instance"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "capability",
+          "spaces"
+        ],
+        "type": "object"
+      },
+      "Catalog": {
+        "properties": {
+          "actions": {
+            "items": {
+              "$ref": "#/components/schemas/Action"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "actions"
+        ],
+        "type": "object"
+      },
+      "Connect": {
+        "properties": {
+          "authorize_url": {
+            "type": "string"
+          },
+          "redirect_uri": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "authorize_url",
+          "redirect_uri"
+        ],
+        "type": "object"
+      },
+      "Error": {
+        "properties": {
+          "call_id": {
+            "type": "string"
+          },
+          "code": {
+            "description": "stable: unauthorized, invalid_input, kind_not_offered, refused, denied, out_of_scope, unknown_action, not_found, openid, openid_mismatch, store, a rule of the graph (cycle, archived…)",
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "error"
+        ],
+        "type": "object"
+      },
+      "HeldCall": {
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "actor": {
+            "$ref": "#/components/schemas/CallActor"
+          },
+          "by": {
+            "properties": {
+              "permission": {
+                "type": "string"
+              },
+              "user": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "call_id": {
+            "type": "string"
+          },
+          "decided_at_ms": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "decided_by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expires_at_ms": {
+            "type": "integer"
+          },
+          "flow": {
+            "type": "string"
+          },
+          "held_at_ms": {
+            "type": "integer"
+          },
+          "input": {},
+          "node": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "output": {},
+          "reason": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "pending",
+              "approved",
+              "running",
+              "done",
+              "failed",
+              "rejected",
+              "expired",
+              "cancelled"
+            ]
+          }
+        },
+        "required": [
+          "call_id",
+          "action",
+          "actor",
+          "input",
+          "by",
+          "reason",
+          "state",
+          "held_at_ms",
+          "expires_at_ms",
+          "flow"
+        ],
+        "type": "object"
+      },
+      "KindSet": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "Manifest": {
+        "properties": {
+          "account": {
+            "enum": [
+              "none",
+              "space",
+              "user"
+            ]
+          },
+          "actions": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          },
+          "secrets": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "widget": {
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "Node": {
+        "properties": {
+          "archived": {
+            "type": "boolean"
+          },
+          "archived_effective": {
+            "type": "boolean"
+          },
+          "hydration": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "link": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "origin": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "parents": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "room_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "slug": {
+            "type": "string"
+          },
+          "slug_match": {},
+          "version": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "key",
+          "slug",
+          "name",
+          "kind",
+          "parents",
+          "archived",
+          "archived_effective",
+          "hydration",
+          "version"
+        ],
+        "type": "object"
+      },
+      "OpenIdLogin": {
+        "properties": {
+          "access_token": {
+            "type": "string"
+          },
+          "expires_in": {
+            "type": "integer"
+          },
+          "matrix_server_name": {
+            "type": "string"
+          },
+          "token_type": {
+            "const": "Bearer"
+          },
+          "user_id": {
+            "description": "who the client expects: a token of another account is refused (openid_mismatch)",
+            "type": "string"
+          }
+        },
+        "required": [
+          "access_token",
+          "matrix_server_name"
+        ],
+        "type": "object"
+      },
+      "Preview": {
+        "properties": {
+          "gate": {
+            "properties": {
+              "approver": {
+                "type": "string"
+              },
+              "approvers": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "decision": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "impacts": {
+            "items": {},
+            "type": "array"
+          },
+          "structure": {}
+        },
+        "required": [
+          "structure",
+          "impacts"
+        ],
+        "type": "object"
+      },
+      "SearchHit": {
+        "properties": {
+          "archived": {
+            "type": "boolean"
+          },
+          "archived_effective": {
+            "type": "boolean"
+          },
+          "hydration": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "link": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "origin": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "parents": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "path": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "room_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "slug": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "key",
+          "slug",
+          "name",
+          "kind",
+          "parents",
+          "archived",
+          "archived_effective",
+          "hydration",
+          "version",
+          "path"
+        ],
+        "type": "object"
+      },
+      "SearchPage": {
+        "properties": {
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/SearchHit"
+            },
+            "type": "array"
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "nodes",
+          "total"
+        ],
+        "type": "object"
+      },
+      "Session": {
+        "properties": {
+          "expires_in": {
+            "type": "integer"
+          },
+          "token": {
+            "type": "string"
+          },
+          "user_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "token",
+          "user_id",
+          "expires_in"
+        ],
+        "type": "object"
+      },
+      "TreeEntry": {
+        "properties": {
+          "archived": {
+            "type": "boolean"
+          },
+          "archived_effective": {
+            "type": "boolean"
+          },
+          "depth": {
+            "type": "integer"
+          },
+          "hydration": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "link": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "origin": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "parent": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "parents": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "room_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "slug": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "key",
+          "slug",
+          "name",
+          "kind",
+          "parents",
+          "archived",
+          "archived_effective",
+          "hydration",
+          "version",
+          "depth"
+        ],
+        "type": "object"
+      },
+      "TreePage": {
+        "properties": {
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/TreeEntry"
+            },
+            "type": "array"
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "nodes",
+          "total"
+        ],
+        "type": "object"
+      },
+      "Version": {
+        "properties": {
+          "aliases": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "api": {
+            "type": "string"
+          },
+          "event_ns": {
+            "description": "prefix of Stroma's Matrix events (structured requests in command rooms)",
+            "type": "string"
+          },
+          "prefix": {
+            "type": "string"
+          },
+          "server": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "api",
+          "prefix",
+          "aliases",
+          "server",
+          "event_ns"
+        ],
+        "type": "object"
+      },
+      "Whoami": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "person",
+              "agent"
+            ]
+          },
+          "user_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "kind"
+        ],
+        "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "session": {
+        "scheme": "bearer",
+        "type": "http"
+      }
+    }
+  },
+  "info": {
+    "description": "Stable API of Stroma. /_stroma/v0 is an alias of the same routes, kept while widgets use it. Every write is POST /_stroma/v1/actions/{name} with the action's input, checked by the model (the catalog: GET /_stroma/v1/actions).",
+    "license": {
+      "name": "Apache-2.0"
+    },
+    "title": "Stroma API",
+    "version": "1"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/_stroma/v1/accounts": {
+      "get": {
+        "operationId": "listAccounts",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Accounts"
+                }
+              }
+            },
+            "description": "ok"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "The person's own accounts (field names, never values)"
+      }
+    },
+    "/_stroma/v1/accounts/callback": {
+      "get": {
+        "operationId": "accountCallback",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "code",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "a page"
+          }
+        },
+        "summary": "The OAuth provider's redirect (a page for the person)"
+      }
+    },
+    "/_stroma/v1/accounts/{capability}/connect": {
+      "post": {
+        "operationId": "connectAccount",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "capability",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Connect"
+                }
+              }
+            },
+            "description": "ok"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "an error with a stable code"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Start connecting one's account by OAuth: { authorize_url, redirect_uri }"
+      }
+    },
+    "/_stroma/v1/actions": {
+      "get": {
+        "operationId": "listActions",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Catalog"
+                }
+              }
+            },
+            "description": "ok"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "The catalog: every action (built-in and capabilities'), with its input schema"
+      }
+    },
+    "/_stroma/v1/actions/{name}": {
+      "get": {
+        "operationId": "getAction",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Action"
+                }
+              }
+            },
+            "description": "ok"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "an error with a stable code"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "One action of the catalog"
+      },
+      "post": {
+        "operationId": "callAction",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallDone"
+                }
+              }
+            },
+            "description": "ok"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallHeld"
+                }
+              }
+            },
+            "description": "ok"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "an error with a stable code"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "an error with a stable code"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "an error with a stable code"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "an error with a stable code"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "an error with a stable code"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "an error with a stable code"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Run any action of the catalog through the single write path (body: its input); 202 when held"
+      }
+    },
+    "/_stroma/v1/approvals": {
+      "get": {
+        "operationId": "listApprovals",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Approvals"
+                }
+              }
+            },
+            "description": "ok"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "The held calls the person may decide (decisions are sent from their own device)"
+      }
+    },
+    "/_stroma/v1/approvals/{call_id}": {
+      "get": {
+        "operationId": "getApproval",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "call_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalDetail"
+                }
+              }
+            },
+            "description": "ok"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "an error with a stable code"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "One held call with its history, for who asked it or may decide it"
+      }
+    },
+    "/_stroma/v1/calls": {
+      "get": {
+        "operationId": "listCalls",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "maximum": 500,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallsPage"
+                }
+              }
+            },
+            "description": "ok"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "The person's own calls (journal), newest first, paginated"
+      }
+    },
+    "/_stroma/v1/calls/{call_id}": {
+      "get": {
+        "operationId": "getCall",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "call_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallDetail"
+                }
+              }
+            },
+            "description": "ok"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "an error with a stable code"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "One of the person's calls, with its held call when it waited"
+      }
+    },
+    "/_stroma/v1/can": {
+      "get": {
+        "operationId": "can",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "permission",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "node",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "user",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Can"
+                }
+              }
+            },
+            "description": "ok"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "an error with a stable code"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Whether a person holds a permission on a space, and why"
+      }
+    },
+    "/_stroma/v1/capabilities": {
+      "get": {
+        "operationId": "listCapabilities",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Capabilities"
+                }
+              }
+            },
+            "description": "ok"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "The loaded capability manifests (actions, account kind, secret field names, widget)"
+      }
+    },
+    "/_stroma/v1/capabilities/at/{node}": {
+      "get": {
+        "operationId": "capabilitiesAt",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CapabilitiesAt"
+                }
+              }
+            },
+            "description": "ok"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "an error with a stable code"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "What holds on a space: each instance, where it was enabled, settings, account field names"
+      }
+    },
+    "/_stroma/v1/capabilities/{name}/where": {
+      "get": {
+        "operationId": "capabilityWhere",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CapabilityWhere"
+                }
+              }
+            },
+            "description": "ok"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "an error with a stable code"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "The spaces the person sees where a capability is enabled"
+      }
+    },
+    "/_stroma/v1/kinds": {
+      "get": {
+        "operationId": "getKinds",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KindSet"
+                }
+              }
+            },
+            "description": "ok"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "The active kind set"
+      }
+    },
+    "/_stroma/v1/login/openid": {
+      "post": {
+        "operationId": "loginOpenId",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpenIdLogin"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Session"
+                }
+              }
+            },
+            "description": "ok"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "an error with a stable code"
+          }
+        },
+        "summary": "Exchange a Matrix OpenID token (checked against the person's own homeserver, any server) for a session token"
+      }
+    },
+    "/_stroma/v1/nodes/{node}": {
+      "get": {
+        "operationId": "getNode",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Node"
+                }
+              }
+            },
+            "description": "ok"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "an error with a stable code"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "One space, by slug~key, former slug or key (hidden ones answer 404)"
+      }
+    },
+    "/_stroma/v1/openapi.json": {
+      "get": {
+        "operationId": "getOpenApi",
+        "responses": {
+          "200": {
+            "description": "OpenAPI 3.1"
+          }
+        },
+        "summary": "This description"
+      }
+    },
+    "/_stroma/v1/preview/{name}": {
+      "post": {
+        "operationId": "previewAction",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Preview"
+                }
+              }
+            },
+            "description": "ok"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "an error with a stable code"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "an error with a stable code"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "What a call would do, without effect: { structure, impacts[], gate? }"
+      }
+    },
+    "/_stroma/v1/search": {
+      "get": {
+        "operationId": "search",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "root",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "archived",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "maximum": 500,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchPage"
+                }
+              }
+            },
+            "description": "ok"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "an error with a stable code"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Spaces the person sees whose name or slug holds every word of q"
+      }
+    },
+    "/_stroma/v1/tree": {
+      "get": {
+        "operationId": "getTree",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "root",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "maximum": 2000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TreePage"
+                }
+              }
+            },
+            "description": "ok"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "an error with a stable code"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "The visible tree, depth first, paginated"
+      }
+    },
+    "/_stroma/v1/version": {
+      "get": {
+        "operationId": "getVersion",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Version"
+                }
+              }
+            },
+            "description": "ok"
+          }
+        },
+        "summary": "The API version, its prefix and aliases"
+      }
+    },
+    "/_stroma/v1/whoami": {
+      "get": {
+        "operationId": "whoami",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Whoami"
+                }
+              }
+            },
+            "description": "ok"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "The signed-in person"
+      }
+    },
+    "/_stroma/v1/widgets/sdk/{file}": {
+      "get": {
+        "operationId": "widgetSdk",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "file",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "a file"
+          }
+        },
+        "summary": "The widget SDK, @stroma/widget-sdk (index.js, index.d.ts), to any origin"
+      }
+    },
+    "/_stroma/v1/widgets/tree/{file}": {
+      "get": {
+        "operationId": "widgetTree",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "file",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "a file"
+          }
+        },
+        "summary": "The Tree widget (index.html)"
+      }
+    }
+  }
+}

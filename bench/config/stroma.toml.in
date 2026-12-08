@@ -21,7 +21,7 @@ store_id = "${OPENFGA_STORE_ID}"
 api_token_file = "/config/openfga_token"
 
 [api]
-# The Tree widget and /_stroma/v0, through Traefik.
+# The Tree widget and the API (/_stroma/v1, and /_stroma/v0 its alias), through Traefik.
 public_url = "https://stroma.${STROMA_BENCH_DOMAIN}"
 
 # OpenID tokens of the bench's own users are checked on the bench network (no .well-known on the domain).
@@ -54,7 +54,7 @@ users = ["@eve:${STROMA_BENCH_DOMAIN}"]
 # OAuth provider (CAPABILITIES series). They call the API back on the bench network.
 [capabilities]
 secrets_key_file = "/config/capabilities_key"
-api_url = "http://${STROMA_BENCH_NAME}-stroma:8009/_stroma/v0"
+api_url = "http://${STROMA_BENCH_NAME}-stroma:8009/_stroma/v1"
 relay_tick_secs = 2
 
 [[capabilities.services]]
@@ -75,6 +75,12 @@ authorize_url = "http://127.0.0.1:${STROMA_ECHO_LOCAL_PORT}/oauth/authorize"
 token_url = "http://capability-echo:8090/oauth/token"
 client_id = "stroma-bench"
 client_secret_file = "/config/capability_echo_oauth"
+
+# A capability written with @stroma/sdk (SDK series, stroma-09): its manifest written by the SDK.
+[[capabilities.services]]
+manifest = "/config/capabilities/tickets.toml"
+url = "http://${STROMA_BENCH_NAME}-capability-tickets:8090"
+signing_secret_file = "/config/capability_tickets_signing"
 
 [graph]
 kinds = "organyzm"

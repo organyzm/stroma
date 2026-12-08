@@ -3755,10 +3755,13 @@ dependencies = [
  "rustls",
  "serde_json",
  "stroma-authz",
+ "stroma-capabilities",
  "stroma-daemon",
  "stroma-graph",
  "stroma-store",
  "tokio",
+ "toml 0.9.12+spec-1.1.0",
+ "uuid",
 ]
 
 [[package]]

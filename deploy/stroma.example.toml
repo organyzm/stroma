@@ -32,7 +32,7 @@ store_id = "01HXXXXXXXXXXXXXXXXXXXXXXX"
 # api_token_file = "/run/secrets/stroma_openfga_token"
 
 [api]
-# Where browsers reach the daemon (the Tree widget and /_stroma/v0). Without it, no widget is added.
+# Where browsers reach the daemon (the Tree widget and the API, /_stroma/v1). Without it, no widget is added.
 public_url = "https://stroma.example.org"
 # Lifetime of a session obtained with a Matrix OpenID token, in seconds.
 session_ttl_secs = 43200
@@ -97,7 +97,7 @@ users = []
 # characters, or STROMA_CAPABILITIES_KEY) and never readable back.
 # [capabilities]
 # secrets_key_file = "/run/secrets/stroma_capabilities_key"
-# api_url = "https://stroma.acme.example/_stroma/v0"   # how capabilities call the API back (default: public_url)
+# api_url = "https://stroma.acme.example/_stroma/v1"   # how capabilities call the API back (default: public_url + /_stroma/v1)
 # token_ttl_secs = 300                                 # lifetime of the bounded token a call carries
 # relay_tick_secs = 5                                  # webhooks of changes to subscribed capabilities
 # reads_in_encrypted = []                              # capabilities allowed to read messages in encrypted rooms

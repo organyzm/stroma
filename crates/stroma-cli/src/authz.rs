@@ -68,6 +68,20 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
 }
 
 async fn compare(config: &Config, fix: bool) -> Result<ExitCode, String> {
+    let (report, ok) = compare_with(config, fix).await?;
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&report).unwrap_or_default()
+    );
+    Ok(if ok {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(1)
+    })
+}
+
+/// Compares (and with `fix`, repairs) the OpenFGA tuples: the report, and whether nothing differs (or was fixed).
+pub async fn compare_with(config: &Config, fix: bool) -> Result<(serde_json::Value, bool), String> {
     let o = config
         .openfga
         .as_ref()
@@ -93,13 +107,6 @@ async fn compare(config: &Config, fix: bool) -> Result<ExitCode, String> {
         None,
     );
     let report = authz.compare(fix).await.map_err(|e| e.to_string())?;
-    println!(
-        "{}",
-        serde_json::to_string_pretty(&report).unwrap_or_default()
-    );
-    Ok(if report.differences() == 0 || report.fixed {
-        ExitCode::SUCCESS
-    } else {
-        ExitCode::from(1)
-    })
+    let ok = report.differences() == 0 || report.fixed;
+    Ok((serde_json::to_value(&report).unwrap_or_default(), ok))
 }

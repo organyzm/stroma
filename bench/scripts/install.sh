@@ -33,6 +33,8 @@ gen STROMA_CAPABILITIES_KEY "$(openssl rand -hex 32)"
 gen CAPABILITY_MAIL_SIGNING "$(openssl rand -hex 32)"
 gen CAPABILITY_ECHO_SIGNING "$(openssl rand -hex 32)"
 gen CAPABILITY_ECHO_OAUTH "$(openssl rand -hex 24)"
+# stroma-09: the tickets capability, written with @stroma/sdk.
+gen CAPABILITY_TICKETS_SIGNING "$(openssl rand -hex 32)"
 for a in $ACCOUNTS; do
   u=${a%%:*}; gen "PASSWORD_${u^^}" "$(openssl rand -base64 24 | tr -dc 'A-Za-z0-9' | cut -c1-20)"
 done
@@ -72,11 +74,20 @@ secret_file capabilities_key "$STROMA_CAPABILITIES_KEY"
 secret_file capability_mail_signing "$CAPABILITY_MAIL_SIGNING"
 secret_file capability_echo_signing "$CAPABILITY_ECHO_SIGNING"
 secret_file capability_echo_oauth "$CAPABILITY_ECHO_OAUTH"
+secret_file capability_tickets_signing "$CAPABILITY_TICKETS_SIGNING"
 # The capabilities' own copies (their containers run as root, read-only mounts).
-install -d -m 700 "$RUN/capabilities" "$RUN/capabilities/mail" "$RUN/capabilities/echo" "$H/data/capability-send-email"
+install -d -m 700 "$RUN/capabilities" "$RUN/capabilities/mail" "$RUN/capabilities/echo" "$RUN/capabilities/tickets" \
+  "$H/data/capability-send-email" "$H/data/capability-tickets"
 ( umask 077; printf '%s' "$CAPABILITY_MAIL_SIGNING" > "$RUN/capabilities/mail/signing_secret"
   printf '%s' "$CAPABILITY_ECHO_SIGNING" > "$RUN/capabilities/echo/signing_secret"
-  printf '%s' "$CAPABILITY_ECHO_OAUTH" > "$RUN/capabilities/echo/oauth_client_secret" )
+  printf '%s' "$CAPABILITY_ECHO_OAUTH" > "$RUN/capabilities/echo/oauth_client_secret"
+  printf '%s' "$CAPABILITY_TICKETS_SIGNING" > "$RUN/capabilities/tickets/signing_secret" )
+# @stroma/sdk from the copied sources (stroma-09): what npm would link, as relative links that hold inside the containers
+# (/src): the SDK's widget SDK, the tickets capability's and the SDK series' @stroma/sdk.
+link_pkg() { mkdir -p "$1/node_modules/@stroma"; ln -sfn "$2" "$1/node_modules/@stroma/$3"; }
+link_pkg "$SRC/sdk" ../../../widgets/sdk widget-sdk
+link_pkg "$SRC/examples/capabilities/tickets" ../../../../../sdk sdk
+link_pkg "$SRC/bench/series" ../../../../sdk sdk
 
 # The daemon's image, built here from the copied repository (never on a developer machine).
 SHA=$(cat "$SRC/.source-sha" 2>/dev/null || echo unknown)
@@ -117,10 +128,11 @@ install -m 640 -o 0 -g 10001 "$B/config/flow-decides.yaml" "$RUN/stroma/flow-dec
 install -d -m 750 -o 0 -g 10001 "$RUN/stroma/capabilities"
 install -m 640 -o 0 -g 10001 "$SRC/examples/capabilities/send-email/capability.toml" "$RUN/stroma/capabilities/mail.toml"
 install -m 640 -o 0 -g 10001 "$B/capabilities/echo/capability.toml" "$RUN/stroma/capabilities/echo.toml"
+install -m 640 -o 0 -g 10001 "$SRC/examples/capabilities/tickets/capability.toml" "$RUN/stroma/capabilities/tickets.toml"
 
 dc up -d --remove-orphans
 # A changed configuration needs a restart (up -d only recreates changed services; files are replaced, not edited).
-dc restart synapse mas element stroma capability-send-email capability-echo >/dev/null
+dc restart synapse mas element stroma capability-send-email capability-echo capability-tickets >/dev/null
 
 # Ready: through Traefik, as a client would see it.
 wait_url() { for _ in $(seq 90); do curl -fsS -o /dev/null "$1" 2>/dev/null && return 0; sleep 2; done; echo "not ready: $1" >&2; return 1; }

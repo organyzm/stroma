@@ -10,7 +10,9 @@
 > by Stroma before they run (rule R3, verification by emojis on `/_stroma/verify`). Actions the model marks for
 > approval wait until someone who holds the right approves from a verified device. Capabilities (actions on the outside world,
 > any language, a manifest and a signed HTTP endpoint) run through the same path, with sealed accounts
-> ([capabilities](docs/capabilities.md), [example](examples/capabilities/send-email)). This README describes the target; see [Roadmap](#roadmap).
+> ([capabilities](docs/capabilities.md), [example](examples/capabilities/send-email)). The stable API `/_stroma/v1`,
+> [`@stroma/sdk`](sdk) (TypeScript: sign in, typed calls, `capability()` and `serve()`) and the `stroma` command line are
+> there for your own front ends, scripts and capabilities. This README describes the target; see [Roadmap](#roadmap).
 
 Matrix gives you accounts, sign-in, discussion rooms, end-to-end encryption and federation. Stroma adds what an organisation needs on top:
 
@@ -56,7 +58,7 @@ That's all Acme needs. The default model gives you three roles (owner, member, g
 
 ### 2. Two capabilities
 
-A capability is an HTTP service you run, anywhere, in any language. Its manifest, `capability.toml`, declares its actions, their inputs, the permission each requires, optional approval and the account it uses; Stroma checks every call against the model and only then calls your endpoint, signed, passing the account to use ([format](docs/capabilities.md), [a capability in plain Python](examples/capabilities/send-email)). `@stroma/sdk` (planned) makes this short in TypeScript:
+A capability is an HTTP service you run, anywhere, in any language. Its manifest, `capability.toml`, declares its actions, their inputs, the permission each requires, optional approval and the account it uses; Stroma checks every call against the model and only then calls your endpoint, signed, passing the account to use ([format](docs/capabilities.md), [a capability in plain Python](examples/capabilities/send-email)). [`@stroma/sdk`](sdk) makes this short in TypeScript ([an example](examples/capabilities/tickets)):
 
 ```ts
 // capabilities/github.ts
@@ -110,6 +112,10 @@ import mail from "./mail";
 serve([github, mail], { port: 8090 });     // Stroma signs every call it makes to you
 ```
 
+`npx stroma-sdk manifest capabilities/github.ts --out manifests/` writes the `capability.toml` Stroma loads; `serve()`
+checks each call's signature, runs a call ID once (a retry gets the first answer), hands `run` the account, the settings
+and `api` (a client bound to the call's token, for the actions the manifest `calls`), and serves the capability's widget.
+
 ### 3. Run Stroma next to your homeserver
 
 ```toml
@@ -141,7 +147,8 @@ signing_secret_file = "/run/secrets/caps_signing"
 
 ```bash
 stroma register                        # (planned) prints the application-service file for your homeserver
-stroma-daemon --config stroma.toml     # API on /_stroma/v0, MCP on /_stroma/mcp, verification page on /_stroma/verify
+stroma-daemon --config stroma.toml     # API on /_stroma/v1, MCP on /_stroma/mcp, verification page on /_stroma/verify
+stroma install capabilities/mail.toml --url https://caps.acme.example   # checks a manifest, prints its entry
 ```
 
 A full, commented configuration is in [`deploy/stroma.example.toml`](deploy/stroma.example.toml). OpenFGA is optional.
@@ -149,14 +156,19 @@ A full, commented configuration is in [`deploy/stroma.example.toml`](deploy/stro
 ### 4. Build the organisation
 
 ```ts
-const s = await Stroma.login("https://matrix.acme.example");   // as Lea
+import { signInWithPassword } from "@stroma/sdk";
 
-const acme     = await s.spaces.create({ name: "Acme Studio", kind: "organisation", visibility: "internal" });
-const clients  = await s.spaces.create({ name: "Clients", kind: "folder", parent: acme });
-const dupont   = await s.spaces.create({ name: "Dupont Bakery", kind: "client", parent: clients });
-const redesign = await s.spaces.create({ name: "Website redesign", kind: "project", parent: dupont });
-const homepage = await s.spaces.create({ name: "Homepage", kind: "deliverable", parent: redesign });
-const copy     = await s.spaces.create({ name: "Write copy", kind: "task", parent: homepage });
+const s = await signInWithPassword({                            // as Lea, a local account (MAS)
+  api: "https://stroma.acme.example", homeserver: "https://matrix.acme.example", user: "lea", password,
+});                                                             // or signInWithMatrix: anyone's own homeserver
+
+const acme     = await s.spaces.create({ name: "Acme Studio", kind: "organisation" });
+await s.spaces.setVisibility(acme, "internal");
+const clients  = await s.spaces.create({ name: "Clients", kind: "folder", parent: acme.id });
+const dupont   = await s.spaces.create({ name: "Dupont Bakery", kind: "client", parent: clients.id });
+const redesign = await s.spaces.create({ name: "Website redesign", kind: "project", parent: dupont.id });
+const homepage = await s.spaces.create({ name: "Homepage", kind: "deliverable", parent: redesign.id });
+const copy     = await s.spaces.create({ name: "Write copy", kind: "task", parent: homepage.id });
 
 await s.roles.grant(acme,     "@lea:acme.example", "owner");
 await s.roles.grant(redesign, "@tom:acme.example", "member");
@@ -165,6 +177,9 @@ await s.roles.grant(homepage, "@dupont:bakery.fr", "guest");
 await s.capabilities.enable(acme, "mail", { account: { smtpUrl: process.env.SMTP_URL } });
 await s.capabilities.enable(redesign, "github");    // Tom and Lea each connect their GitHub on first use
 ```
+
+The same from a terminal: `stroma init "Acme Studio"`, `stroma nodes create Clients --kind folder --parent <id>`,
+`stroma grant …`, `stroma enable <node> mail --account-file mailbox.json`, or any action with `stroma call <action> key=value…`.
 
 Every space gets a stable ID such as `write-copy~k3x9a2`, a readable slug plus a short key. Rename it and the slug follows; move it and nothing changes. Every space is a Matrix space you can open in Element, and rooms are created only when someone first talks or acts. The same tree can be built from the "Tree" widget or by commands sent to `@stroma`.
 
@@ -183,13 +198,15 @@ Built-in actions and capabilities are checked the same way, through the same pat
 ### 6. Approval
 
 ```ts
-const req = await s.as("@tom:acme.example").call(copy, "mail.send", {
-  to: "contact@bakery.fr", subject: "Your homepage", text: "First draft is ready.",
+const req = await tom.call("mail.send", {                       // tom: Tom's own session
+  node: copy.id, to: "contact@bakery.fr", subject: "Your homepage", text: "First draft is ready.",
 });
-// → { status: "pending", approval: "approval~p7d2q", approvers: "manage on Write copy" }
+// → { status: "held", call_id: "0193…", reason: "waits for manage on Write copy" }
 
-await s.as("@lea:acme.example").approvals.approve(req.approval);
-// → the mail leaves, recorded as "asked by Tom, approved by Lea", both checked from their devices
+await lea.approvals.list();                                     // Lea sees what waits for her
+await lea.withDevice(commandRoom({ client, room, ns, stroma })).approvals.approve(req.call_id);
+// → from Lea's own device (her Matrix client, its keys): the mail leaves, "asked by Tom, approved by Lea"
+await tom.wait(req.call_id);                                    // → { status: "done", output: { sent: true } }
 ```
 
 The request is announced in the space's room, and each approver receives it in their command room. Approvals expire after 7 days unless you set `expires`.
@@ -212,14 +229,14 @@ It's the same request, checked the same way: the messages are encrypted and come
 ### 8. Reorganise
 
 ```ts
-const shop = await s.spaces.create({ name: "Online shop", kind: "project", parent: dupont });
-await s.spaces.move(homepage, { to: shop, dryRun: true });   // who gains or loses access
-await s.spaces.move(homepage, { to: shop });
+const shop = await s.spaces.create({ name: "Online shop", kind: "project", parent: dupont.id });
+await s.spaces.move(homepage, shop, { dryRun: true });       // who gains or loses access
+await s.spaces.move(homepage, shop);
 await s.spaces.setKind(copy, "deliverable");                 // a task grew up
 ```
 
 - Roles granted on the moved space stay: Ms Dupont keeps hers.
-- Inherited roles are recomputed: Tom loses access, since his came from Website redesign.
+- Inherited roles are recomputed: Tom loses his rights there, since his role came from Website redesign (Acme being internal, he still sees it).
 - Capabilities and shared accounts now come from the new parents.
 - IDs, discussions and call history don't move or break; old paths keep resolving.
 
@@ -338,9 +355,10 @@ Levels 1 and 2 convince those who were there. Matrix encryption is deliberately 
 
 ## Interfaces
 
-- **HTTP API**: `/_stroma/v0`: spaces (create, list, search, move, setKind, archive, resolve id), roles, `can`, actions, calls, approvals, delegations, accounts, identities. People authenticate with a Matrix OpenID token, checked with their own homeserver.
+- **HTTP API**: `/_stroma/v1` ([API](docs/api.md), [OpenAPI](docs/openapi-v1.json)): spaces (the tree in pages, search, resolve id), `can`, the catalog and the generic call of any action, previews, approvals, one's journal, capabilities and accounts. People authenticate with a Matrix OpenID token, checked with their own homeserver.
 - **Matrix**: any client can launch and approve actions from its command room, and follow them in a space's room. State events use the `me.organyzm.stroma.*` namespace (renamed before publication).
-- **SDK**: `@stroma/sdk` (TypeScript), to serve capabilities and build front ends. It handles device keys and encryption.
+- **SDK**: [`@stroma/sdk`](sdk) (TypeScript), to build front ends and scripts (typed calls, generated from the OpenAPI description and the action schemas) and to serve capabilities (`capability()`, `serve()`). Requests that need the person's own device go through their Matrix client (`commandRoom`).
+- **Command line**: `stroma`: `init`, `nodes`, `search`, `grant`, `can`, `enable`, `approvals`, `calls`, `call <any action>`, and next to the daemon `install` (a capability's manifest) and `rebuild` (what Postgres derives).
 - **Widgets**: the "Tree" widget, the widgets of capabilities (`[widget]` in a manifest: shown where the capability is enabled), and `@stroma/widget-sdk` to write your own ([widgets](docs/widgets.md)).
 - **MCP**: `list_spaces`, `list_actions(space)`, `call(space, action, input)`, `list_approvals`, plus one tool per action the user has delegated and may call.
 
@@ -365,7 +383,7 @@ Levels 1 and 2 convince those who were there. Matrix encryption is deliberately 
 | 06 | `stroma-approval` | Suspended actions and human approval ([approval](docs/approval.md)). **Done.** |
 | 07 | `stroma-capabilities` | HTTP capabilities and accounts ([capabilities](docs/capabilities.md)). **Done.** |
 | 08 | `widgets/sdk` | `@stroma/widget-sdk`, capabilities' widgets in their rooms, the Tree widget on it ([widgets](docs/widgets.md)). **Done.** |
-| 09 | `sdk` | TypeScript SDK. |
+| 09 | `sdk`, `stroma-cli` | The stable API `/_stroma/v1`, `@stroma/sdk` and the command line ([API](docs/api.md), [SDK](sdk)). **Done.** |
 | 10 | `stroma-mcp` | MCP server and delegations. |
 
 ## Not yet
@@ -384,7 +402,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 python3 ci/check-deps.py     # stroma-graph and stroma-store stay independent
 bash ci/check-ns.sh          # the event namespace is written only in stroma-graph/src/ns.rs
-bash ci/npm-test.sh          # npm test in every package
+bash ci/npm-test.sh          # npm test in every package (widget SDK, SDK, examples)
 ```
 
 Layout, dependency direction and the rules every crate follows: [`docs/architecture.md`](docs/architecture.md). Deviations from the original brief: [`docs/ECARTS.md`](docs/ECARTS.md).

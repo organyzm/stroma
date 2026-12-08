@@ -140,7 +140,7 @@ async fn serve(config: Config) -> std::io::Result<()> {
                     .api
                     .public_url
                     .as_ref()
-                    .map(|u| format!("{u}/_stroma/v0"))
+                    .map(|u| format!("{u}{}", stroma_api::API_PREFIX))
             }),
             token_ttl: Duration::from_secs(config.capabilities.token_ttl_secs),
             reads_in_encrypted: config.capabilities.reads_in_encrypted.clone(),

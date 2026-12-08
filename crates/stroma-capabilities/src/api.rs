@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! Routes of the capabilities, under `/_stroma/v0` (merged by the daemon):
+//! Routes of the capabilities, under `/_stroma/v1` and its alias `/_stroma/v0` (merged by the daemon):
 //!
 //! - `GET /capabilities`: the loaded manifests (actions, account kind, secret field names).
 //! - `GET /capabilities/at/{node}`: what holds on a space (needs `view`): each instance, enabled or not,
@@ -24,7 +24,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use stroma_actions::{CallOutcome, CallRequest};
 use stroma_api::routes::{actor, error, store_error};
-use stroma_api::{API_PREFIX, ApiState};
+use stroma_api::{API_V0, ApiState, versioned};
 use stroma_graph::{Actor, NodeRef};
 
 use crate::mgmt::ACCOUNT_CONNECT;
@@ -45,15 +45,16 @@ pub struct CapApi {
 }
 
 pub fn router(state: CapApi) -> Router {
-    let p = |s: &str| format!("{API_PREFIX}{s}");
-    Router::new()
-        .route(&p("/capabilities"), get(list))
-        .route(&p("/capabilities/at/{node}"), get(at_node))
-        .route(&p("/capabilities/{name}/where"), get(where_enabled))
-        .route(&p("/accounts"), get(accounts))
-        .route(&p("/accounts/{capability}/connect"), post(connect))
-        .route(&p("/accounts/callback"), get(callback))
-        .with_state(state)
+    versioned(
+        Router::new()
+            .route("/capabilities", get(list))
+            .route("/capabilities/at/{node}", get(at_node))
+            .route("/capabilities/{name}/where", get(where_enabled))
+            .route("/accounts", get(accounts))
+            .route("/accounts/{capability}/connect", post(connect))
+            .route("/accounts/callback", get(callback))
+            .with_state(state),
+    )
 }
 
 fn now_ms() -> i64 {
@@ -187,10 +188,11 @@ async fn accounts(State(s): State<CapApi>, headers: HeaderMap) -> Response {
     }
 }
 
+/// The OAuth redirect URI, registered with providers: it stays on the first version's prefix (both serve it).
 fn redirect_uri(s: &CapApi) -> Option<String> {
     s.public_url
         .as_ref()
-        .map(|u| format!("{}{API_PREFIX}/accounts/callback", u.trim_end_matches('/')))
+        .map(|u| format!("{}{API_V0}/accounts/callback", u.trim_end_matches('/')))
 }
 
 async fn connect(

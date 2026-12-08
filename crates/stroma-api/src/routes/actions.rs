@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! `GET /_stroma/v0/actions` (the catalog) and `POST /_stroma/v0/actions/{name}`
-//! (a call through the single write path, as the session's actor).
+//! `GET /actions` (the catalog), `GET /actions/{name}` (one action) and
+//! `POST /actions/{name}` (a call through the single write path, as the
+//! session's actor): the generic call of any action of the catalog, built-in
+//! or from a capability.
 
 use axum::Json;
 use axum::extract::{Path, State};
@@ -9,23 +11,41 @@ use axum::response::{IntoResponse, Response};
 use serde_json::{Value, json};
 use stroma_actions::{CallOutcome, CallRequest};
 
-use super::{actor, actor_for, call_status, input_of};
+use stroma_actions::ActionDescriptor;
+
+use super::{actor, actor_for, call_status, error, input_of};
 use crate::ApiState;
+
+/// The JSON view of an action of the catalog.
+pub fn describe(d: &ActionDescriptor) -> Value {
+    json!({ "name": d.name, "version": d.version, "summary": d.summary,
+            "mutates": d.mutates, "input_schema": d.input_schema })
+}
 
 pub async fn list(State(state): State<ApiState>, headers: HeaderMap) -> Response {
     if let Err(r) = actor(&state, &headers) {
         return r;
     }
-    let actions: Vec<Value> = state
-        .pipeline
-        .catalog()
-        .list()
-        .map(|d| {
-            json!({ "name": d.name, "version": d.version, "summary": d.summary,
-                    "mutates": d.mutates, "input_schema": d.input_schema })
-        })
-        .collect();
+    let actions: Vec<Value> = state.pipeline.catalog().list().map(describe).collect();
     Json(json!({ "actions": actions })).into_response()
+}
+
+pub async fn one(
+    State(state): State<ApiState>,
+    Path(name): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    if let Err(r) = actor(&state, &headers) {
+        return r;
+    }
+    match state.pipeline.catalog().get(&name) {
+        Some(d) => Json(describe(d)).into_response(),
+        None => error(
+            StatusCode::NOT_FOUND,
+            "unknown_action",
+            format!("no action {name}"),
+        ),
+    }
 }
 
 pub async fn call(

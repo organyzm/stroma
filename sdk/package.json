@@ -1,0 +1,39 @@
+{
+  "name": "@stroma/sdk",
+  "version": "0.1.0",
+  "description": "Build on Stroma from TypeScript: sign in (MAS for local accounts, an OpenID token of any homeserver), typed calls of the API and of every action, and capabilities served with capability() and serve().",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "stroma-source": "./src/index.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "bin": {
+    "stroma-sdk": "./dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "src",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "generate": "node scripts/generate.ts",
+    "test": "node scripts/generate.ts --check && tsc --noEmit -p tsconfig.json && node --conditions=stroma-source --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@stroma/widget-sdk": "file:../widgets/sdk"
+  },
+  "devDependencies": {
+    "typescript": "~5.9.0",
+    "@types/node": "^24.0.0"
+  },
+  "engines": {
+    "node": ">=22.18"
+  }
+}

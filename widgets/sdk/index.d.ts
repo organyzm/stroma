@@ -37,6 +37,7 @@ export interface WidgetParams {
 export declare function widgetParams(search: string): WidgetParams;
 
 export declare class StromaError extends Error {
+  constructor(message: string, opts?: { code?: string; status?: number; body?: unknown });
   code?: string;
   status?: number;
   body?: unknown;

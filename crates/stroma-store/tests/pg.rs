@@ -11,7 +11,7 @@ use serde_json::json;
 use stroma_graph::actions::{ActionError, attach_room};
 use stroma_graph::ports::store::{CallStatus, ChangeFeed, FeedStart, GraphStore, JournalEntry};
 use stroma_graph::{
-    ChangeEvent, Hydration, KindSet, NodeKey, NodeRef, RoomId, RoomOrigin, SlugMatch,
+    ChangeEvent, Hydration, KindSet, NodeKey, NodeRef, RoomId, RoomOrigin, SlugMatch, UserId,
 };
 use stroma_store::PgStore;
 
@@ -746,4 +746,83 @@ async fn held_calls_their_history_and_solicitations() {
     assert_eq!(tx.solicitations_of(&alice, 10).await.unwrap(), vec![s]);
     assert!(tx.solicitation("$other").await.unwrap().is_none());
     tx.rollback().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_persons_calls_newest_first() {
+    let Some(store) = fresh_store().await else {
+        return;
+    };
+    let entry = |id: &str, at: i64, user: &str| {
+        let mut actor = alice();
+        actor.user = UserId::parse(user).unwrap();
+        JournalEntry {
+            call_id: id.into(),
+            action: "space.create".into(),
+            actor,
+            input: json!({ "name": id }),
+            status: CallStatus::Done,
+            reason: None,
+            output: Some(json!({ "at": at })),
+            at_ms: at,
+        }
+    };
+    let me = alice().user.to_string();
+    let mut tx = store.begin().await.unwrap();
+    for (id, at) in [("a1", 10), ("a2", 11), ("a3", 12), ("a0", 11)] {
+        tx.journal(&entry(id, at, &me)).await.unwrap();
+    }
+    tx.journal(&entry("b1", 20, "@bob:other.example"))
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let mut tx = store.begin().await.unwrap();
+    let ids = |v: Vec<JournalEntry>| v.into_iter().map(|e| e.call_id).collect::<Vec<_>>();
+    let all = tx.calls_of(&alice().user, None, 10).await.unwrap();
+    assert_eq!(ids(all), ["a3", "a2", "a0", "a1"]);
+    let next = tx
+        .calls_of(&alice().user, Some((11, "a2".into())), 2)
+        .await
+        .unwrap();
+    assert_eq!(ids(next), ["a0", "a1"]);
+    let one = tx.call("a2").await.unwrap().unwrap();
+    assert_eq!(one.actor, alice());
+    assert_eq!(one.output, Some(json!({ "at": 11 })));
+    assert!(tx.call("nope").await.unwrap().is_none());
+    tx.rollback().await.unwrap();
+}
+
+#[tokio::test]
+async fn rebuild_finds_and_fixes_the_ancestors_table() {
+    let Some(store) = fresh_store().await else {
+        return;
+    };
+    let kinds = any_kinds();
+    let mut keys = Keys(0);
+    let k = &mut keys;
+    let r = create(&store, &kinds, k, "Root", None).await;
+    let a = create(&store, &kinds, k, "A", Some(&r)).await;
+    let b = create(&store, &kinds, k, "B", Some(&a)).await;
+    let rebuild = |fix| stroma_store::rebuild::ancestors_table(&store, fix);
+    let clean = rebuild(false).await.unwrap();
+    assert_eq!((clean.differences(), clean.rows, clean.edges), (0, 3, 2));
+    sqlx::query("DELETE FROM ancestors WHERE node = $1 AND ancestor = $2")
+        .bind(b.as_str())
+        .bind(r.as_str())
+        .execute(store.pool())
+        .await
+        .unwrap();
+    sqlx::query("UPDATE ancestors SET paths = 5 WHERE node = $1")
+        .bind(a.as_str())
+        .execute(store.pool())
+        .await
+        .unwrap();
+    let found = rebuild(false).await.unwrap();
+    assert_eq!(
+        (found.missing.len(), found.extra.len(), found.fixed),
+        (2, 1, false)
+    );
+    assert!(rebuild(true).await.unwrap().fixed);
+    assert_eq!(rebuild(false).await.unwrap().differences(), 0);
+    assert_ancestors_consistent(&store).await;
 }

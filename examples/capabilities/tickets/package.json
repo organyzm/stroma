@@ -1,0 +1,19 @@
+{
+  "name": "stroma-example-tickets",
+  "private": true,
+  "version": "0.1.0",
+  "description": "A Stroma capability written with @stroma/sdk: tickets as task spaces, created through the API as the person who asks.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "start": "node --conditions=stroma-source server.ts",
+    "manifest": "node --conditions=stroma-source ../../../sdk/src/cli.ts manifest capability.ts --out .",
+    "test": "node --conditions=stroma-source --test test.ts"
+  },
+  "dependencies": {
+    "@stroma/sdk": "file:../../../sdk"
+  },
+  "engines": {
+    "node": ">=22.18"
+  }
+}

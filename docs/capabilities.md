@@ -3,8 +3,11 @@
 A **capability** is an action on the outside world (send an e-mail, open an issue, create an invoice), written by a
 developer in **any language** as an HTTP service and declared by a **manifest**, `capability.toml`. Its actions join
 the one catalog of Stroma: same pipeline as `space.*` (input schema, kinds, the model's Authorizer, the Gate with
-approvals, the journal), same commands in Matrix, same preview, same API. Example:
-[`examples/capabilities/send-email`](../examples/capabilities/send-email) (Python, standard library only).
+approvals, the journal), same commands in Matrix, same preview, same API. Examples:
+[`examples/capabilities/send-email`](../examples/capabilities/send-email) (Python, standard library only) and
+[`examples/capabilities/tickets`](../examples/capabilities/tickets) (TypeScript, [`@stroma/sdk`](../sdk): `capability()`
+writes the manifest, `serve()` checks signatures, runs each call ID once and hands `run` a client bound to the call's
+token).
 
 ## The manifest
 
@@ -54,7 +57,7 @@ developer, a-trancher D39). A manifest declaring `reads = ["messages"]` is refus
   the call is refused as ambiguous.
 - **Space accounts** (`account = "space"`): set with `capability.enable` or `account.set { node, capability, instance?,
   account }`, inherited below (the nearest one decides).
-- **User accounts** (`account = "user"`): each person's own. With `[oauth]`, `POST /_stroma/v0/accounts/{capability}/connect`
+- **User accounts** (`account = "user"`): each person's own. With `[oauth]`, `POST /_stroma/v1/accounts/{capability}/connect`
   answers the provider's `authorize_url`; the provider sends the person back to `/_stroma/v0/accounts/callback`, where
   Stroma exchanges the code and stores the answer as the person's account (`account.connect`, through the write path).
   Without OAuth, a person sets theirs with `account.connect { capability, account }` (an API key).
@@ -62,7 +65,7 @@ developer, a-trancher D39). A manifest declaring `reads = ["messages"]` is refus
   `[secret]` in their place, an action carrying them never waits for an approval (it is denied instead of held), a
   Matrix message carrying them is refused (it would stay in the room's history: use the API), and they are **sealed**
   in Postgres (ChaCha20-Poly1305 with `[capabilities] secrets_key`, bound to their row). No route reads them back:
-  `GET /_stroma/v0/capabilities/at/{node}` and `GET /_stroma/v0/accounts` give field names, where and when they were set.
+  `GET /_stroma/v1/capabilities/at/{node}` and `GET /_stroma/v1/accounts` give field names, where and when they were set.
 
 ## The call
 
@@ -76,7 +79,7 @@ Once the pipeline lets a call through (or once it is approved), the HTTP executo
   "input": { "node": "dupont~k3x9a2", "to": "contact@bakery.fr", "subject": "Your homepage" },
   "settings": { "from": "studio@acme.example" },
   "account": { "smtp_url": "smtp://…" },
-  "api": { "url": "https://stroma.acme.example/_stroma/v0", "token": "stcap_…", "expires_in": 300, "calls": ["space.create"] },
+  "api": { "url": "https://stroma.acme.example/_stroma/v1", "token": "stcap_…", "expires_in": 300, "calls": ["space.create"] },
   "at_ms": 1765160000000 }
 ```
 
@@ -106,7 +109,7 @@ the same way, `Stroma-Call-Id: change-<seq>`). At least once: the cursor moves o
 ```toml
 [capabilities]
 secrets_key_file = "/run/secrets/stroma_capabilities_key"   # 64 hex characters (or STROMA_CAPABILITIES_KEY)
-api_url = "https://stroma.acme.example/_stroma/v0"          # default: [api] public_url
+api_url = "https://stroma.acme.example/_stroma/v1"          # default: [api] public_url + /_stroma/v1
 token_ttl_secs = 300
 relay_tick_secs = 5
 reads_in_encrypted = []

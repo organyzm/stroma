@@ -10,11 +10,19 @@ use sqlx::{Postgres, Row, Transaction};
 use stroma_graph::ports::held::{HeldCall, HeldEvent, HeldState, Solicitation};
 use stroma_graph::ports::store::{CallStatus, GraphStore, GraphTx, JournalEntry, StoreError};
 use stroma_graph::{
-    Change, Hydration, KindName, KindSet, Node, NodeId, NodeKey, NodeRef, Resolved, RoomId,
-    RoomOrigin, Slug, SlugMatch, UserId,
+    Actor, ActorKind, Change, Hydration, KindName, KindSet, Node, NodeId, NodeKey, NodeRef, Proof,
+    Resolved, RoomId, RoomOrigin, Slug, SlugMatch, UserId,
 };
 
 use crate::{ancestors, db_err, decode_err, locks, outbox};
+
+/// The columns of a journaled call, read by [`row_to_journal`].
+macro_rules! call_select {
+    () => {
+        "SELECT call_id, action, actor, actor_kind, input, status, reason, output, at_ms, actor_proof
+           FROM action_calls"
+    };
+}
 
 /// Migrations of the store (`crates/stroma-store/migrations`).
 pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");
@@ -498,6 +506,37 @@ impl GraphTx for PgTx {
             .transpose()
     }
 
+    async fn call(&mut self, call_id: &str) -> Result<Option<JournalEntry>, StoreError> {
+        let row = sqlx::query(concat!(call_select!(), " WHERE call_id = $1"))
+            .bind(call_id)
+            .fetch_optional(self.conn())
+            .await
+            .map_err(db_err)?;
+        row.as_ref().map(row_to_journal).transpose()
+    }
+
+    async fn calls_of(
+        &mut self,
+        user: &UserId,
+        before: Option<(i64, String)>,
+        limit: u32,
+    ) -> Result<Vec<JournalEntry>, StoreError> {
+        let (at, id) = before.unzip();
+        let rows = sqlx::query(concat!(
+            call_select!(),
+            " WHERE actor = $1 AND ($2::bigint IS NULL OR (at_ms, call_id) < ($2, $3))
+             ORDER BY at_ms DESC, call_id DESC LIMIT $4"
+        ))
+        .bind(user.as_str())
+        .bind(at)
+        .bind(id)
+        .bind(i64::from(limit))
+        .fetch_all(self.conn())
+        .await
+        .map_err(db_err)?;
+        rows.iter().map(row_to_journal).collect()
+    }
+
     async fn insert_held(&mut self, held: &HeldCall) -> Result<(), StoreError> {
         sqlx::query(
             "INSERT INTO held_calls (call_id, action, actor, input, node_key, approver, reason, state, held_at_ms,
@@ -721,6 +760,34 @@ fn row_to_solicitation(r: &PgRow) -> Result<Solicitation, StoreError> {
         call_id: r.try_get("call_id").map_err(db_err)?,
         user: UserId::parse(&user).map_err(|e| decode_err("solicited user", e))?,
         room_id: r.try_get("room_id").map_err(db_err)?,
+        at_ms: r.try_get("at_ms").map_err(db_err)?,
+    })
+}
+
+fn row_to_journal(r: &PgRow) -> Result<JournalEntry, StoreError> {
+    let user: String = r.try_get("actor").map_err(db_err)?;
+    let kind: String = r.try_get("actor_kind").map_err(db_err)?;
+    let status: String = r.try_get("status").map_err(db_err)?;
+    let proof: Option<serde_json::Value> = r.try_get("actor_proof").map_err(db_err)?;
+    Ok(JournalEntry {
+        call_id: r.try_get("call_id").map_err(db_err)?,
+        action: r.try_get("action").map_err(db_err)?,
+        actor: Actor {
+            user: UserId::parse(&user).map_err(|e| decode_err("call actor", e))?,
+            kind: if kind == ActorKind::Agent.as_str() {
+                ActorKind::Agent
+            } else {
+                ActorKind::Person
+            },
+            proof: proof
+                .map(|v| from_json::<Proof>("call proof", v))
+                .transpose()?
+                .unwrap_or_default(),
+        },
+        input: r.try_get("input").map_err(db_err)?,
+        status: CallStatus::parse(&status).ok_or_else(|| decode_err("call status", &status))?,
+        reason: r.try_get("reason").map_err(db_err)?,
+        output: r.try_get("output").map_err(db_err)?,
         at_ms: r.try_get("at_ms").map_err(db_err)?,
     })
 }

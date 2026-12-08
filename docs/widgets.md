@@ -44,7 +44,8 @@ content); reconciliation does the same for every room and command room.
 
 ### Its URL
 
-Stroma adds what the widget needs: `stroma_api` (the API as browsers reach it: `[api] public_url` + `/_stroma/v0`),
+Stroma adds what the widget needs: `stroma_api` (the API as browsers reach it: `[api] public_url` + `/_stroma/v0`, the
+first version's prefix, an alias of `/_stroma/v1` kept for the URLs already in rooms),
 `capability`, `node` (the space's key; absent in a command room) and the variables the client fills:
 `room=$matrix_room_id&user=$matrix_user_id&widgetId=$matrix_widget_id`. A widget should talk only to the Stroma it was
 configured for (the example's server fills it from `STROMA_API_URL` and its CSP names it).

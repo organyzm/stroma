@@ -162,6 +162,24 @@ services:
     mem_limit: 64m
     networks: [bench]
 
+  # A capability written with @stroma/sdk (stroma-09, SDK series): examples/capabilities/tickets, run by Node from its
+  # TypeScript sources (the SDK linked from the copied repository by install.sh). Bench network only, no port: the series
+  # reaches it with docker compose exec.
+  capability-tickets:
+    <<: *service
+    image: node:24-bookworm-slim
+    working_dir: /src/examples/capabilities/tickets
+    command: ["node", "--conditions=stroma-source", "server.ts"]
+    environment: {PORT: "8090", STATE_DIR: /data, STROMA_SIGNING_SECRET_FILE: /run/stroma/signing_secret,
+                  NODE_NO_WARNINGS: "1"}
+    volumes:
+      - ${STROMA_BENCH_HOME}/src:/src:ro
+      - ${STROMA_BENCH_HOME}/run/capabilities/tickets:/run/stroma:ro
+      - ${STROMA_BENCH_HOME}/data/capability-tickets:/data
+    mem_limit: 128m
+    networks:
+      bench: {aliases: ["${STROMA_BENCH_NAME:-stroma-bench}-capability-tickets"]}
+
   element:
     <<: *service
     image: vectorim/element-web:v1.12.36

@@ -398,6 +398,33 @@ impl GraphTx for MemTx {
         Ok(self.state.journal.get(call_id).map(|e| e.status))
     }
 
+    async fn call(&mut self, call_id: &str) -> Result<Option<JournalEntry>, StoreError> {
+        Ok(self.state.journal.get(call_id).cloned())
+    }
+
+    async fn calls_of(
+        &mut self,
+        user: &UserId,
+        before: Option<(i64, String)>,
+        limit: u32,
+    ) -> Result<Vec<JournalEntry>, StoreError> {
+        let mut out: Vec<JournalEntry> = self
+            .state
+            .journal
+            .values()
+            .filter(|e| &e.actor.user == user)
+            .filter(|e| {
+                before
+                    .as_ref()
+                    .is_none_or(|(at, id)| (e.at_ms, &e.call_id) < (*at, id))
+            })
+            .cloned()
+            .collect();
+        out.sort_by(|a, b| (b.at_ms, &b.call_id).cmp(&(a.at_ms, &a.call_id)));
+        out.truncate(limit as usize);
+        Ok(out)
+    }
+
     async fn insert_held(&mut self, held: &HeldCall) -> Result<(), StoreError> {
         if self.state.held.contains_key(&held.call_id) {
             return Err(StoreError::Conflict(format!("held call {}", held.call_id)));

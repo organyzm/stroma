@@ -151,7 +151,7 @@ pub struct CapabilitiesConfig {
     /// 64 hexadecimal characters (or `STROMA_CAPABILITIES_KEY`); required as soon
     /// as a capability uses an account.
     pub secrets_key: Option<Secret>,
-    /// The API as capabilities reach it (default: `[api] public_url` + `/_stroma/v0`).
+    /// The API as capabilities reach it (default: `[api] public_url` + `/_stroma/v1`).
     pub api_url: Option<String>,
     /// Lifetime of the bounded token a capability gets to call the API back.
     pub token_ttl_secs: u64,

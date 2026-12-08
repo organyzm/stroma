@@ -14,6 +14,7 @@ pub mod ancestors;
 pub mod locks;
 pub mod outbox;
 pub mod pg_store;
+pub mod rebuild;
 
 pub use pg_store::{MIGRATOR, PgStore, PgTx};
 pub use stroma_graph;

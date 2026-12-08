@@ -607,4 +607,21 @@ maxLength = 200
         assert!(m.reads_messages);
         assert_eq!(m.describe()["reads"], json!(["messages"]));
     }
+
+    #[test]
+    fn a_manifest_written_by_the_typescript_sdk_loads() {
+        // examples/capabilities/tickets/capability.toml is written by @stroma/sdk (manifest()) from capability.ts.
+        let m = Manifest::from_toml(include_str!(
+            "../../../examples/capabilities/tickets/capability.toml"
+        ))
+        .unwrap();
+        assert_eq!(m.name, "tickets");
+        assert_eq!(m.calls, ["space.create"]);
+        assert_eq!(m.subscribe, ["node.archived"]);
+        assert_eq!(m.actions["tickets.open"].requires, "contribute");
+        let req = m.actions["tickets.open"].schema["required"].clone();
+        assert!(req.as_array().unwrap().iter().any(|v| v == "title"));
+        assert!(!req.as_array().unwrap().iter().any(|v| v == "body"));
+        assert_eq!(m.actions["tickets.stats"].requires, "view");
+    }
 }

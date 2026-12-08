@@ -12,6 +12,7 @@ automatically.
 | stroma-daemon (image from `deploy/Dockerfile`, built on the server) | `https://stroma.<domain>/_stroma/` (API, Tree widget); bench network; loopback port for checks |
 | OpenFGA, Mailpit | bench network; loopback ports for checks |
 | Capabilities `capability-send-email` (examples/capabilities/send-email) and `capability-echo` (bench/capabilities/echo) | bench network (python:3.13-alpine); loopback ports for checks; the e-mail widget only at `https://mail.<domain>/widget/` |
+| Capability `capability-tickets` (examples/capabilities/tickets, written with @stroma/sdk) | bench network only (node:24-bookworm-slim, TypeScript sources run as they are, the SDK linked by install.sh) |
 
 Names, ports, the SSH target and the lock are in `bench.conf`; the domain is `stroma.build.organyzm.me`.
 
@@ -41,7 +42,7 @@ Every command holds its bench's lock (one run at a time on that bench; another b
 - `bench/run.sh`: the BENCH series only; `bench/run.sh --series graph` the GRAPH series, `--series authz` the
   AUTHZ and ROOMS series, `--series requests` the REQUESTS series, `--series approval` the APPROVAL series,
   `--series capabilities` the CAPABILITIES series, `--series widgets` the WIDGETS series (needs `node` and `chromium` on the
-  operations machine), `--series all` all of them.
+  operations machine), `--series sdk` the SDK series, `--series all` all of them.
 - `bench/reset.sh`: erase the bench's data (rooms, events, Stroma's inbox) and install it again;
   the accounts and passwords stay the same.
 - `bench/journal.sh [lines]`: the daemon's structured journal (one line per transaction and per
@@ -184,6 +185,29 @@ disabled: the widget leaves Dupont's room and the layout. Result in `<home>/stat
 
 For people testing by hand in Element (Element Web at `https://element.<domain>`): open Dupont's room of a space where
 Alice enabled mail, as Bob (the form) then as Carla (read-only, "Request access"); Dan does not have the room.
+
+## SDK series (`series/sdk.py`, `series/sdk-client.mts`, stroma-09)
+
+A third-party script written with `@stroma/sdk` only (`sdk-client.mts`, Node in a `node:24-bookworm-slim` container, host
+network, the SDK's TypeScript sources linked) replays the README's Acme quickstart: Alice is Lea (owner), Bob is Tom
+(member of Website redesign), Carla is Ms Dupont (guest of Homepage). The `tickets` capability (examples/capabilities/tickets)
+is written with `capability()` and `serve()`, its manifest written by the SDK. **S1** sign-in by password through MAS
+then OpenID, API version 1 (also through Traefik); **S2** the organisation with `spaces.create`, stable IDs; **S3** roles;
+**S4** README §5 (who can do what, with the reason); **S5** search and the tree in pages, as each sees it; **S6** mail
+enabled with its write-only account; **S7** Tom's `mail.send` held: in Lea's `approvals.list()`, followed by Tom, hidden
+from Carla; **S8** deciding needs a device (`needs_device`); **S9** Lea sends at once; **S10** a guest's refusal keeps its
+stable code; **S11** README §8 (move previewed then done, `set_kind`); **S12** `tickets.open` creates a task through the
+API as Tom (bounded token); **S13** Tom's journal; **S14** the guest refused, the SDK's manifest in the catalog, a typed
+operation; **S15** the archive reaches the capability as a signed webhook. Then **S16** Mailpit (Lea's e-mail once,
+Tom's held one not sent); **S17** the capability refuses a changed body, an old timestamp, a missing or wrong signature,
+and answers a replayed call ID with the first result (inside its container); **S18** `stroma` (CLI): `init`, `nodes
+create`, `search`, `can` (no), `call key=value`, `calls`; **S19** `stroma install` on the SDK's manifest and `stroma
+rebuild` (ancestors table and OpenFGA tuples, 0 differences). Result in `<home>/state/sdk-last.json`; the last line is
+`RESUME SDK: n/m ok`.
+
+For people testing by hand: the same script is 20 lines of `@stroma/sdk` (sdk/README.md); `stroma` is in the daemon's
+image (`docker run --rm --network host --entrypoint stroma stroma-daemon:stroma-bench --api http://127.0.0.1:<daemon port>
+--homeserver https://matrix.<domain> …` with `STROMA_MATRIX_TOKEN`).
 
 ## Names on the shared network
 

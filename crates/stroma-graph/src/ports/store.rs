@@ -162,6 +162,18 @@ pub trait GraphTx: Send + fmt::Debug {
     /// The journaled status of a call, if it was journaled.
     async fn call_status(&mut self, call_id: &str) -> Result<Option<CallStatus>, StoreError>;
 
+    /// One journaled call (stroma-09, `GET /calls/{id}`).
+    async fn call(&mut self, call_id: &str) -> Result<Option<JournalEntry>, StoreError>;
+
+    /// The calls of `user`, newest first (`at_ms` then `call_id`, descending),
+    /// strictly after `before` in that order when given; at most `limit`.
+    async fn calls_of(
+        &mut self,
+        user: &UserId,
+        before: Option<(i64, String)>,
+        limit: u32,
+    ) -> Result<Vec<JournalEntry>, StoreError>;
+
     /// Records a held call (stroma-06), with the journal entry of the call
     /// in the same transaction.
     async fn insert_held(&mut self, held: &HeldCall) -> Result<(), StoreError>;

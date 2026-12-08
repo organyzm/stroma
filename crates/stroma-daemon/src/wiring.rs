@@ -383,7 +383,8 @@ pub fn assemble(c: &Components, authorizer: Arc<dyn Authorizer>) -> Result<Assem
             (Some(cw), Some(url)) => Arc::new(stroma_capabilities::CapabilityWidgets::new(
                 cw.registry.clone(),
                 cw.store.clone(),
-                format!("{}{}", url.trim_end_matches('/'), stroma_api::API_PREFIX),
+                // The widgets' URLs (in the rooms) stay on the first version's prefix.
+                format!("{}{}", url.trim_end_matches('/'), stroma_api::API_V0),
             )),
             _ => Arc::new(stroma_actions::NoWidgets),
         },

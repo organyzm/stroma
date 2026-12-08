@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! Routes of `/_stroma/v0` and what they share: the session check and the
-//! mapping of call errors to HTTP answers (stable `code`s).
+//! Routes of `/_stroma/v1` (and its alias `/_stroma/v0`) and what they
+//! share: the session check and the mapping of call errors to HTTP answers
+//! (stable `code`s).
 
 pub mod actions;
+pub mod approvals;
+pub mod calls;
 pub mod can;
 pub mod kinds;
 pub mod nodes;
 pub mod preview;
+pub mod search;
 pub mod tree;
 
 use axum::extract::State;
@@ -20,24 +24,41 @@ use stroma_actions::CallError;
 use stroma_graph::Actor;
 use stroma_graph::ports::store::StoreError;
 
-use crate::{API_PREFIX, ApiState, openapi, widgets};
+use crate::{API_PREFIX, API_VERSION, ApiState, openapi, versioned, widgets};
 
 pub fn router(state: ApiState) -> Router {
-    let p = |s: &str| format!("{API_PREFIX}{s}");
-    Router::new()
-        .route(&p("/login/openid"), post(login))
-        .route(&p("/whoami"), get(whoami))
-        .route(&p("/kinds"), get(kinds::kinds))
-        .route(&p("/actions"), get(actions::list))
-        .route(&p("/actions/{name}"), post(actions::call))
-        .route(&p("/preview/{name}"), post(preview::preview))
-        .route(&p("/nodes/{node}"), get(nodes::node))
-        .route(&p("/tree"), get(tree::tree))
-        .route(&p("/can"), get(can::can))
-        .route(&p("/openapi.json"), get(openapi::openapi))
-        .route(&p("/widgets/tree/{file}"), get(widgets::tree_file))
-        .route(&p("/widgets/sdk/{file}"), get(widgets::sdk_file))
-        .with_state(state)
+    let api = Router::new()
+        .route("/version", get(version))
+        .route("/login/openid", post(login))
+        .route("/whoami", get(whoami))
+        .route("/kinds", get(kinds::kinds))
+        .route("/actions", get(actions::list))
+        .route("/actions/{name}", get(actions::one).post(actions::call))
+        .route("/preview/{name}", post(preview::preview))
+        .route("/nodes/{node}", get(nodes::node))
+        .route("/tree", get(tree::tree))
+        .route("/search", get(search::search))
+        .route("/can", get(can::can))
+        .route("/approvals", get(approvals::list))
+        .route("/approvals/{call_id}", get(approvals::one))
+        .route("/calls", get(calls::list))
+        .route("/calls/{call_id}", get(calls::one))
+        .route("/openapi.json", get(openapi::openapi))
+        .route("/widgets/tree/{file}", get(widgets::tree_file))
+        .route("/widgets/sdk/{file}", get(widgets::sdk_file))
+        .with_state(state);
+    versioned(api)
+}
+
+/// `GET /version`: the API version and where it lives (no session needed).
+async fn version() -> Json<Value> {
+    Json(json!({
+        "api": API_VERSION,
+        "prefix": API_PREFIX,
+        "aliases": [crate::API_V0],
+        "server": env!("CARGO_PKG_VERSION"),
+        "event_ns": stroma_graph::ns::EVENT_NS,
+    }))
 }
 
 /// A JSON error with a stable code.
@@ -61,7 +82,7 @@ pub fn actor(state: &ApiState, headers: &HeaderMap) -> Result<Actor, Response> {
         None => Err(error(
             StatusCode::UNAUTHORIZED,
             "unauthorized",
-            "sign in first: POST /_stroma/v0/login/openid with a Matrix OpenID token",
+            "sign in first: POST /_stroma/v1/login/openid with a Matrix OpenID token",
         )),
     }
 }

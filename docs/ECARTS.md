@@ -229,3 +229,33 @@ before any code. Each line: what changed, why, and where it is decided.
   no answer): every notice of Stroma now stays under 48 KB (HTML dropped first, then the text cut) and `!tree` stops at
   a size budget, live spaces first. The send-email service joined the shared `traefik` network for its widget, where
   another bench answers to `mailpit`: the bench's Mailpit has a name of its own (`<name>-mailpit`).
+
+## API, SDK and command line (stroma-09)
+
+- **`/_stroma/v1` is `/_stroma/v0` stabilised, plus reads**: the same routes and answers, described with their shapes in
+  `docs/openapi-v1.json` (served as `openapi.json`, a test keeps both equal), and `GET /version`, `GET /actions/{name}`,
+  `GET /search`, `GET /approvals[/{id}]`, `GET /calls[/{id}]`. `/_stroma/v0` stays an alias of every route: the widgets'
+  URLs already in rooms and the OAuth redirect URI registered with providers keep it (no migration of rooms, no provider
+  to reconfigure). Capabilities get `/_stroma/v1` in `api.url` (a-trancher).
+- **The journal of the API is the person's own** (`GET /calls`, migration `0014_calls_by_actor`): a space's journal (who
+  did what there) waits for a node column in `action_calls`; the spaces' rooms already carry a journal line per request.
+- **"Requests" of the fiche = one's calls and the approvals one may decide.** Deciding stays a device-only action: the SDK
+  sends it from the person's own Matrix client (`commandRoom`, a structured request in the encrypted command room), and
+  holds no Matrix keys itself; that path is unit-tested with a fake client, not at the bench (the REQUESTS and APPROVAL
+  series test the command room).
+- **The SDK is TypeScript run from its sources** (Node 22.18+ strips the types: no build in the repository or at the
+  bench; `tsc` type-checks and writes `dist/` for publication at stroma-12). It extends the widget SDK's `Session`
+  rather than a second client. Typed calls: generated from `docs/openapi-v1.json` and `schemas/actions`; a running
+  Stroma's capabilities through `stroma-sdk types` (module augmentation).
+- **Sign-in**: MAS for local accounts as the homeserver's compatibility login (password) or the OAuth 2.0 device grant
+  (written, unit-tested, not at the bench: a person approves in a browser); any homeserver's Matrix token exchanged for an
+  OpenID token Stroma checks against that server (decision 9: designed for, unit-tested with another server's name).
+- **The second example is new** (`examples/capabilities/tickets`, TypeScript) rather than send-email rewritten: send-email
+  stays the "any language, standard library only" example, tickets shows the SDK (a call back as the person, webhooks).
+- **`stroma install` does not install at run time**: manifests are files the daemon loads (stroma-07); the command checks
+  one, writes its signing secret and prints the configuration entry. Enabling it on a space is `stroma enable`.
+- **`stroma rebuild` rebuilds what Postgres derives**: the ancestors table from the edges (new) and the OpenFGA tuples
+  (as `stroma authz compare`); the Matrix projection is already rebuilt by the reconciler.
+- **The README's Acme quickstart replayed at the bench** with the bench's kinds (Dupont Bakery a folder: there is no
+  `client` kind) and without `visibility: internal` (`space.set_visibility` is device-only in the bench's model): Tom then
+  loses his rights on the moved Homepage (with Acme internal, he would still see it, as the README now says).

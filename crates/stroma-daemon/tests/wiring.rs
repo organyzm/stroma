@@ -278,7 +278,7 @@ async fn the_api_reads_previews_and_refuses() {
     assert_eq!((s, b["name"].as_str()), (StatusCode::OK, Some("organyzm")));
     let (s, b) = send(&a.api, "GET", "/_stroma/v0/openapi.json", None, Value::Null).await;
     assert_eq!(s, StatusCode::OK);
-    assert!(b["paths"].get("/_stroma/v0/tree").is_some());
+    assert!(b["paths"].get("/_stroma/v1/tree").is_some());
     let (s, b) = send(
         &a.api,
         "POST",
@@ -339,4 +339,204 @@ async fn requests_wire_a_device_gate_the_vouch_and_the_verification_page() {
     // The verification page is served, behind its code.
     let (s, _) = send(&a.api, "GET", "/_stroma/verify", None, Value::Null).await;
     assert_eq!(s, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn v1_search_journal_and_approvals_with_v0_as_an_alias() {
+    let (c, _store) = components();
+    let a = wiring::assemble(&c, wiring::authorizer(&c)).unwrap();
+    let (s, v) = send(&a.api, "GET", "/_stroma/v1/version", None, Value::Null).await;
+    assert_eq!((s, v["api"].as_str()), (StatusCode::OK, Some("1")));
+    let (s, _) = send(&a.api, "GET", "/_stroma/v1/calls", None, Value::Null).await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
+    let alice = login(&a.api, "alice").await;
+    let bob = login(&a.api, "bob").await;
+    let create = |name: &str, parent: Option<&str>| {
+        let mut input = json!({ "name": name, "kind": if parent.is_some() { "project" } else { "organization" } });
+        if let Some(p) = parent {
+            input["parent"] = json!(p);
+        }
+        input
+    };
+    let (s, acme) = send(
+        &a.api,
+        "POST",
+        "/_stroma/v1/actions/space.create",
+        Some(&alice),
+        create("Acme Studio", None),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{acme}");
+    let acme = acme["node"].as_str().unwrap().to_owned();
+    let (_, dupont) = send(
+        &a.api,
+        "POST",
+        "/_stroma/v0/actions/space.create",
+        Some(&alice),
+        create("Dupont Bakery", Some(&acme)),
+    )
+    .await;
+    let dupont = dupont["node"].as_str().unwrap().to_owned();
+    send(
+        &a.api,
+        "POST",
+        "/_stroma/v1/actions/space.create",
+        Some(&alice),
+        create("Website", Some(&acme)),
+    )
+    .await;
+
+    // One action of the catalog; an unknown one.
+    let (s, d) = send(
+        &a.api,
+        "GET",
+        "/_stroma/v1/actions/space.create",
+        Some(&alice),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(
+        (s, d["name"].as_str()),
+        (StatusCode::OK, Some("space.create"))
+    );
+    let (s, d) = send(
+        &a.api,
+        "GET",
+        "/_stroma/v1/actions/nope.nope",
+        Some(&alice),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(
+        (s, d["code"].as_str()),
+        (StatusCode::NOT_FOUND, Some("unknown_action"))
+    );
+
+    // Search: every word, with the path above; Bob (no role) finds nothing.
+    let (s, r) = send(
+        &a.api,
+        "GET",
+        "/_stroma/v1/search?q=bakery%20dup",
+        Some(&alice),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    assert_eq!(r["total"], 1);
+    assert_eq!(r["nodes"][0]["id"], json!(dupont));
+    assert_eq!(r["nodes"][0]["path"], json!(["Acme Studio"]));
+    let (_, r) = send(
+        &a.api,
+        "GET",
+        &format!("/_stroma/v1/search?root={acme}&kind=project"),
+        Some(&alice),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(r["total"], 2);
+    let (_, r) = send(
+        &a.api,
+        "GET",
+        "/_stroma/v1/search?q=bakery",
+        Some(&bob),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(r["total"], 0);
+
+    // The journal: Alice's own calls, newest first, in pages; Bob sees none of them.
+    let (_, page) = send(
+        &a.api,
+        "GET",
+        "/_stroma/v1/calls?limit=2",
+        Some(&alice),
+        Value::Null,
+    )
+    .await;
+    let calls = page["calls"].as_array().unwrap();
+    assert_eq!(calls.len(), 2, "{page}");
+    assert_eq!(calls[0]["status"], "done");
+    let cursor = page["next_cursor"].as_str().unwrap().to_owned();
+    let (_, rest) = send(
+        &a.api,
+        "GET",
+        &format!("/_stroma/v1/calls?cursor={cursor}"),
+        Some(&alice),
+        Value::Null,
+    )
+    .await;
+    assert!(rest["next_cursor"].is_null());
+    let all: Vec<Value> = calls
+        .iter()
+        .chain(rest["calls"].as_array().unwrap())
+        .cloned()
+        .collect();
+    let mut names: Vec<&str> = all
+        .iter()
+        .filter_map(|c| c["input"]["name"].as_str())
+        .collect();
+    names.sort_unstable();
+    assert_eq!(names, ["Acme Studio", "Dupont Bakery", "Website"], "{rest}");
+    let first = all
+        .iter()
+        .find(|c| c["input"]["name"] == "Acme Studio")
+        .unwrap()["call_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let (s, one) = send(
+        &a.api,
+        "GET",
+        &format!("/_stroma/v1/calls/{first}"),
+        Some(&alice),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(
+        (s, one["input"]["name"].as_str()),
+        (StatusCode::OK, Some("Acme Studio"))
+    );
+    let (s, _) = send(
+        &a.api,
+        "GET",
+        &format!("/_stroma/v1/calls/{first}"),
+        Some(&bob),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+
+    // Approvals: nothing held here.
+    let (s, ap) = send(
+        &a.api,
+        "GET",
+        "/_stroma/v1/approvals",
+        Some(&alice),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(
+        (s, ap["approvals"].as_array().map(Vec::len)),
+        (StatusCode::OK, Some(0))
+    );
+    let (s, _) = send(
+        &a.api,
+        "GET",
+        &format!("/_stroma/v1/approvals/{first}"),
+        Some(&alice),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+
+    // v0 answers the same routes.
+    let (s, r) = send(
+        &a.api,
+        "GET",
+        "/_stroma/v0/search?q=website",
+        Some(&alice),
+        Value::Null,
+    )
+    .await;
+    assert_eq!((s, r["total"].as_u64()), (StatusCode::OK, Some(1)));
 }
