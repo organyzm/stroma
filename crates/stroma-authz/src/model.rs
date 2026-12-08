@@ -161,6 +161,41 @@ impl ApprovalSpec {
     }
 }
 
+/// How an entry of `joins:` is taken.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum JoinMode {
+    /// The person asks; someone who holds `by` approves (default).
+    #[default]
+    Request,
+    /// The person takes the role at once.
+    Open,
+}
+
+/// `joins.<role>` of a model (oz-stroma-02): a role a person may take by
+/// themselves (`member.join`) on a space they see by its visibility.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct JoinSpec {
+    #[serde(default)]
+    pub mode: JoinMode,
+    /// The least effective visibility of the space (`internal`, default, or
+    /// `public`): a private space has no free entry.
+    #[serde(default = "default_join_visibility")]
+    pub visibility: Visibility,
+    /// Who approves a request (a permission; default `grant`).
+    #[serde(default = "default_join_by")]
+    pub by: String,
+}
+
+fn default_join_visibility() -> Visibility {
+    Visibility::Internal
+}
+
+fn default_join_by() -> String {
+    "grant".into()
+}
+
 /// The model as written.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -192,6 +227,9 @@ struct RawModel {
     /// Actions that wait for an approval (stroma-approval).
     #[serde(default)]
     approvals: BTreeMap<String, ApprovalSpec>,
+    /// Roles a person may take by themselves (`member.join`).
+    #[serde(default)]
+    joins: BTreeMap<String, JoinSpec>,
 }
 
 /// A model, merged with what it extends and validated.
@@ -211,6 +249,9 @@ pub struct Model {
     /// Actions that wait for an approval (`approvals:`), by action name or
     /// `prefix.*`; a model adds or replaces entries, never removes one.
     pub approvals: BTreeMap<String, ApprovalSpec>,
+    /// Roles a person may take by themselves (`joins:`); none in
+    /// `stroma/default`.
+    pub joins: BTreeMap<String, JoinSpec>,
 }
 
 impl Model {
@@ -283,6 +324,7 @@ impl Model {
                 openfga_types: Vec::new(),
                 device: Vec::new(),
                 approvals: BTreeMap::new(),
+                joins: BTreeMap::new(),
             },
         };
         m.name = name.clone();
@@ -332,6 +374,7 @@ impl Model {
             }
         }
         m.approvals.extend(raw.approvals);
+        m.joins.extend(raw.joins);
         m.validate()?;
         Ok(m)
     }
@@ -454,6 +497,25 @@ impl Model {
                 if !valid_name(k) {
                     return err(format!("approvals: {a}: bad parameter name {k:?}"));
                 }
+            }
+        }
+        for (role, spec) in &self.joins {
+            if !self.roles.contains_key(role) {
+                return err(format!("joins: unknown role {role}"));
+            }
+            if role == OWNER {
+                return err("joins: nobody takes the owner role by themselves".into());
+            }
+            if spec.visibility == Visibility::Private {
+                return err(format!(
+                    "joins: {role}: a private space has no free entry (internal or public)"
+                ));
+            }
+            if !self.permissions.contains_key(&spec.by) {
+                return err(format!(
+                    "joins: {role}: by names unknown permission {}",
+                    spec.by
+                ));
             }
         }
         for t in &self.openfga_types {

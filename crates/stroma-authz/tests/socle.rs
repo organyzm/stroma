@@ -346,3 +346,128 @@ async fn a_member_proposes_and_an_owner_approves_with_her_own_authority() {
     let plain = Model::default_model();
     assert!(plain.approval_for("role.grant").is_none());
 }
+
+#[tokio::test]
+async fn entries_the_model_opens_open_at_once_or_on_request() {
+    let mut s = common::mem();
+    let fake = FakeMatrix::new("@stroma:acme.example");
+    let matrix: Arc<dyn MatrixApi> = Arc::new(fake.clone());
+    let model = Model::from_yaml(
+        "name: test/joins\nextends: stroma/default\nroles:\n  member: {scope: here}\n  guest: {scope: here}\njoins:\n  guest: {mode: open}\n  member: {mode: request}\n",
+    )
+    .unwrap();
+    let a = Arc::new(Authz::new(
+        model,
+        s.graph.clone(),
+        s.feed.clone(),
+        s.authz.clone(),
+        None,
+        Some(matrix),
+    ));
+    // No Gate: a request waits by the pipeline's own Hold.
+    let mut catalog = Catalog::builtin().unwrap();
+    stroma_authz::executor::register(&mut catalog).unwrap();
+    let p = Pipeline::builder(
+        catalog,
+        s.graph.clone(),
+        Arc::new(StaticKinds::new(common::kinds())),
+    )
+    .authorizer(a.clone())
+    .access(a.clone())
+    .executor(
+        ExecutorRef(EXECUTOR.into()),
+        Arc::new(AuthzExecutor::new(a.clone())),
+    )
+    .build()
+    .unwrap();
+    let acme = create(&mut s, ALICE, "Acme", None).await;
+    let web = create(&mut s, ALICE, "Web", Some(&acme)).await;
+    let ops = create(&mut s, ALICE, "Ops", Some(&acme)).await;
+    let secret = create(&mut s, ALICE, "Secret", Some(&acme)).await;
+    a.catch_up_owners().await.unwrap();
+    grant(&s, &ops, DAN, "guest").await;
+    s.authz
+        .write(
+            &Write::SetVisibility {
+                node: web.clone(),
+                visibility: stroma_authz::Visibility::Internal,
+            },
+            &WriteCtx::default(),
+        )
+        .await
+        .unwrap();
+    let join = |who: &'static str, node: &NodeKey, role: &str| CallRequest {
+        actor: Actor::person(user(who)),
+        action: "member.join".into(),
+        input: json!({"node": node.to_string(), "role": role}),
+    };
+    // Dan (a member of Acme by his role in Ops) takes guest on Web at once.
+    let out = match p.call(join(DAN, &web, "guest")).await.unwrap() {
+        CallOutcome::Done { output, .. } => output,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(out["changed"], true, "{out}");
+    assert_eq!(
+        a.engine.role_of(&user(DAN), &web).await.unwrap().as_deref(),
+        Some("guest")
+    );
+    // Member: a request, held until someone who holds grant approves.
+    let held = match p.call(join(DAN, &web, "member")).await.unwrap() {
+        CallOutcome::Held { call_id, .. } => call_id,
+        other => panic!("expected held: {other:?}"),
+    };
+    assert_eq!(
+        a.engine.role_of(&user(DAN), &web).await.unwrap().as_deref(),
+        Some("guest")
+    );
+    // Refused: a private space (Secret), the owner role, someone outside Acme.
+    for (who, node, role, why) in [
+        (DAN, &secret, "guest", "view needs"),
+        (DAN, &web, "owner", "opens no entry"),
+        ("@eve:other.example", &web, "guest", "no role"),
+    ] {
+        let f = p.call(join(who, node, role)).await.unwrap_err();
+        assert!(
+            matches!(&f.error, stroma_actions::CallError::Refused(r) if r.contains(why)),
+            "{who} {role}: {:?}",
+            f.error
+        );
+    }
+    let out = match p
+        .call(CallRequest {
+            actor: Actor::person(user(ALICE)).from_device("D", IdentityTrust::Verified),
+            action: "approval.decide".into(),
+            input: json!({"call": held, "decision": "approve"}),
+        })
+        .await
+        .unwrap()
+    {
+        CallOutcome::Done { output, .. } => output,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(out["state"], "done", "{out}");
+    assert_eq!(out["result"]["user"], DAN, "{out}");
+    assert_eq!(out["result"]["authority"], ALICE, "{out}");
+    assert_eq!(
+        a.engine.role_of(&user(DAN), &web).await.unwrap().as_deref(),
+        Some("member")
+    );
+    // Taking guest again changes nothing (no downgrade of a member).
+    let out = match p.call(join(DAN, &web, "guest")).await.unwrap() {
+        CallOutcome::Done { output, .. } => output,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(out["changed"], false, "{out}");
+    // The model refuses entries it cannot hold.
+    assert!(
+        Model::from_yaml("name: x\nextends: stroma/default\njoins:\n  owner: {mode: open}\n")
+            .is_err()
+    );
+    assert!(
+        Model::from_yaml(
+            "name: x\nextends: stroma/default\njoins:\n  guest: {mode: open, visibility: private}\n"
+        )
+        .is_err()
+    );
+    let _ = ops;
+}

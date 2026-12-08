@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
-use stroma_graph::ports::held::{HeldCall, HeldEvent, HeldState};
+use stroma_graph::ports::held::{Approver, HeldCall, HeldEvent, HeldState};
 use stroma_graph::ports::impacts::{ImpactProvider, NoImpacts};
 use stroma_graph::ports::kinds::KindSource;
 use stroma_graph::ports::store::{CallStatus, GraphStore, StoreError};
@@ -33,6 +33,29 @@ pub struct CallRequest {
     pub actor: Actor,
     pub action: String,
     pub input: Value,
+}
+
+/// The flow of a proposal the Gate did not hold itself (the default approval
+/// flow of stroma-approval; an unknown name falls back to it).
+pub const PROPOSAL_FLOW: &str = "stroma/default/approval";
+
+/// A proposal never runs on the proposer's authority: when the Gate lets it
+/// through, it waits for who holds `by` on its node (default flow).
+fn self_hold(
+    gate: GateDecision,
+    proposed: Option<&(String, String)>,
+    targets: &[AuthzTarget],
+) -> GateDecision {
+    match (gate, proposed) {
+        (GateDecision::Allow, Some((reason, by))) => GateDecision::Hold(Hold {
+            reason: reason.clone(),
+            by: Approver::Permission(by.clone()),
+            node: main_node(targets),
+            expires_at_ms: 0,
+            flow: PROPOSAL_FLOW.to_owned(),
+        }),
+        (g, _) => g,
+    }
 }
 
 /// A call that went through.
@@ -315,14 +338,8 @@ impl Pipeline {
             .await;
         let logged = self.catalog.redact(&req.action, &req.input);
         let entry = journal::entry(call_id, &req.action, &req.actor, &logged, now);
+        let gate = self_hold(gate, proposed.as_ref(), &targets);
         match gate {
-            // A proposal never runs on the proposer's authority.
-            GateDecision::Allow if proposed.is_some() => {
-                return Err(CallError::Refused(format!(
-                    "{} (no approval rule holds it: nothing to propose)",
-                    proposed.unwrap_or_default()
-                )));
-            }
             GateDecision::Allow => {}
             GateDecision::Deny { reason } => return Err(CallError::Denied(reason)),
             GateDecision::Hold(_) if self.catalog.has_secrets(&req.action) => {
@@ -374,13 +391,7 @@ impl Pipeline {
                 targets: targets.clone(),
             })
             .await;
-        let gate = match gate {
-            GateDecision::Allow if proposed.is_some() => {
-                return Err(CallError::Refused(format!(
-                    "{} (no approval rule holds it: nothing to propose)",
-                    proposed.unwrap_or_default()
-                )));
-            }
+        let gate = match self_hold(gate, proposed.as_ref(), &targets) {
             GateDecision::Allow => None,
             GateDecision::Deny { reason } => Some(GatePreview {
                 decision: "deny".into(),
@@ -639,7 +650,7 @@ impl Pipeline {
         &self,
         desc: &ActionDescriptor,
         req: &CallRequest,
-    ) -> Result<(Vec<AuthzTarget>, Option<String>), CallError> {
+    ) -> Result<(Vec<AuthzTarget>, Option<(String, String)>), CallError> {
         let targets = self.resolve_targets(desc, &req.input).await?;
         if let (Some(allowed), Some(main)) =
             (&desc.kinds, targets.first().and_then(|t| t.kind.as_ref()))
@@ -658,7 +669,7 @@ impl Pipeline {
         };
         match self.authorizer.authorize(&request).await {
             AuthzDecision::Permit => Ok((targets, None)),
-            AuthzDecision::Propose { reason } => Ok((targets, Some(reason))),
+            AuthzDecision::Propose { reason, by } => Ok((targets, Some((reason, by)))),
             AuthzDecision::Refuse { reason } => Err(CallError::Refused(reason)),
         }
     }

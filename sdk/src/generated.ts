@@ -407,6 +407,12 @@ export interface ActionInputs {
     /** Every delegation you gave to this agent. */
     agent?: string;
   };
+  /** Take a role on a space by yourself, where the model opens an entry for it (joins:): at once (mode open) or once someone who holds the right approves (mode request). Only on a space you see by its visibility (internal or public); never the owner role. */
+  "member.join": {
+    node: string;
+    /** A role the model opens to entries (joins:). */
+    role: string;
+  };
   /** Vouch for a person's identity: you checked their master key out of band (in person, by emojis with them); Stroma then trusts that key as verified. Only from your encrypted command room, with an identity Stroma verified. The key must be the one Stroma sees for them now. */
   "member.vouch": {
     node: string;

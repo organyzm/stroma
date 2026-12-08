@@ -23,7 +23,7 @@ use stroma_graph::actions::SPACE_ADOPT;
 use stroma_graph::{RoomId, UserId};
 
 use crate::Authz;
-use crate::executor::{ROLE_GRANT, ROLE_REVOKE, SPACE_JOIN};
+use crate::executor::{MEMBER_JOIN, ROLE_GRANT, ROLE_REVOKE, SPACE_JOIN};
 use crate::store::AuthzError;
 
 /// Level needed in a room to adopt it.
@@ -33,11 +33,11 @@ impl Authz {
     /// Permitted, refused (with the reason), or only proposed (`ask`).
     pub async fn decide(&self, req: &AuthzRequest) -> Result<AuthzDecision, AuthzError> {
         let refuse = |reason: String| Ok(AuthzDecision::Refuse { reason });
-        let mut proposed: Option<String> = None;
+        let mut proposed: Option<(String, String)> = None;
         match self.decide_checks(req, &mut proposed).await? {
             Some(reason) => refuse(reason),
             None => Ok(match proposed {
-                Some(reason) => AuthzDecision::Propose { reason },
+                Some((reason, by)) => AuthzDecision::Propose { reason, by },
                 None => AuthzDecision::Permit,
             }),
         }
@@ -47,7 +47,7 @@ impl Authz {
     async fn decide_checks(
         &self,
         req: &AuthzRequest,
-        proposed: &mut Option<String>,
+        proposed: &mut Option<(String, String)>,
     ) -> Result<Option<String>, AuthzError> {
         self.catch_up_owners().await?;
         let user = &req.actor.user;
@@ -84,9 +84,12 @@ impl Authz {
                     && spec.ask_on() == t.role
                     && self.engine.explain(user, ask, node).await?.allowed
                 {
-                    *proposed = Some(format!(
-                        "{} may propose {} ({ask}); it runs once someone who holds {} approves",
-                        user, req.action, spec.by
+                    *proposed = Some((
+                        format!(
+                            "{} may propose {} ({ask}); it runs once someone who holds {} approves",
+                            user, req.action, spec.by
+                        ),
+                        spec.by.clone(),
                     ));
                     continue;
                 }
@@ -123,6 +126,49 @@ impl Authz {
                         mine.unwrap_or_else(|| "no role".into())
                     )));
                 }
+            }
+        }
+        if req.action == MEMBER_JOIN
+            && let Some(node) = req
+                .targets
+                .iter()
+                .find(|t| t.role == "node")
+                .and_then(|t| t.node.clone())
+        {
+            // An entry the model opens (`joins:`): a role taken by oneself.
+            let role = req
+                .input
+                .get("role")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let Some(spec) = self.model().joins.get(role) else {
+                return Ok(Some(format!(
+                    "nobody takes {role} by themselves: the model opens no entry for it (joins:); ask for it (access.request)"
+                )));
+            };
+            if req.actor.is_agent() {
+                return Ok(Some(format!(
+                    "{user} is an agent: an agent takes no role by itself"
+                )));
+            }
+            let vis = self.engine.effective_visibility(&node).await?;
+            if vis < spec.visibility {
+                return Ok(Some(format!(
+                    "this space is {}: {role} is open to entries on {} spaces only",
+                    vis.as_str(),
+                    spec.visibility.as_str()
+                )));
+            }
+            if spec.mode == crate::model::JoinMode::Request
+                && !self.allowed(user, &spec.by, &node).await?
+            {
+                *proposed = Some((
+                    format!(
+                        "{user} asks to join as {role}; it runs once someone who holds {} approves",
+                        spec.by
+                    ),
+                    spec.by.clone(),
+                ));
             }
         }
         if req.action == SPACE_JOIN

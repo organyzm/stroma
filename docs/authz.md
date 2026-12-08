@@ -39,6 +39,20 @@ every request is journaled (`action_calls`).
 an actor checked from a device (an encrypted request, rule R3, `requests.md`); the Gate denies them to callers the
 homeserver alone vouches for. The Authorizer does not look at the proof. `stroma/default`: `[member.vouch]`.
 
+**Entries** (`joins:`, oz-stroma-02; none in `stroma/default`): roles a person may take by themselves with
+`member.join {node, role}` on a space they see by its **visibility** (`internal`, default: the members of its root;
+`public`: everyone):
+
+```yaml
+joins:
+  guest: {mode: open, visibility: public}     # taken at once
+  member: {mode: request}                     # waits for someone who holds `by` (default grant)
+```
+
+A request is a proposal (`Propose`): it waits (the Gate's rule if the model has one, else the default flow) and,
+once approved, runs with the approver's authority; the role goes to the person who asked. Never the owner role, never
+on a private space, never for an agent; taking a role one already holds (or a lower one) changes nothing.
+
 **Who owns a root**: the person who creates it (or adopts it, or moves a node to the top level) becomes its
 owner when it has none (outbox subscriber `owners`, also run before each decision).
 

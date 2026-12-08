@@ -36,11 +36,14 @@ pub struct AuthzRequest {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AuthzDecision {
     Permit,
-    /// The actor may only *propose* the call (a model's `approvals.<a>.ask`):
-    /// it never runs on the actor's authority; the Gate must hold it, and it
-    /// runs with the authority of who approves it.
+    /// The actor may only *propose* the call (a model's `approvals.<a>.ask`,
+    /// an entry of `joins:` in mode `request`): it never runs on the actor's
+    /// authority; it waits for someone who holds `by` on its node (the Gate's
+    /// Hold, else the pipeline's own) and runs with the authority of who
+    /// approves it.
     Propose {
         reason: String,
+        by: String,
     },
     Refuse {
         reason: String,

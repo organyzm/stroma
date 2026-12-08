@@ -24,11 +24,12 @@ pub const ROLE_GRANT: &str = "role.grant";
 pub const ROLE_REVOKE: &str = "role.revoke";
 pub const SPACE_SET_VISIBILITY: &str = "space.set_visibility";
 pub const SPACE_JOIN: &str = "space.join";
+pub const MEMBER_JOIN: &str = "member.join";
 /// Name of the executor in the catalog.
 pub const EXECUTOR: &str = "authz";
 
 /// Schemas of the actions of this crate, embedded at build time.
-pub const AUTHZ_SCHEMAS: [(&str, &str); 4] = [
+pub const AUTHZ_SCHEMAS: [(&str, &str); 5] = [
     (
         ROLE_GRANT,
         include_str!("../../../schemas/actions/role.grant.json"),
@@ -44,6 +45,10 @@ pub const AUTHZ_SCHEMAS: [(&str, &str); 4] = [
     (
         SPACE_JOIN,
         include_str!("../../../schemas/actions/space.join.json"),
+    ),
+    (
+        MEMBER_JOIN,
+        include_str!("../../../schemas/actions/member.join.json"),
     ),
 ];
 
@@ -200,7 +205,48 @@ impl Executor for AuthzExecutor {
             UserId::parse(field(&call.input, "user")?)
                 .map_err(|e| ExecError::Invalid(e.to_string()))
         };
+        if call.action == MEMBER_JOIN {
+            // The person who joins is who asked (the journal's caller), even when
+            // the call runs with the authority of who approved the request.
+            let joiner = journal.actor.user.clone();
+            let role = field(&call.input, "role")?;
+            let current = self
+                .authz
+                .engine
+                .role_of(&joiner, &node.key)
+                .await
+                .map_err(|e| ExecError::Failed(e.to_string()))?;
+            if current
+                .as_deref()
+                .is_some_and(|c| self.authz.model().includes(c, role))
+            {
+                let output = json!({ "node": node.id().to_string(), "user": joiner.as_str(),
+                                     "role": role, "changed": false, "held": current });
+                if mode == ExecMode::Commit {
+                    let mut entry = journal.clone();
+                    entry.output = Some(output.clone());
+                    stroma_actions::journal::record(self.authz.engine.graph.as_ref(), &entry)
+                        .await?;
+                }
+                return Ok(ExecOutput {
+                    node: Some(node.id()),
+                    changes: Vec::new(),
+                    output,
+                });
+            }
+        }
         let w = match call.action.as_str() {
+            MEMBER_JOIN => {
+                let role = field(&call.input, "role")?;
+                if !self.authz.model().joins.contains_key(role) {
+                    return Err(ExecError::Invalid(format!("no entry for {role}")));
+                }
+                Write::Grant {
+                    node: node.key.clone(),
+                    user: journal.actor.user.clone(),
+                    role: role.to_owned(),
+                }
+            }
             ROLE_GRANT => {
                 let role = field(&call.input, "role")?;
                 if !self.authz.model().has_role(role) {

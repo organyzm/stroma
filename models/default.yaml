@@ -61,6 +61,8 @@ actions:
   # Enter the room of a space on demand (kinds of `members: here`); the core also
   # asks for a role that holds there, given on it or above.
   space.join: {node: view}
+  # Take a role by oneself where the model opens an entry (joins:, none here).
+  member.join: {node: view}
   role.grant: {node: grant}
   role.revoke: {node: manage}
   # Declared for the chantiers that add them (requests, approval, capabilities, MCP).
@@ -104,3 +106,12 @@ device: [member.vouch, approval.decide, delegation.grant]
 #     mail.send: {by: manage, params: {expire_after: 3d}}
 #     github.createIssue: {by: self, when: agent}
 approvals: {}
+
+# Roles a person may take by themselves (member.join) on a space they see by its visibility
+# (internal: the members of its root; public: everyone); mode open (at once) or request
+# (waits for someone who holds `by`, default grant, and runs with that person's authority).
+# None by default:
+#   joins:
+#     guest: {mode: open, visibility: public}
+#     member: {mode: request, visibility: internal}
+joins: {}

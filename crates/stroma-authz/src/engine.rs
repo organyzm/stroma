@@ -164,6 +164,15 @@ impl Engine {
             .max(self.model.visibility.default)
     }
 
+    /// The effective visibility of a node (the most open of it and its ancestors).
+    pub async fn effective_visibility(&self, key: &NodeKey) -> Result<Visibility, AuthzError> {
+        let Some(p) = self.path(key).await? else {
+            return Err(AuthzError::NotFound(format!("node {key}")));
+        };
+        let vis = self.store.visibilities().await?;
+        Ok(self.visibility(&p, &vis))
+    }
+
     /// The roots `user` is an insider of (has a role at or below).
     async fn insider_roots(&self, user: &UserId) -> Result<BTreeSet<NodeKey>, AuthzError> {
         let grants = self.store.grants_of(user).await?;
