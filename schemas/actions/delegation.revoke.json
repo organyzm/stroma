@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "SPDX-License-Identifier: Apache-2.0",
+  "title": "delegation.revoke",
+  "description": "Withdraw a delegation at once: by its id, or every delegation you gave to an agent. An agent may also give one up.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "id": { "type": "string", "description": "The delegation's id (delegation.grant answers it).", "maxLength": 64 },
+    "agent": { "type": "string", "description": "Every delegation you gave to this agent.", "pattern": "^@[^:\\s]+:[^\\s]+$", "maxLength": 255 }
+  },
+  "x-stroma": { "version": 1, "mutates": true, "targets": [] }
+}

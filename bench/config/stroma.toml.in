@@ -47,9 +47,18 @@ model = "/config/model.yaml"
 flows = ["/config/flow-decides.yaml"]
 tick_secs = 5
 
-# Eve is an agent: she never approves and is never asked to.
+# Eve is an agent: she never approves and is never asked to. Since stroma-10 the list is the fallback (agents register
+# themselves or live in the namespace @stroma_agent_*); Eve stays in it for the APPROVAL series and people testing by hand.
 [agents]
 users = ["@eve:${STROMA_BENCH_DOMAIN}"]
+
+# The MCP server (stroma-10) on /_stroma/mcp: OAuth 2.1, local accounts through MAS (a static client of the bench's MAS,
+# reached on the bench network by the daemon; browsers go to auth.<domain>).
+[mcp.mas]
+issuer = "https://auth.${STROMA_BENCH_DOMAIN}/"
+internal_url = "http://${STROMA_BENCH_NAME}-mas:8080"
+client_id = "01JBENCHSTR0MAMCP000000000"
+client_secret_file = "/config/mcp_mas_secret"
 
 # Capabilities (stroma-capabilities): send-email through Mailpit, and the bench's echo capability with its fake
 # OAuth provider (CAPABILITIES series). They call the API back on the bench network.

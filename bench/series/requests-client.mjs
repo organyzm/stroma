@@ -512,8 +512,62 @@ async function widgetsScenario() {
     { av, warmA, sol: sol?.content, yesA });
 }
 
+// MCP series (stroma-10): Bob delegates to his agent Eve from his verified device, approves what she asks outside the
+// delegation, revokes it, delegates again for a few seconds. The series (mcp.py) drives Eve's MCP client at each phase.
+async function phase(name, data) {
+  const f = (process.env.STATE || "/state") + "/phase-" + name + ".json";
+  try { fs.unlinkSync(f); } catch {}
+  out({ need: "phase", name, data });
+  await until(() => fs.existsSync(f), "phase " + name, 600000, 500);
+  const answer = JSON.parse(fs.readFileSync(f, "utf8"));
+  fs.unlinkSync(f);
+  return answer;
+}
+
+async function mcpScenario() {
+  const bob = await login("bob", "B1");
+  await identity(bob, "bob");
+  await join(bob, R.bob);
+  const bv = await ensureVerified(bob, R.bob);
+  await sleep(3000);
+  const warmB = await warm(bob, R.bob);
+  // Delegation from Bob's verified device: tickets and space.create on Website, role.* too (beyond his rights there).
+  const g1 = "grant-" + RUN;
+  await structured(bob, R.bob, ".request.v1", { id: g1, action: "delegation.grant",
+    input: { agent: PLAN.agent, node: PLAN.website, actions: ["tickets.*", "space.create", "role.*"], duration: "2h",
+             note: "MCP series " + RUN } }, "delegation.grant");
+  const d1 = await answer(bob, R.bob, g1);
+  facts.d1 = d1;
+  check("M4", "Bob delegates to his agent from his verified device (delegation.grant: tickets.*, space.create, role.* on " +
+    "Website, 2 h): done, with the delegation's id",
+    warmB?.status === "read" && d1?.status === "done" && /^dlg_/.test(d1?.output?.id ?? ""), { bv, warmB, d1 });
+
+  const p1 = await phase("delegated", { d1: d1?.output?.id });
+  // Eve asked an action outside the delegation: Bob is asked in his command room and approves from his device.
+  const sol = await stromaAbout(bob, R.bob, p1.held, "solicit", 90000).catch(() => null);
+  const yes = sol ? await reply(bob, R.bob, sol.event_id, "oui") : null;
+  const yesA = yes ? await answer(bob, R.bob, yes, 90000) : null;
+  facts.approve = yesA;
+  check("M8", "Bob is asked in his encrypted command room (asked by an agent, outside the delegation) and approves from " +
+    "his verified device: the held call runs",
+    sol && /agent/.test(sol.content.body) && sol.content[NS + ".approval.v1"]?.requester === bob.getUserId()
+      && yesA?.status === "done" && yesA?.output?.state === "done", { sol: sol?.content, yesA });
+
+  await phase("approved", {});
+  const rv = "revoke-" + RUN;
+  await structured(bob, R.bob, ".request.v1", { id: rv, action: "delegation.revoke", input: { agent: PLAN.agent } }, "delegation.revoke");
+  facts.revoke = await answer(bob, R.bob, rv);
+  await phase("revoked", { revoke: facts.revoke });
+  const g2 = "short-" + RUN;
+  await structured(bob, R.bob, ".request.v1", { id: g2, action: "delegation.grant",
+    input: { agent: PLAN.agent, node: PLAN.website, actions: ["space.create"], duration: PLAN.short } }, "delegation.grant (short)");
+  facts.d2 = await answer(bob, R.bob, g2);
+  await phase("short", { d2: facts.d2 });
+}
+
 try {
   if (PLAN.mode === "approval") await approvalScenario();
+  else if (PLAN.mode === "mcp") await mcpScenario();
   else if (PLAN.mode === "capabilities") await capabilitiesScenario();
   else if (PLAN.mode === "widgets") await widgetsScenario();
   else await requestsScenario();

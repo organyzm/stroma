@@ -131,8 +131,12 @@ params = { remind_after = "48h", expire_after = "7d" }
 tick_secs = 15
 
 [agents]
-users = ["@tom-agent:acme.example"]   # until stroma-mcp (10) registers agents with their delegations
+users = ["@tom-agent:acme.example"]   # a fallback since stroma-10: agents are @<prefix>agent_* or register themselves
 ```
+
+**Agents acting for a person** (stroma-10, [`mcp.md`](mcp.md)): what an agent asks outside the delegations its person sent
+waits for that person (`by: self`, the default flow), as `{when: agent, by: self}` does; the solicitation says *"your agent
+@… asks …"*. Inside a delegation, the rules above apply (an agent always waits where one does).
 
 ## Federation and encryption (designed for, not tested)
 

@@ -3782,6 +3782,7 @@ dependencies = [
  "stroma-capabilities",
  "stroma-graph",
  "stroma-matrix",
+ "stroma-mcp",
  "stroma-requests",
  "stroma-store",
  "tokio",
@@ -3817,6 +3818,30 @@ dependencies = [
  "serde_json",
  "stroma-actions",
  "stroma-graph",
+ "thiserror 2.0.21",
+ "tokio",
+ "tower",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "stroma-mcp"
+version = "0.0.0"
+dependencies = [
+ "async-trait",
+ "axum",
+ "http-body-util",
+ "reqwest",
+ "ring",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "stroma-actions",
+ "stroma-api",
+ "stroma-graph",
+ "stroma-store",
  "thiserror 2.0.21",
  "tokio",
  "tower",

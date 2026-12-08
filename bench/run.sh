@@ -14,7 +14,8 @@
 #                headless Chromium, stroma-08; STROMA_WIDGETS_SHOTS=<dir> keeps its screenshots; sdk = series/sdk.py,
 #                a third-party script and a capability written with @stroma/sdk, the CLI, stroma-09; import = series/import.py,
 #                `stroma import` of an organisation made by Stroma's MAS account, oz-stroma-01: only on a bench whose conf
-#                sets STROMA_SENDER_MAS=1 (oz-stroma.conf), where `all` includes it)
+#                sets STROMA_SENDER_MAS=1 (oz-stroma.conf), where `all` includes it; mcp = series/mcp.py, a scripted MCP client
+#                as Bob's agent Eve, OAuth through MAS, delegations, stroma-10)
 # Examples: bench/run.sh --deploy      bench/run.sh --series all      bench/run.sh --reset --no-series
 #           bench/run.sh --conf bench/oz-stroma.conf --deploy
 set -euo pipefail
@@ -25,8 +26,8 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --conf) shift; CONF=${1:-} ;;
     --deploy) DEPLOY=1 ;; --reset) RESET=1 ;; --no-series) SERIES=0 ;;
-    --series) shift; WHICH=${1:-}; case "$WHICH" in bench|graph|authz|requests|approval|capabilities|widgets|sdk|import|all) ;; *) echo "--series bench|graph|authz|requests|approval|capabilities|widgets|sdk|import|all" >&2; exit 2 ;; esac ;;
-    *) echo "usage: bench/run.sh [--conf <file>] [--deploy] [--reset] [--no-series] [--series bench|graph|authz|requests|approval|capabilities|widgets|sdk|import|all]" >&2; exit 2 ;;
+    --series) shift; WHICH=${1:-}; case "$WHICH" in bench|graph|authz|requests|approval|capabilities|widgets|sdk|mcp|import|all) ;; *) echo "--series bench|graph|authz|requests|approval|capabilities|widgets|sdk|mcp|import|all" >&2; exit 2 ;; esac ;;
+    *) echo "usage: bench/run.sh [--conf <file>] [--deploy] [--reset] [--no-series] [--series bench|graph|authz|requests|approval|capabilities|widgets|sdk|mcp|import|all]" >&2; exit 2 ;;
   esac
   shift
 done
@@ -93,6 +94,7 @@ if [ "$SERIES" = 1 ]; then
     rm -rf "$WT"
   fi
   if [ "$WHICH" = sdk ] || [ "$WHICH" = all ]; then $SSH "sudo python3 $REMOTE/bench/series/sdk.py" || rc=1; fi
+  if [ "$WHICH" = mcp ] || [ "$WHICH" = all ]; then $SSH "sudo python3 $REMOTE/bench/series/mcp.py" || rc=1; fi
   if [ "$WHICH" = import ] || { [ "$WHICH" = all ] && [ "${STROMA_SENDER_MAS:-}" = 1 ]; }; then
     $SSH "sudo python3 $REMOTE/bench/series/import.py" || rc=1
   fi

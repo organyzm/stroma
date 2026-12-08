@@ -65,6 +65,9 @@ pub struct ApiState {
     pub via: String,
     /// Who sees what (the tree and nodes are filtered by `view`).
     pub access: Arc<dyn stroma_actions::Access>,
+    /// Which accounts are agents: their sessions carry the kind `agent`
+    /// (their own rights; an agent acts for a person through MCP).
+    pub agents: Arc<dyn stroma_actions::Agents>,
 }
 
 /// The API's routes, to merge into the daemon's router.

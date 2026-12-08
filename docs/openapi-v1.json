@@ -240,6 +240,10 @@
       },
       "CallActor": {
         "properties": {
+          "agent": {
+            "description": "The agent's own account, when an agent called for user (a delegation)",
+            "type": "string"
+          },
           "kind": {
             "enum": [
               "person",

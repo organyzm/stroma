@@ -20,7 +20,7 @@ use crate::{ancestors, db_err, decode_err, locks, outbox};
 /// The columns of a journaled call, read by [`row_to_journal`].
 macro_rules! call_select {
     () => {
-        "SELECT call_id, action, actor, actor_kind, input, status, reason, output, at_ms, actor_proof
+        "SELECT call_id, action, actor, actor_kind, input, status, reason, output, at_ms, actor_proof, actor_agent
            FROM action_calls"
     };
 }
@@ -513,8 +513,8 @@ impl GraphTx for PgTx {
     async fn journal(&mut self, entry: &JournalEntry) -> Result<(), StoreError> {
         sqlx::query(
             "INSERT INTO action_calls (call_id, action, actor, actor_kind, input, status, reason, output, at_ms,
-               actor_proof)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+               actor_proof, actor_agent)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
              ON CONFLICT (call_id) DO UPDATE SET status = EXCLUDED.status, reason = EXCLUDED.reason,
                output = EXCLUDED.output, updated_at = now()",
         )
@@ -532,6 +532,7 @@ impl GraphTx for PgTx {
         } else {
             serde_json::to_value(&entry.actor.proof).ok()
         })
+        .bind(entry.actor.agent.as_ref().map(UserId::as_str))
         .execute(self.conn())
         .await
         .map_err(db_err)?;
@@ -813,6 +814,7 @@ fn row_to_journal(r: &PgRow) -> Result<JournalEntry, StoreError> {
     let kind: String = r.try_get("actor_kind").map_err(db_err)?;
     let status: String = r.try_get("status").map_err(db_err)?;
     let proof: Option<serde_json::Value> = r.try_get("actor_proof").map_err(db_err)?;
+    let agent: Option<String> = r.try_get("actor_agent").map_err(db_err)?;
     Ok(JournalEntry {
         call_id: r.try_get("call_id").map_err(db_err)?,
         action: r.try_get("action").map_err(db_err)?,
@@ -827,6 +829,9 @@ fn row_to_journal(r: &PgRow) -> Result<JournalEntry, StoreError> {
                 .map(|v| from_json::<Proof>("call proof", v))
                 .transpose()?
                 .unwrap_or_default(),
+            agent: agent
+                .map(|a| UserId::parse(&a).map_err(|e| decode_err("call agent", e)))
+                .transpose()?,
         },
         input: r.try_get("input").map_err(db_err)?,
         status: CallStatus::parse(&status).ok_or_else(|| decode_err("call status", &status))?,

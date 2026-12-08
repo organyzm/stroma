@@ -76,6 +76,7 @@ fn components() -> (Components, MemStore) {
         approval: None,
         capabilities: None,
         cors_origins: Vec::new(),
+        mcp: None,
     };
     (c, store)
 }

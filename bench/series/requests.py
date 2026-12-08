@@ -95,8 +95,9 @@ def node_client():
                        check=True, capture_output=True, text=True, timeout=600)
 
 
-def run_client(plan, users=("bob", "carla", "dan")):
-    """Runs the encrypted client (requests-client.mjs) with `plan` (its `mode`: requests by default, or approval)."""
+def run_client(plan, users=("bob", "carla", "dan"), on_phase=None):
+    """Runs the encrypted client (requests-client.mjs) with `plan` (its `mode`: requests by default, or approval).
+    `on_phase(name, data)`: called when the client stops at a phase (MCP series); its answer goes back as a file."""
     env = {"DOMAIN": b.DOMAIN, "DEVICE": b.DEVICE, "RUN": RUN, "VERIFY_CODE": b.SECRETS["STROMA_VERIFY_CODE"], "PLAN": json.dumps(plan),
            "STATE": "/state"}
     for u in users:
@@ -119,6 +120,16 @@ def run_client(plan, users=("bob", "carla", "dan")):
                 # A reset of the identity, as MAS allows it; the client waits for the flag file.
                 allow_identity_reset(o["user"])
                 open(os.path.join(STATE, "allow-%s.ok" % o["user"]), "w").close()
+            elif o.get("need") == "phase":
+                answer = {}
+                try:
+                    answer = (on_phase(o.get("name"), o.get("data") or {}) if on_phase else {}) or {}
+                except Exception as err:  # noqa: BLE001
+                    check("Q97", "the series answered the client's phase %s" % o.get("name"), False, repr(err))
+                tmp = os.path.join(STATE, "phase-%s.tmp" % o.get("name"))
+                with open(tmp, "w") as f:
+                    json.dump(answer, f)
+                os.replace(tmp, os.path.join(STATE, "phase-%s.json" % o.get("name")))
             elif "facts" in o:
                 facts = o["facts"]
             elif "code" in o:

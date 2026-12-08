@@ -174,6 +174,14 @@ impl Proof {
 }
 
 /// The caller of an action, as checked by the entry it came through.
+///
+/// `user` is whose rights the call uses. A person calls as themselves. An
+/// agent acting for a person under a delegation (stroma-mcp) calls with
+/// `user` = that person, `kind` = agent and `agent` = the agent's own
+/// account: the Authorizer then judges the person's rights (a delegation never
+/// exceeds them) and a Gate checks the delegation. An agent account calling for
+/// itself (no delegation: `[agents] users`, the fallback of stroma-06) has
+/// `user` = its own account and no `agent`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Actor {
     pub user: UserId,
@@ -182,6 +190,9 @@ pub struct Actor {
     /// Absent in the journal for server-trusted calls (the default).
     #[serde(default, skip_serializing_if = "Proof::is_server")]
     pub proof: Proof,
+    /// The agent's own account when an agent acts for `user` (a delegation).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<UserId>,
 }
 
 impl Actor {
@@ -190,15 +201,35 @@ impl Actor {
             user,
             kind: ActorKind::Person,
             proof: Proof::Server,
+            agent: None,
         }
     }
 
+    /// An agent account calling for itself (its own rights only).
     pub fn agent(user: UserId) -> Self {
         Self {
             user,
             kind: ActorKind::Agent,
             proof: Proof::Server,
+            agent: None,
         }
+    }
+
+    /// The agent `agent` acting for `person` (under a delegation, checked by
+    /// a Gate): the person's rights, never more; never a device proof.
+    pub fn agent_for(person: UserId, agent: UserId) -> Self {
+        Self {
+            user: person,
+            kind: ActorKind::Agent,
+            proof: Proof::Server,
+            agent: Some(agent),
+        }
+    }
+
+    /// The account that actually made the call: the agent's when an agent
+    /// acts for someone, else `user`.
+    pub fn caller(&self) -> &UserId {
+        self.agent.as_ref().unwrap_or(&self.user)
     }
 
     /// The same caller, checked from one of their devices.
@@ -267,6 +298,26 @@ mod tests {
         assert!(!a.is_device_checked());
         // Server-trusted calls are journaled as before (no `proof` member).
         assert!(!serde_json::to_string(&a).unwrap().contains("proof"));
+    }
+
+    #[test]
+    fn an_agent_acts_with_the_rights_of_its_person() {
+        let bob = UserId::parse("@bob:acme.example").unwrap();
+        let eve = UserId::parse("@stroma_agent_eve:other.example").unwrap();
+        let a = Actor::agent_for(bob.clone(), eve.clone());
+        assert!(a.is_agent() && !a.is_device_checked());
+        assert_eq!(a.user, bob);
+        assert_eq!(a.caller(), &eve);
+        let text = serde_json::to_string(&a).unwrap();
+        assert!(
+            text.contains(r#""agent":"@stroma_agent_eve:other.example""#),
+            "{text}"
+        );
+        assert_eq!(serde_json::from_str::<Actor>(&text).unwrap(), a);
+        // A person (or an agent for itself) is journaled without the member.
+        let p = Actor::person(bob.clone());
+        assert_eq!(p.caller(), &bob);
+        assert!(!serde_json::to_string(&p).unwrap().contains("agent"));
     }
 
     #[test]

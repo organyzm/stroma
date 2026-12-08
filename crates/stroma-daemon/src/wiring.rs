@@ -86,6 +86,23 @@ pub struct Components {
     /// Origins allowed to call the API from a browser besides the widgets of
     /// capabilities (`[api] cors_origins`).
     pub cors_origins: Vec<String>,
+    /// Agents, delegations and the MCP server (stroma-mcp); `None`: the
+    /// configuration's `[agents] users` only, no delegation, no MCP.
+    pub mcp: Option<McpWiring>,
+}
+
+/// The parts of stroma-mcp chosen by the daemon.
+#[derive(Debug, Clone)]
+pub struct McpWiring {
+    pub store: Arc<dyn stroma_mcp::McpStore>,
+    /// The application service's namespace prefix and Stroma's server name:
+    /// `@<prefix>agent_*:<server>` are agents.
+    pub user_prefix: String,
+    pub server_name: String,
+    /// The MCP server and its OAuth (`None`: delegations only, no
+    /// `/_stroma/mcp`: no `[api] public_url`, or `[mcp] enabled = false`).
+    pub oauth: Option<stroma_mcp::OAuthConfig>,
+    pub allowed_origins: Vec<String>,
 }
 
 /// The parts of stroma-capabilities chosen by the daemon.
@@ -259,6 +276,9 @@ pub fn assemble(c: &Components, authorizer: Arc<dyn Authorizer>) -> Result<Assem
         stroma_requests::vouch::register(&mut catalog).map_err(|e| e.to_string())?;
     }
     stroma_approval::access::register(&mut catalog).map_err(|e| e.to_string())?;
+    if c.mcp.is_some() {
+        stroma_mcp::delegation::register(&mut catalog).map_err(|e| e.to_string())?;
+    }
     // Messages to people (approvals, access requests): from Stroma's device.
     let notifier: Arc<dyn Notifier> = match &c.requests {
         Some(r) => Arc::new(DeviceNotifier(r.handle.clone())),
@@ -287,6 +307,17 @@ pub fn assemble(c: &Components, authorizer: Arc<dyn Authorizer>) -> Result<Assem
     };
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let sessions = Sessions::new(c.session_ttl);
+    // Which accounts are agents: stroma-mcp's directory (namespace, registered, and the
+    // configuration's list as a fallback), else that list alone.
+    let agents: Arc<dyn stroma_actions::Agents> = match &c.mcp {
+        Some(m) => Arc::new(stroma_mcp::AgentDirectory::new(
+            &m.user_prefix,
+            &m.server_name,
+            approval.agents.clone(),
+            m.store.clone(),
+        )),
+        None => Arc::new(approval.agents.clone()),
+    };
     let approval_gate = ApprovalGate::new(approval.policy.clone(), c.authz.clone(), clock.clone());
     let mut device_gate = DeviceGate::new(Arc::new(approval_gate), c.authz.model().device.clone());
     if c.requests.is_some() {
@@ -315,6 +346,30 @@ pub fn assemble(c: &Components, authorizer: Arc<dyn Authorizer>) -> Result<Assem
             cw.registry.clone(),
             cw.store.clone(),
         ));
+    }
+    // Outermost: an agent acting for a person stays within what that person delegated
+    // (stroma-mcp); outside it, the call waits for the person, as the default flow asks.
+    let mut delegation_executor = None;
+    if let Some(m) = &c.mcp {
+        let flow = approval.policy.flow(None);
+        let hold_ms = flow
+            .deadline_ms(&approval.policy.params(flow, None))
+            .unwrap_or(7 * 86_400_000);
+        gate = Arc::new(stroma_mcp::DelegationGate::new(
+            gate,
+            m.store.clone(),
+            c.store.clone(),
+            stroma_mcp::with_secrets(&catalog),
+            clock.clone(),
+            flow.name.clone(),
+            hold_ms,
+        ));
+        delegation_executor = Some(Arc::new(stroma_mcp::DelegationExecutor::new(
+            m.store.clone(),
+            c.store.clone(),
+            agents.clone(),
+            &catalog,
+        )));
     }
     let mut builder = Pipeline::builder(catalog, c.store.clone(), c.kinds.clone())
         .authorizer(authorizer)
@@ -371,6 +426,9 @@ pub fn assemble(c: &Components, authorizer: Arc<dyn Authorizer>) -> Result<Assem
             )),
         );
     }
+    if let Some(ex) = delegation_executor {
+        builder = builder.executor(ExecutorRef(stroma_mcp::delegation::EXECUTOR.to_owned()), ex);
+    }
     let pipeline = Arc::new(builder.build().map_err(|e| e.to_string())?);
     let ctx = MatrixCtx {
         store: c.store.clone(),
@@ -393,10 +451,11 @@ pub fn assemble(c: &Components, authorizer: Arc<dyn Authorizer>) -> Result<Assem
         pipeline: pipeline.clone(),
         store: c.store.clone(),
         kinds: c.kinds.clone(),
-        sessions,
+        sessions: sessions.clone(),
         verifier: c.verifier.clone(),
         via: c.matrix.via().to_owned(),
         access: c.authz.clone(),
+        agents: agents.clone(),
     };
     let mut api = stroma_api::router(api_state.clone());
     let mut relay = None;
@@ -424,7 +483,7 @@ pub fn assemble(c: &Components, authorizer: Arc<dyn Authorizer>) -> Result<Assem
             pipeline: pipeline.clone(),
             store: r.store.clone(),
             mode: r.mode,
-            agents: Arc::new(approval.agents.clone()),
+            agents: agents.clone(),
         }));
         api = api.merge(stroma_requests::verify::router(
             Arc::new(r.handle.clone()),
@@ -438,7 +497,27 @@ pub fn assemble(c: &Components, authorizer: Arc<dyn Authorizer>) -> Result<Assem
     }
     origins.sort();
     origins.dedup();
-    let api = stroma_api::cors::with_cors(api, origins);
+    // The MCP server calls the API in-process, as the person its agent acts for.
+    let internal = api.clone();
+    let mut api = stroma_api::cors::with_cors(api, origins);
+    if let Some(m) = &c.mcp
+        && let Some(oc) = &m.oauth
+    {
+        let oauth = stroma_mcp::OAuth::new(oc.clone(), m.store.clone(), c.verifier.clone())?;
+        let tools = stroma_mcp::Tools::new(
+            oauth,
+            m.store.clone(),
+            pipeline.clone(),
+            c.store.clone(),
+            sessions.clone(),
+            internal,
+            stroma_api::openapi::document(),
+        );
+        api = api.merge(stroma_mcp::router(stroma_mcp::McpServer::new(
+            tools,
+            m.allowed_origins.clone(),
+        )));
+    }
     let runner = Runner::new(
         pipeline.clone(),
         c.store.clone(),
@@ -447,7 +526,7 @@ pub fn assemble(c: &Components, authorizer: Arc<dyn Authorizer>) -> Result<Assem
         clock,
     )
     .with_feed(c.feed.clone())
-    .with_agents(approval.agents.clone());
+    .with_agents(agents);
     Ok(Assembled {
         runner,
         relay,

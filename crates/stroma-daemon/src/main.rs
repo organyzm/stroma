@@ -146,6 +146,8 @@ async fn serve(config: Config) -> std::io::Result<()> {
             reads_in_encrypted: config.capabilities.reads_in_encrypted.clone(),
         })
     };
+    let mcp_store: Arc<dyn stroma_mcp::McpStore> =
+        Arc::new(stroma_mcp::PgMcpStore::new(store.clone()));
     let store = Arc::new(store);
     let authz = Arc::new(stroma_authz::Authz::new(
         model,
@@ -181,7 +183,40 @@ async fn serve(config: Config) -> std::io::Result<()> {
             },
         )
     });
+    if !config.agents.users.is_empty() {
+        tracing::warn!(
+            agents = %config.agents.users.join(","),
+            "[agents] users is the fallback of stroma-06: these accounts are agents; prefer accounts of the agent namespace or agent.register, and delegations sent by people"
+        );
+    }
+    let mcp_oauth = match (&config.api.public_url, config.mcp.enabled) {
+        (Some(url), true) => Some(stroma_mcp::OAuthConfig {
+            public_url: url.clone(),
+            access_ttl: Duration::from_secs(config.mcp.access_ttl_secs),
+            refresh_ttl: Duration::from_secs(config.mcp.refresh_ttl_days * 86_400),
+            mas: config.mcp.mas.as_ref().map(|m| stroma_mcp::MasConfig {
+                issuer: m.issuer.clone(),
+                client_id: m.client_id.clone(),
+                client_secret: m.client_secret.expose().to_owned(),
+                homeserver_url: config.matrix.homeserver_url.clone(),
+                internal_url: m.internal_url.clone(),
+            }),
+            matrix_sso: config.mcp.matrix_sso,
+            client_urls: config.mcp.client_urls.clone(),
+        }),
+        _ => None,
+    };
+    if let Some(o) = &mcp_oauth {
+        tracing::info!(resource = %o.resource(), mas = o.mas.is_some(), "MCP server on /_stroma/mcp");
+    }
     let components = wiring::Components {
+        mcp: Some(wiring::McpWiring {
+            store: mcp_store,
+            user_prefix: config.matrix.user_prefix.clone(),
+            server_name: config.matrix.server_name.clone(),
+            oauth: mcp_oauth,
+            allowed_origins: config.mcp.allowed_origins.clone(),
+        }),
         store: store.clone(),
         feed: store,
         kinds: Arc::new(kinds),

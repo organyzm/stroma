@@ -28,8 +28,9 @@ installation with compose, behind Traefik.
    alias namespace (Stroma sees only the rooms it is invited to).
 4. **Daemon**: `stroma.toml` from the example: `[matrix]` (homeserver URL, server name, tokens), `[database]`,
    `[api] public_url` (where browsers reach `/_stroma/`: the Tree widget and the API), `[graph] kinds`.
-5. **Reverse proxy**: route `/_stroma/` on a public host to the daemon (port 8009). Keep `/_matrix/app/` on the
-   private network: only the homeserver calls it.
+5. **Reverse proxy**: route `/_stroma/` on a public host to the daemon (port 8009), and on the same host
+   `/.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server` (MCP clients read their OAuth
+   metadata there, `docs/mcp.md`). Keep `/_matrix/app/` on the private network: only the homeserver calls it.
 6. **OpenID**: people sign in to the API with an OpenID token their homeserver checks. The daemon reaches each
    server like federation does (`.well-known/matrix/server`, else port 8448). If your own homeserver is not
    reachable that way from the daemon, add it to `[openid.servers]` with an internal URL serving

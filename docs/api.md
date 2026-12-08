@@ -54,8 +54,8 @@ other servers with their own server's token (`signInWithMatrix`).
 | `GET /widgets/sdk/{file}` | the widget SDK (`index.js`, `index.d.ts`), to any origin ([widgets](widgets.md)) |
 
 A node: `{id, key, slug, name, kind, parents[], archived, archived_effective, hydration, room_id, origin, link,
-version}`. A journaled call: `{call_id, action, actor: {user, kind, via: server|device}, input, status, reason, output,
-at_ms}` (secrets journaled as `[secret]`). A held call: `{call_id, action, actor, input, node, by: {permission}|{user},
+version}`. A journaled call: `{call_id, action, actor: {user, kind, via: server|device, agent?}, input, status, reason, output,
+at_ms}` (secrets journaled as `[secret]`; `agent`: the agent's own account when an agent called for `user`, stroma-10). A held call: `{call_id, action, actor, input, node, by: {permission}|{user},
 reason, state, held_at_ms, expires_at_ms, decided_by, decided_at_ms, note, output, flow}`.
 
 ## Answers of `POST /actions/{name}`
@@ -112,6 +112,17 @@ See `widgets.md`. Cross-origin calls (CORS) are answered for the origins of the 
   their command rooms (`output.asked`); nothing is granted.
 - A device-only action (the model's `device:`) asked with a session answers `202 held` with the reason `… needs your own
   device: confirm it in your encrypted command room`; it runs once the person approves there.
+
+## Agents and MCP (stroma-mcp)
+
+See [`mcp.md`](mcp.md). The MCP server is `/_stroma/mcp` (not under `/_stroma/v1`); its tools call these routes in-process.
+
+- An account that is an agent (`@<prefix>agent_*`, `agent.register`, `[agents] users`) signs in to the API as `kind: agent`
+  (its own rights only; it acts for people through MCP).
+- `POST /actions/delegation.grant` `{agent, node, actions[], until? | duration?, note?}`: device-only (202 held until the person
+  confirms from their device); `delegation.revoke` `{id} | {agent}`; `agent.register` `{note?}`, `agent.unregister`.
+- OAuth 2.1 for MCP clients: `/.well-known/oauth-protected-resource/_stroma/mcp`, `/.well-known/oauth-authorization-server/_stroma/oauth`,
+  `/_stroma/oauth/{register,authorize,token,revoke}`. MCP tokens are refused by the API, API sessions by MCP.
 
 ## Command line
 

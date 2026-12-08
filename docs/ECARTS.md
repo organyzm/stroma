@@ -279,3 +279,34 @@ before any code. Each line: what changed, why, and where it is decided.
   or device localpart): an error at start-up, no retry loop, `!secure` gives the reason.
 - **The Organyzm-on-Stroma bench runs Stroma as a MAS account** (`@organyzm`, as in production; `STROMA_SENDER`,
   `STROMA_SENDER_MAS` in `bench/oz-stroma.conf`); the Stroma bench keeps `@stroma`.
+
+## Agents and MCP (stroma-10)
+
+- **An agent acts with the person's rights, checked at every call**: its calls carry `Actor { user: the person, kind: agent,
+  agent: its own account }`; the Authorizer judges the person (a delegation never exceeds their rights, and rights lost are
+  lost for the agent), the delegation Gate (outermost) judges the delegation. At grant time the model only asks `delegate`
+  on the node (no action-by-action check: the check at every call is the guarantee).
+- **A delegation is one node and below**, actions (names, `prefix.*`, `*`) and a deadline (30 days by default, 366 at most);
+  several delegations for several nodes. `delegation.grant` is device-only; `delegation.revoke` is not (withdrawing never
+  needs a device).
+- **Outside the delegations, the call waits for the person** (`by: self`, default flow and delay) instead of being refused;
+  denied when the model would also make it wait for someone else (one wait at a time, as D57). Without any live delegation
+  (none, revoked, expired) the agent's calls are refused.
+- **Agents' accounts**: `@<prefix>agent_*` are recognised but Stroma does not create them yet (an operator does); any account
+  may declare itself an agent (`agent.register`, irreversible for approvals until `agent.unregister`); delegations go to agent
+  accounts only. `[agents] users` stays as a fallback, logged at start-up. Any account may get an MCP token: it acts only for
+  the people who delegated to it.
+- **Never through an agent**: `account.*` and every action with a write-only field, `approval.decide`, `member.vouch`,
+  `delegation.*`, `agent.*` (absent from the tools, denied by the Gate, refused in a grant). The callbacks of a capability
+  called by an agent stay the agent's (the delegation must cover them: the bench delegates `space.create` with `tickets.*`).
+- **Stroma is the authorization server of its MCP tokens** (bound to `/_stroma/mcp`, never Matrix tokens passed through):
+  MAS proves local accounts (Stroma a static client of MAS, the MAS token revoked at once), any homeserver through its SSO and
+  an OpenID check (not tested across servers, decision 9), and the token exchange (RFC 8693) of a Matrix OpenID token for
+  agents without a browser. Access tokens live in memory (one hour), refresh tokens in Postgres (hashed, rotated). No Client
+  ID Metadata Documents yet (dynamic registration only).
+- **MCP transport**: JSON answers only (no server-sent events, `GET` 405), protocol versions 2025-11-25, 2025-06-18 and
+  2025-03-26. Tools: one per delegated action, `call_action`/`preview_action`/`list_actions`, reads of the delegated spaces
+  generated from the OpenAPI description, `get_call`/`list_calls` (the agent's own calls), `whoami`; no approvals tool (the
+  README's `list_approvals` dropped: an agent never sees what to decide).
+- **The MCP series drives a scripted MCP client** (Python, no model, no paid key) through Traefik as a remote client would,
+  MAS's sign-in pages included; Bob's device is the REQUESTS series' node client (mode `mcp`), which stops at each phase.

@@ -30,6 +30,7 @@ pub use pipeline::{
     CallError, CallFailure, CallOutcome, CallRequest, Clock, Pipeline, PipelineBuilder, SystemClock,
 };
 pub use ports::access::{Access, AccessError, Audience, Explanation, OpenAccess};
+pub use ports::agents::{Agents, NoAgents};
 pub use ports::authorizer::{Authorizer, AuthzDecision, AuthzRequest, AuthzTarget, PermitAll};
 pub use ports::gate::{Gate, GateDecision, GateRequest, Hold, OpenGate};
 pub use ports::widgets::{CAPABILITY_WIDGET_PREFIX, NoWidgets, WidgetSpec, Widgets};

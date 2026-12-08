@@ -1,0 +1,130 @@
+# Agents and the MCP server (stroma-mcp)
+
+An AI agent acts for a Matrix user: **never beyond that user's rights, and only within what the user delegated**. Three
+parts: the agent's own account, delegations sent by people, and the MCP server the agent talks to.
+
+## The agent's own account
+
+An agent never uses a person's account or token. It is one of:
+
+- an account of Stroma's agent namespace, `@<user_prefix>agent_*` on Stroma's server (`@stroma_agent_claude:acme.example`):
+  inside the application service's exclusive namespace, nobody else can hold such an ID (Stroma recognises them; creating
+  them is left to the operator for now, see ECARTS);
+- an ordinary account of any homeserver that declared itself an agent: `agent.register`, called by the account itself
+  (`agent.unregister` undoes it and withdraws every delegation to it);
+- the configuration's `[agents] users`: the list of stroma-06, kept as a **fallback** (the daemon logs it at start-up).
+
+An agent account never approves anything and is never asked to (the core refuses its decisions; the approval flows skip it).
+
+## Delegations
+
+```json
+// delegation.grant, from Tom's own verified device (his encrypted command room, or the SDK's withDevice)
+{ "agent": "@stroma_agent_claude:acme.example", "node": "website-redesign~k3x9a2",
+  "actions": ["space.view", "space.create", "github.*"], "until": "2027-01-31" }
+```
+
+- **Scope**: an agent, a node (the delegation holds there and below), actions (names, `prefix.*` or `*`), a deadline
+  (`until`: a date or an RFC 3339 instant, or `duration`: `90s`, `8h`, `30d`; 30 days by default, 366 at most). Several
+  delegations for several nodes. The answer gives its id (`dlg_…`).
+- **From a device**: `delegation.grant` is device-only in `stroma/default` (`device:`): asked through the API, it waits for
+  the person's confirmation from their own verified device (202, as every device-only action).
+- **Never more than the person's rights**: the model asks `delegate` (every role) on the node; the agent's calls are then
+  authorized **as the person, at every call**: rights the person loses, the agent loses too. A delegated `role.grant` does
+  not let a member grant roles.
+- **Never delegated, never offered to an agent**: `account.*` and every action with a write-only field (`capability.enable`
+  with its `account`): the secret would pass through the agent's model; `approval.decide` (an agent never approves),
+  `member.vouch`, `delegation.*` and `agent.*` (an agent never delegates).
+- `delegation.revoke` `{id}` or `{agent}`: at once, from any entry (the person, or the agent giving one up).
+
+## What happens to an agent's call
+
+The agent's call carries `Actor { user: the person, kind: agent, agent: the agent's account }`. The write path is the same
+as for anyone; the **delegation Gate** sits outermost:
+
+| The call | Answer |
+|---|---|
+| beyond the person's rights | refused by the Authorizer (403 `refused`), before any Gate |
+| an action never for an agent | denied (403 `denied`) |
+| no live delegation from the person to this agent (none, revoked, expired) | denied, with the reason |
+| within a live delegation: the action, and every node it names under that delegation's node | the model decides: runs, or waits where the model's `approvals:` apply (an agent always waits there) |
+| outside the delegations (another action, another space) | **held for the person** (`by: self`, the default flow: asked in their encrypted command room, approved from their verified device); denied instead when the model would also make it wait for someone else (one wait at a time) |
+
+Every call is journaled: `action_calls.actor` is the person, `actor_agent` the agent; `GET /calls` shows the person's
+journal with `actor.agent` on their agents' calls. The person's command room says *"your agent @… asks …"*.
+
+## The MCP server
+
+`/_stroma/mcp`, the streamable HTTP transport of the Model Context Protocol (versions 2025-11-25, 2025-06-18, 2025-03-26):
+JSON answers, sessions (`Mcp-Session-Id`), no server-sent stream (`GET` answers 405), `Origin` checked (browsers: Stroma's
+own origin and `[mcp] allowed_origins`).
+
+```json
+{ "mcpServers": { "acme": { "url": "https://stroma.acme.example/_stroma/mcp" } } }
+```
+
+**Tools**, generated from the catalog and the OpenAPI description, for the signed-in agent:
+
+- one tool per action that is delegated to it (by anyone, live) and offered to agents (`space.create` → `space_create`),
+  with the action's input schema plus `on_behalf_of` (needed only when several people delegated to it);
+- `call_action` / `preview_action` `{action, input}`: any other action (what was not delegated waits for the person),
+  `list_actions` (with `delegated` per action);
+- reads from the OpenAPI description, limited to the delegated spaces and below, as the person sees them: `get_tree`,
+  `search_spaces`, `get_space`, `capabilities_at`, `get_kinds`;
+- `get_call` `{call_id, wait_seconds}` and `list_calls`: the agent's own calls (a held call is followed until done);
+  `whoami`: the agent and its live delegations. No tool lists or decides approvals.
+
+Every tool runs through `/_stroma/v1` in-process, with a one-minute session of the person marked as this agent: the same
+routes, answers (`200 done`, `202 held`, `4xx code`), write path and journal as any client.
+
+## Signing in (OAuth 2.1)
+
+Stroma is the protected resource and the authorization server of its own tokens:
+
+- `POST /_stroma/mcp` without a token: `401`, `WWW-Authenticate: Bearer resource_metadata="<public_url>/.well-known/oauth-protected-resource/_stroma/mcp"`;
+- `/.well-known/oauth-protected-resource/_stroma/mcp` (RFC 9728) names the issuer `<public_url>/_stroma/oauth`, whose metadata
+  is at `/.well-known/oauth-authorization-server/_stroma/oauth` (RFC 8414; also under the issuer's own path);
+- `/_stroma/oauth/register`: dynamic client registration (RFC 7591), public clients only (redirect URIs: https, http on a
+  loopback address, or a private-use scheme);
+- `/_stroma/oauth/authorize`: authorization code with **PKCE S256 only**, `resource` (RFC 8707) must be the MCP URL; a page
+  asks to sign in with the **agent's own** account;
+- `/_stroma/oauth/token`: `authorization_code` (PKCE checked), `refresh_token` (rotated at each use, stored hashed in
+  Postgres, 30 days), and the **token exchange** (RFC 8693) below; `/_stroma/oauth/revoke`.
+
+A reverse proxy in front of Stroma routes `/_stroma/` **and** `/.well-known/oauth-protected-resource`,
+`/.well-known/oauth-authorization-server` (and `/.well-known/openid-configuration/_stroma`) to it: MCP clients look for the
+metadata there.
+
+Access tokens (`stmcp_…`, one hour) are valid on `/_stroma/mcp` only: an API session is refused there, and an MCP token is
+not an API session. Stroma keeps no Matrix token.
+
+How the account is proved:
+
+| Accounts | How |
+|---|---|
+| local accounts (`[mcp.mas]`) | Stroma is a client of MAS (authorization code + PKCE), asks the homeserver who the MAS token belongs to (`whoami`), then revokes that token |
+| any homeserver (`[mcp] matrix_sso`, designed for, not tested across servers) | the server's SSO redirect gives a login token, exchanged for an access token that asks the server for an OpenID token, checked with the account's **own** server as `login/openid` does; the access token is logged out at once |
+| agents without a browser | token exchange: `grant_type=urn:ietf:params:oauth:grant-type:token-exchange`, `subject_token` = a Matrix OpenID token of the agent's account, `subject_token_type=urn:stroma:params:oauth:token-type:matrix-openid`, `matrix_server_name`; checked with that account's server (any homeserver); an access token, no refresh token |
+
+## Configuration
+
+```toml
+[mcp]                       # served when [api] public_url is set
+enabled = true
+access_ttl_secs = 3600
+refresh_ttl_days = 30
+matrix_sso = true           # accounts of other homeservers (SSO + OpenID)
+allowed_origins = []        # browser origins besides [api] public_url
+# client_urls = { "other.example" = "https://matrix.other.example" }   # instead of .well-known/matrix/client
+
+[mcp.mas]                   # local accounts: a static client of MAS
+issuer = "https://auth.acme.example/"
+internal_url = "http://mas:8080"     # optional: where the daemon reaches MAS
+client_id = "01J…"                    # client_auth_method: client_secret_post,
+client_secret_file = "/run/secrets/mcp_mas_secret"   # redirect <public_url>/_stroma/oauth/mas/callback
+```
+
+## Federation (designed for, not tested)
+
+Delegators and agents are full Matrix IDs of any homeserver; an agent of another server signs in through its own server
+(SSO and an OpenID check, or the token exchange of its OpenID token), never through ours. Nothing assumes a local account.

@@ -82,7 +82,150 @@ struct RawConfig {
     #[serde(default)]
     capabilities: RawCapabilities,
     #[serde(default)]
+    mcp: RawMcp,
+    #[serde(default)]
     log: LogConfig,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawMcp {
+    #[serde(default = "default_true")]
+    enabled: bool,
+    #[serde(default)]
+    allowed_origins: Vec<String>,
+    #[serde(default = "default_mcp_access_ttl")]
+    access_ttl_secs: u64,
+    #[serde(default = "default_mcp_refresh_days")]
+    refresh_ttl_days: u64,
+    #[serde(default = "default_true")]
+    matrix_sso: bool,
+    #[serde(default)]
+    client_urls: std::collections::BTreeMap<String, String>,
+    mas: Option<RawMas>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawMas {
+    issuer: String,
+    #[serde(default)]
+    internal_url: Option<String>,
+    client_id: String,
+    client_secret: Option<Secret>,
+    client_secret_file: Option<PathBuf>,
+}
+
+impl Default for RawMcp {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            allowed_origins: Vec::new(),
+            access_ttl_secs: default_mcp_access_ttl(),
+            refresh_ttl_days: default_mcp_refresh_days(),
+            matrix_sso: true,
+            client_urls: std::collections::BTreeMap::new(),
+            mas: None,
+        }
+    }
+}
+
+fn default_mcp_access_ttl() -> u64 {
+    3600
+}
+fn default_mcp_refresh_days() -> u64 {
+    30
+}
+
+/// The MCP server (stroma-mcp) on `/_stroma/mcp` and its OAuth 2.1 sign-in;
+/// served when `[api] public_url` is set (the metadata names it).
+#[derive(Debug, Clone)]
+pub struct McpConfig {
+    pub enabled: bool,
+    /// Browser origins allowed to call `/_stroma/mcp` (besides `[api] public_url`).
+    pub allowed_origins: Vec<String>,
+    pub access_ttl_secs: u64,
+    pub refresh_ttl_days: u64,
+    /// Sign-in of accounts of any homeserver by its SSO and an OpenID check.
+    pub matrix_sso: bool,
+    /// Client-server URLs of homeservers, instead of their `.well-known/matrix/client`.
+    pub client_urls: std::collections::BTreeMap<String, String>,
+    /// Sign-in of local accounts by MAS (Stroma a client of MAS).
+    pub mas: Option<MasClientConfig>,
+}
+
+#[derive(Debug, Clone)]
+pub struct MasClientConfig {
+    pub issuer: String,
+    /// Where the daemon reaches MAS when not at its issuer (a private network).
+    pub internal_url: Option<String>,
+    pub client_id: String,
+    pub client_secret: Secret,
+}
+
+impl Default for McpConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            allowed_origins: Vec::new(),
+            access_ttl_secs: default_mcp_access_ttl(),
+            refresh_ttl_days: default_mcp_refresh_days(),
+            matrix_sso: true,
+            client_urls: std::collections::BTreeMap::new(),
+            mas: None,
+        }
+    }
+}
+
+impl RawMcp {
+    fn resolve(self, env: &dyn Env) -> Result<McpConfig, ConfigError> {
+        for o in &self.allowed_origins {
+            validate_url("mcp.allowed_origins", o)?;
+        }
+        for (name, url) in &self.client_urls {
+            validate_server_name(name)?;
+            validate_url(&format!("mcp.client_urls.{name}"), url)?;
+        }
+        if self.access_ttl_secs == 0 || self.refresh_ttl_days == 0 {
+            return err("mcp.access_ttl_secs and mcp.refresh_ttl_days must be at least 1");
+        }
+        let mas = match self.mas {
+            None => None,
+            Some(m) => {
+                validate_url("mcp.mas.issuer", &m.issuer)?;
+                if let Some(u) = &m.internal_url {
+                    validate_url("mcp.mas.internal_url", u)?;
+                }
+                let client_secret = secret(
+                    env,
+                    "STROMA_MCP_MAS_CLIENT_SECRET",
+                    "mcp.mas.client_secret",
+                    m.client_secret,
+                    m.client_secret_file,
+                )?
+                .ok_or_else(|| ConfigError("mcp.mas.client_secret is required".into()))?;
+                Some(MasClientConfig {
+                    issuer: m.issuer,
+                    internal_url: m.internal_url,
+                    client_id: m.client_id,
+                    client_secret,
+                })
+            }
+        };
+        Ok(McpConfig {
+            enabled: self.enabled,
+            allowed_origins: self
+                .allowed_origins
+                .into_iter()
+                .map(|o| o.trim_end_matches('/').to_owned())
+                .collect(),
+            access_ttl_secs: self.access_ttl_secs,
+            refresh_ttl_days: self.refresh_ttl_days,
+            matrix_sso: self.matrix_sso,
+            client_urls: self.client_urls,
+            mas,
+        })
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -481,6 +624,7 @@ pub struct Config {
     pub approval: ApprovalConfig,
     pub agents: AgentsConfig,
     pub capabilities: CapabilitiesConfig,
+    pub mcp: McpConfig,
     pub log: LogConfig,
 }
 
@@ -867,6 +1011,7 @@ impl Config {
                 .map_err(|e| ConfigError(format!("agents.users: {e}")))?;
         }
         let capabilities = raw.capabilities.resolve(env)?;
+        let mcp = raw.mcp.resolve(env)?;
         let r = raw.requests;
         let requests = if r.enabled {
             validate_localpart("requests.device_localpart", &r.device_localpart)?;
@@ -927,6 +1072,7 @@ impl Config {
             approval: raw.approval,
             agents: raw.agents,
             capabilities,
+            mcp,
             log: raw.log,
         })
     }

@@ -87,9 +87,30 @@ params = { remind_after = "48h", expire_after = "7d" }
 # Seconds between two passes over the held calls.
 tick_secs = 15
 
-# Accounts that are agents: they never approve and are never asked to (full Matrix IDs, any homeserver).
+# Accounts that are agents: they never approve and are never asked to (full Matrix IDs, any homeserver). A fallback
+# since stroma-10: accounts of the namespace @<user_prefix>agent_* are agents, and any account may register itself as
+# one (agent.register); people then delegate to them (delegation.grant, from their own device). See docs/mcp.md.
 [agents]
 users = []
+
+# The MCP server on /_stroma/mcp (stroma-10), served when [api] public_url is set: AI agents sign in with their own
+# accounts (OAuth 2.1, PKCE) and act for the people who delegated to them. See docs/mcp.md.
+[mcp]
+enabled = true
+access_ttl_secs = 3600
+refresh_ttl_days = 30
+# Accounts of any homeserver sign in through their server's SSO and an OpenID check (designed for, not tested).
+matrix_sso = true
+# Browser origins allowed to call /_stroma/mcp besides [api] public_url (a browser-based MCP client).
+allowed_origins = []
+
+# Local accounts sign in through MAS: Stroma is a static client of MAS (client_auth_method: client_secret_post,
+# redirect_uris: [<public_url>/_stroma/oauth/mas/callback]).
+# [mcp.mas]
+# issuer = "https://auth.example.org/"
+# internal_url = "http://mas:8080"        # optional: where the daemon reaches MAS
+# client_id = "01J..."
+# client_secret_file = "/run/secrets/stroma_mcp_mas_secret"   # or STROMA_MCP_MAS_CLIENT_SECRET
 
 # Capabilities (stroma-capabilities): actions on the outside world, served by your HTTP endpoints (any language),
 # declared by a manifest (capability.toml). Stroma signs every call (Stroma-Signature) with the secret it shares with
