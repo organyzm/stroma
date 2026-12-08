@@ -40,6 +40,14 @@ TEMPLATE_PL = {  # Organyzm 520690b, core/matrix/organyzm_matrix/common.py (as o
                "m.room.avatar": 0, "m.room.pinned_events": 0, "org.matrix.msc3401.call.member": 0},
     "notifications": {"room": 100}}
 SECRET = "S3cret-%s" % RUN
+# The kinds of the import files are those of the bench model (bench/config/model.yaml); a developer's overlay with
+# other kinds names its own in config/import.json, {"kinds": {"task": "action", "folder": "project"}} (oz-stroma-03).
+_IMPORT_CONF = os.path.join(b.BENCH, "config", "import.json")
+KINDS = json.load(open(_IMPORT_CONF)).get("kinds", {}) if os.path.exists(_IMPORT_CONF) else {}
+
+
+def kind(name):
+    return KINDS.get(name, name)
 
 
 def check(code, label, ok, detail=""):
@@ -106,16 +114,16 @@ def count(query):
 def file_of(org, disc, team, account_room, alice, bob):
     ids = {"org": "orgi%su" % RUN, "disc": "disci%su" % RUN, "team": "teami%su" % RUN}
     nodes = [
-        {"id": ids["org"], "name": "Import Org %s" % RUN, "kind": "organization", "room": org, "origin": "created",
+        {"id": ids["org"], "name": "Import Org %s" % RUN, "kind": kind("organization"), "room": org, "origin": "created",
          "roles": {alice.id: "owner", bob.id: "member"}, "visibility": "private",
          "capabilities": [{"capability": "mail"}]},
-        {"id": ids["disc"], "name": "Discussion %s" % RUN, "kind": "task", "parents": [ids["org"]], "room": disc},
-        {"id": ids["team"], "name": "Equipe Alice %s" % RUN, "kind": "team", "parents": [ids["org"]], "room": team,
+        {"id": ids["disc"], "name": "Discussion %s" % RUN, "kind": kind("task"), "parents": [ids["org"]], "room": disc},
+        {"id": ids["team"], "name": "Equipe Alice %s" % RUN, "kind": kind("team"), "parents": [ids["org"]], "room": team,
          "origin": "adopted"},
     ]
     for n in range(1, 48):
         parent = ids["org"] if n % 2 else ids["team"]
-        nodes.append({"id": "fi%su%02d" % (RUN, n), "name": "Dossier %02d" % n, "kind": "folder", "parents": [parent]})
+        nodes.append({"id": "fi%su%02d" % (RUN, n), "name": "Dossier %02d" % n, "kind": kind("folder"), "parents": [parent]})
     doc = {"format": "stroma.import.v1", "source": "import series %s" % RUN, "nodes": nodes,
            "accounts": [{"capability": "mail", "space": ids["org"],
                          "fields": {"smtp_url": "smtp://bench:%s@%s-mailpit:1025" % (SECRET, b.CONF["STROMA_BENCH_NAME"])}}],
@@ -231,10 +239,10 @@ def main():
 
     # X10: refused files.
     cyc = {"format": "stroma.import.v1", "nodes": [
-        {"id": "cyca%s" % RUN, "name": "A", "kind": "team", "parents": ["cycb%s" % RUN]},
-        {"id": "cycb%s" % RUN, "name": "B", "kind": "team", "parents": ["cyca%s" % RUN]}]}
+        {"id": "cyca%s" % RUN, "name": "A", "kind": kind("team"), "parents": ["cycb%s" % RUN]},
+        {"id": "cycb%s" % RUN, "name": "B", "kind": kind("team"), "parents": ["cyca%s" % RUN]}]}
     bad = {"format": "stroma.import.v1", "nodes": [
-        {"id": "badk%s" % RUN, "name": "Org in a task", "kind": "organization", "parents": [ids["disc"]]}]}
+        {"id": "badk%s" % RUN, "name": "Org in a task", "kind": kind("organization"), "parents": [ids["disc"]]}]}
     rc1, r1 = run_import(cyc, apply=True)
     rc2, r2 = run_import(bad, apply=True)
     codes = [p.get("code") for p in r1.get("problems", []) + r2.get("problems", [])]
@@ -245,9 +253,9 @@ def main():
 
     # X11: three more nodes under the organisation, by its alias.
     more = {"format": "stroma.import.v1", "nodes": [
-        {"id": "web%s" % RUN, "name": "Web %s" % RUN, "kind": "team", "parents": [ids["org"]]},
-        {"id": "seo%s" % RUN, "name": "SEO %s" % RUN, "kind": "project", "parents": ["web%s" % RUN]},
-        {"id": "ops%s" % RUN, "name": "Ops %s" % RUN, "kind": "folder", "parents": [ids["org"]]}]}
+        {"id": "web%s" % RUN, "name": "Web %s" % RUN, "kind": kind("team"), "parents": [ids["org"]]},
+        {"id": "seo%s" % RUN, "name": "SEO %s" % RUN, "kind": kind("project"), "parents": ["web%s" % RUN]},
+        {"id": "ops%s" % RUN, "name": "Ops %s" % RUN, "kind": kind("folder"), "parents": [ids["org"]]}]}
     rc, r3 = run_import(more, apply=True)
     s, tree = alice.api("GET", "/tree?root=" + g.enc(ids["org"]))
     names = json.dumps(tree)

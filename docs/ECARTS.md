@@ -400,3 +400,14 @@ before any code. Each line: what changed, why, and where it is decided.
 - **`space.describe`** (`nodes.description`, `node.described`, `m.room.topic` of created rooms) and the kind's
   **`redact`** level in the power levels of created rooms.
 
+## A developer's model on the bench (oz-stroma-03, Organyzm on Stroma)
+
+- The bench takes a developer's model, tests and settings from another repository (`bench/run.sh --overlay`) rather
+  than a copy of the bench in that repository: one bench tooling, two benches (bench/README.md). Settings are laid over
+  the bench's template table by table (`config/stroma.patch.toml`), not a template of their own, so that the bench's
+  names, secrets and capabilities stay the bench's.
+- The tests of a developer's model run on the bench (MODEL series: Postgres through `GET /can`, OpenFGA asked
+  directly, then actions through the write path) and not in this repository's CI: the model lives in the developer's
+  repository; the harness of `crates/stroma-authz/tests/authz.rs` keeps `models/*.tests.yaml`. The file is a superset of
+  that form (`kinds`, `criterion`, `actions`).
+- `--deploy --reset` together copy, erase and install once (before: install on the old data, then reset).

@@ -42,7 +42,7 @@ Every command holds its bench's lock (one run at a time on that bench; another b
 - `bench/run.sh`: the BENCH series only; `bench/run.sh --series graph` the GRAPH series, `--series authz` the
   AUTHZ and ROOMS series, `--series requests` the REQUESTS series, `--series approval` the APPROVAL series,
   `--series capabilities` the CAPABILITIES series, `--series widgets` the WIDGETS series (needs `node` and `chromium` on the
-  operations machine), `--series sdk` the SDK series, `--series mcp` the MCP series, `--series socle` the SOCLE series, `--series import` the IMPORT series (only
+  operations machine), `--series sdk` the SDK series, `--series mcp` the MCP series, `--series socle` the SOCLE series, `--series model` the MODEL series (a developer's model tests, below), `--series import` the IMPORT series (only
   on a bench whose Stroma account is a MAS account, `oz-stroma.conf`), `--series all` all of them (IMPORT included where it
   applies).
 - `bench/reset.sh`: erase the bench's data (rooms, events, Stroma's inbox) and install it again;
@@ -264,6 +264,35 @@ Alice's tree; **X12** `stroma rebuild`: 0 differences. The run's organisation is
 For people testing by hand: `examples/import/acme.json` with the bench's accounts (see `docs/migration.md`), in the
 daemon's container: `docker compose exec -T stroma stroma import --config /config/stroma.toml --file - < acme.json`
 (add `--apply`).
+
+## A developer's model on the bench (`--overlay`, MODEL series, oz-stroma-03)
+
+A developer (Organyzm, on the Organyzm-on-Stroma bench) runs the bench with **their own model and settings** without
+copying the bench: `bench/run.sh --conf <conf> --overlay <dir> --deploy` lays the files of `<dir>` over `bench/` of the
+deployed copy (committed files only when `<dir>` is in a git tree; `.overlay-source` next to `.source-sha` says which).
+What an overlay may hold:
+
+| File of the overlay | Effect |
+|---|---|
+| `config/model.yaml` | the daemon's model (`[authz] model`), kinds included |
+| `config/model.tests.yaml` | the tests of that model, played by the MODEL series |
+| `config/stroma.patch.toml` | settings laid over the rendered `stroma.toml`, table by table, one line per key (`${NAME}` rendered first; `scripts/toml_patch.py`) |
+| `config/import.json` | `{"kinds": {"task": "action", "folder": "project"}}`: the kinds the IMPORT series' files use, in that model's words |
+
+Organyzm's overlay lives in organyzm/organyzm (branch `stroma`): `stroma/bench/run.sh` assembles it and calls this
+script (`STROMA_SRC` names the checkout of this repository). A model of other roles or kinds needs an empty bench:
+`--deploy --reset` together copy the tree, erase the data and install once. On a bench deployed with an overlay, the
+series written for this bench's model (GRAPH, AUTHZ, APPROVAL, SOCLE, …) do not apply: BENCH, IMPORT and MODEL do.
+
+**MODEL series** (`series/model.py`, `--series model`; part of `all` where `config/model.tests.yaml` exists): the tests
+file has the form of `models/default.tests.yaml` (tree, `second_parents`, roles, visibility, checks), plus `kinds` (the
+kind of each node), `criterion` on checks and actions, and `actions` (calls through the write path with the status
+expected: `done` 200, `held` 202, `denied` 403, `hidden` 404, `conflict` 409, or a list; `error`, `code`). People are
+the bench's accounts (`@bob:acme.example` is Bob here); `$name` in an input is that node. The owners of the roots build
+the tree through the API; then **M0** the file names the model the daemon runs; **M1** the tree, roles, visibility and
+second parents written; **M2** `stroma authz compare`: 0 differences; **M3** every check from Postgres (`GET /can`);
+**M4** every check asked of OpenFGA itself (the daemon's store, its latest model); **M5** every action; then one line
+per criterion. Result in `<home>/state/model-last.json`; the last line is `RESUME MODEL: n/m ok`.
 
 ## Names on the shared network
 

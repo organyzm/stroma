@@ -138,7 +138,14 @@ EOF
 )
 export OPENFGA_STORE_ID
 $R "$B/config/stroma.toml.in" "$RUN/stroma/stroma.toml" 640 0 10001
-# The bench's model and test flow (APPROVAL series).
+# A developer's overlay (bench/run.sh --overlay) may change some settings of the daemon: config/stroma.patch.toml,
+# rendered like the template, then laid over it table by table (scripts/toml_patch.py).
+if [ -f "$B/config/stroma.patch.toml" ]; then
+  $R "$B/config/stroma.patch.toml" "$RUN/stroma/stroma.patch.toml" 600 0 0
+  python3 "$B/scripts/toml_patch.py" "$RUN/stroma/stroma.toml" "$RUN/stroma/stroma.patch.toml"
+  rm -f "$RUN/stroma/stroma.patch.toml"
+fi
+# The bench's model and test flow (APPROVAL series); an overlay's config/model.yaml takes its place.
 install -m 640 -o 0 -g 10001 "$B/config/model.yaml" "$RUN/stroma/model.yaml"
 install -m 640 -o 0 -g 10001 "$B/config/flow-decides.yaml" "$RUN/stroma/flow-decides.yaml"
 # The manifests of the capabilities (CAPABILITIES series).

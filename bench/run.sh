@@ -16,23 +16,37 @@
 #                `stroma import` of an organisation made by Stroma's MAS account, oz-stroma-01: only on a bench whose conf
 #                sets STROMA_SENDER_MAS=1 (oz-stroma.conf), where `all` includes it; mcp = series/mcp.py, a scripted MCP client
 #                as Bob's agent Eve, OAuth through MAS, delegations, stroma-10; socle = series/socle.py, scope here,
-#                members here, space.join, proposals, entries, kinds that stay put, oz-stroma-02)
+#                members here, space.join, proposals, entries, kinds that stay put, oz-stroma-02; model = series/model.py,
+#                the tests of the bench's model (bench/config/model.tests.yaml) played on the live daemon, Postgres and
+#                OpenFGA, oz-stroma-03: only where that file exists, where `all` includes it)
+#   --overlay <dir>  (or STROMA_BENCH_OVERLAY) with --deploy: a developer's bench files laid over the deployed copy of
+#                bench/ (e.g. config/model.yaml, config/model.tests.yaml, config/stroma.patch.toml): the bench then runs
+#                that developer's model and configuration (bench/README.md, "A developer's model on the bench")
+# --deploy --reset together copy the tree, then erase the data and install once (a model of other roles or kinds
+# needs an empty bench).
 # Examples: bench/run.sh --deploy      bench/run.sh --series all      bench/run.sh --reset --no-series
 #           bench/run.sh --conf bench/oz-stroma.conf --deploy
+#           bench/run.sh --conf bench/oz-stroma.conf --overlay ../organyzm/stroma/bench --deploy --reset --series model
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 CONF=${STROMA_BENCH_CONF:-$ROOT/bench/bench.conf}
-DEPLOY=0; RESET=0; SERIES=1; WHICH=bench
+DEPLOY=0; RESET=0; SERIES=1; WHICH=bench; OVERLAY=${STROMA_BENCH_OVERLAY:-}
 while [ $# -gt 0 ]; do
   case "$1" in
     --conf) shift; CONF=${1:-} ;;
     --deploy) DEPLOY=1 ;; --reset) RESET=1 ;; --no-series) SERIES=0 ;;
-    --series) shift; WHICH=${1:-}; case "$WHICH" in bench|graph|authz|requests|approval|capabilities|widgets|sdk|mcp|import|socle|all) ;; *) echo "--series bench|graph|authz|requests|approval|capabilities|widgets|sdk|mcp|import|socle|all" >&2; exit 2 ;; esac ;;
-    *) echo "usage: bench/run.sh [--conf <file>] [--deploy] [--reset] [--no-series] [--series bench|graph|authz|requests|approval|capabilities|widgets|sdk|mcp|import|socle|all]" >&2; exit 2 ;;
+    --overlay) shift; OVERLAY=${1:-} ;;
+    --series) shift; WHICH=${1:-}; case "$WHICH" in bench|graph|authz|requests|approval|capabilities|widgets|sdk|mcp|import|socle|model|all) ;; *) echo "--series bench|graph|authz|requests|approval|capabilities|widgets|sdk|mcp|import|socle|model|all" >&2; exit 2 ;; esac ;;
+    *) echo "usage: bench/run.sh [--conf <file>] [--overlay <dir>] [--deploy] [--reset] [--no-series] [--series bench|graph|authz|requests|approval|capabilities|widgets|sdk|mcp|import|socle|model|all]" >&2; exit 2 ;;
   esac
   shift
 done
 [ -f "$CONF" ] || { echo "bench conf not found: $CONF" >&2; exit 2; }
+if [ -n "$OVERLAY" ]; then
+  [ "$DEPLOY" = 1 ] || { echo "--overlay goes with --deploy (the overlay is laid over the deployed copy)" >&2; exit 2; }
+  [ -d "$OVERLAY" ] || { echo "overlay not found: $OVERLAY" >&2; exit 2; }
+  OVERLAY=$(cd "$OVERLAY" && pwd)
+fi
 CONF=$(cd "$(dirname "$CONF")" && pwd)/$(basename "$CONF")
 set -a; . "$CONF"; set +a
 for v in STROMA_BENCH_NAME STROMA_BENCH_DOMAIN STROMA_BENCH_HOME STROMA_BENCH_SSH STROMA_BENCH_LOCK; do
@@ -62,12 +76,33 @@ if [ "$DEPLOY" = 1 ]; then
   echo "deploy $SHA to $STROMA_BENCH_SSH:$REMOTE ($STROMA_BENCH_NAME, $(basename "$CONF"))"
   # The server's scripts read bench/bench.conf next to them: the deployed copy gets this bench's conf under that name.
   CONF64=$(base64 -w0 < "$CONF")
+  # A developer's overlay (committed files only when it is a git tree, like the copy itself), sent first, then laid
+  # over bench/ of the new copy.
+  OVERLAY_SRC=none
+  $SSH "sudo bash -c 'mkdir -p $STROMA_BENCH_HOME; rm -f $STROMA_BENCH_HOME/overlay.tar'"
+  if [ -n "$OVERLAY" ]; then
+    if OTOP=$(git -C "$OVERLAY" rev-parse --show-toplevel 2>/dev/null); then
+      OREL=$(git -C "$OVERLAY" rev-parse --show-prefix); OSHA=$(git -C "$OVERLAY" rev-parse HEAD)
+      git -C "$OTOP" diff --quiet HEAD -- "$OREL" || echo "deploy: uncommitted changes of the overlay are NOT deployed" >&2
+      git -C "$OTOP" archive --format=tar "HEAD:$OREL" | $SSH "sudo bash -c 'cat > $STROMA_BENCH_HOME/overlay.tar'"
+      OVERLAY_SRC="$(basename "$OTOP") ${OREL:-./} $OSHA"
+    else
+      tar -C "$OVERLAY" -cf - . | $SSH "sudo bash -c 'cat > $STROMA_BENCH_HOME/overlay.tar'"
+      OVERLAY_SRC="${STROMA_BENCH_OVERLAY_SOURCE:-$OVERLAY (not a git tree)}"
+    fi
+    echo "overlay: $OVERLAY_SRC"
+  fi
+  STEP=install.sh; [ "$RESET" = 1 ] && STEP=reset.sh
   git -C "$ROOT" archive --format=tar HEAD | $SSH "sudo bash -c '
     set -e; H=$STROMA_BENCH_HOME; mkdir -p \$H; chmod 711 \$H; rm -rf \$H/src.new; mkdir -p \$H/src.new
-    tar --no-same-owner -C \$H/src.new -xf -; echo $SHA > \$H/src.new/.source-sha
+    tar --no-same-owner -C \$H/src.new -xf -
+    if [ -s \$H/overlay.tar ]; then tar --no-same-owner -C \$H/src.new/bench -xf \$H/overlay.tar; fi
+    rm -f \$H/overlay.tar
+    echo $SHA > \$H/src.new/.source-sha; echo \"$OVERLAY_SRC\" > \$H/src.new/.overlay-source
     echo $CONF64 | base64 -d > \$H/src.new/bench/bench.conf
     if [ -d \$H/src ]; then rm -rf \$H/src.old; mv \$H/src \$H/src.old; fi
-    mv \$H/src.new \$H/src; bash \$H/src/bench/scripts/install.sh'"
+    mv \$H/src.new \$H/src; bash \$H/src/bench/scripts/$STEP'"
+  RESET=0
 fi
 if [ "$RESET" = 1 ]; then
   $SSH "sudo bash $REMOTE/bench/scripts/reset.sh"
@@ -99,6 +134,9 @@ if [ "$SERIES" = 1 ]; then
   if [ "$WHICH" = socle ] || [ "$WHICH" = all ]; then $SSH "sudo python3 $REMOTE/bench/series/socle.py" || rc=1; fi
   if [ "$WHICH" = import ] || { [ "$WHICH" = all ] && [ "${STROMA_SENDER_MAS:-}" = 1 ]; }; then
     $SSH "sudo python3 $REMOTE/bench/series/import.py" || rc=1
+  fi
+  if [ "$WHICH" = model ] || { [ "$WHICH" = all ] && $SSH "test -f $REMOTE/bench/config/model.tests.yaml"; }; then
+    $SSH "sudo python3 $REMOTE/bench/series/model.py" || rc=1
   fi
   exit $rc
 fi
