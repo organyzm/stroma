@@ -68,6 +68,8 @@ export interface Call {
 }
 
 export interface CallActor {
+  /** The agent's own account, when an agent called for user (a delegation) */
+  agent?: string;
   kind: "person" | "agent";
   user: string;
   via?: "server" | "device";
@@ -330,6 +332,13 @@ export interface ActionInputs {
     /** The account's fields (the manifest's [secrets]): sealed, sent to the capability at call time, never readable back nor journaled. Write-only: a secret, never read back. */
     account: Record<string, string>;
   };
+  /** Declare your own account an agent account (an AI agent's own Matrix account): people may then delegate actions to it. An agent never approves anything and is never asked to. */
+  "agent.register": {
+    /** What this agent is (shown to the people delegating to it). */
+    note?: string;
+  };
+  /** Your account stops being an agent account; every delegation given to it is withdrawn. Accounts of Stroma's agent namespace and those the configuration lists stay agents. */
+  "agent.unregister": Record<string, unknown>;
   /** Approve or reject a call that waits for an approval. Only a person who holds the right on its space (or the person it waits for), from a device Stroma verified, in their encrypted command room; never an agent, never a flow. A reply "approve" or "reject" to Stroma's message does the same. */
   "approval.decide": {
     /** The ID of the held call. */
@@ -357,6 +366,27 @@ export interface ActionInputs {
     settings?: Record<string, unknown>;
     /** The account's fields (the manifest's [secrets]): sealed, sent to the capability at call time, never readable back nor journaled. Write-only: a secret, never read back. */
     account?: Record<string, string>;
+  };
+  /** Let one of your agents (an AI agent with its own Matrix account) call these actions for you on this space and below, until a deadline. Never more than your own rights, checked at every call; what you did not delegate waits for your approval. Only from your own verified device. */
+  "delegation.grant": {
+    /** The agent's own Matrix account (@stroma_agent_… or an account registered as an agent), from any homeserver. */
+    agent: string;
+    node: string;
+    /** Action names or patterns: space.create, tickets.*, * (account.*, approval.decide, member.vouch, delegation.* and agent.* are never delegated). */
+    actions: string[];
+    /** Deadline: a date (2027-01-31, end of day UTC) or an RFC 3339 instant. */
+    until?: string;
+    /** Or a duration from now: 90s, 15m, 8h, 30d (default 30d, at most 366d). */
+    duration?: string;
+    /** What it is for, shown to you and in the journal. */
+    note?: string;
+  };
+  /** Withdraw a delegation at once: by its id, or every delegation you gave to an agent. An agent may also give one up. */
+  "delegation.revoke": {
+    /** The delegation's id (delegation.grant answers it). */
+    id?: string;
+    /** Every delegation you gave to this agent. */
+    agent?: string;
   };
   /** Vouch for a person's identity: you checked their master key out of band (in person, by emojis with them); Stroma then trusts that key as verified. Only from your encrypted command room, with an identity Stroma verified. The key must be the one Stroma sees for them now. */
   "member.vouch": {

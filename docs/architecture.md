@@ -39,7 +39,11 @@ crates/
                    (nearest installation, instances), seal.rs (sealed accounts), sign.rs (HMAC signature), store.rs
                    (installs, accounts: Postgres, memory), impacts.rs (secrets), relay.rs (webhooks), oauth.rs, api.rs,
                    widgets.rs (the widgets of capabilities, for the projection)
-  stroma-mcp/ (10)
+  stroma-mcp/      agents.rs (which accounts are agents), delegation.rs (delegation.grant/revoke, agent.register/
+                   unregister, never for agents), gate.rs (the delegation Gate), store.rs (delegations, agents, OAuth clients
+                   and refresh tokens: Postgres, memory), oauth.rs (OAuth 2.1: metadata, registration, PKCE, MAS, any
+                   homeserver, token exchange), server.rs (MCP, streamable HTTP), tools.rs (tools from the catalog and the
+                   OpenAPI description)
 kinds/           simple.yaml, organyzm.yaml
 schemas/         state events, actions, flows, API (Apache-2.0)
 widgets/tree/    "Tree" widget          widgets/sdk/ (@stroma/widget-sdk)
@@ -64,13 +68,15 @@ Done (stroma-04): `stroma-authz`, the model and its two outputs (OpenFGA tuples,
 on the outside world served by signed HTTP endpoints, with their accounts, see `capabilities.md`. Done (stroma-08):
 `widgets/sdk` (`@stroma/widget-sdk`), the widgets of capabilities in the rooms, the Tree widget on the SDK, see
 `widgets.md`. Done (stroma-09): the stable API `/_stroma/v1` (`api.md`, `openapi-v1.json`), `sdk/` (`@stroma/sdk`) and
-the `stroma` command line. Crates marked with a number are created by that chantier, not before. See also `events.md` and
+the `stroma` command line. Done (stroma-10): `stroma-mcp`, agents with their own accounts, delegations and their Gate, the
+MCP server on `/_stroma/mcp` and OAuth 2.1 for MCP clients, see `mcp.md`. Crates marked with a number are created by that
+chantier, not before. See also `events.md` and
 `api.md`.
 
 ## Dependency direction
 
 ```
-stroma-graph  <-  stroma-store  <-  stroma-actions  <-  (stroma-matrix, stroma-api)  <-  (stroma-authz, stroma-requests, stroma-approval, stroma-capabilities)  <-  stroma-daemon  <-  stroma-cli
+stroma-graph  <-  stroma-store  <-  stroma-actions  <-  (stroma-matrix, stroma-api)  <-  (stroma-authz, stroma-requests, stroma-approval, stroma-capabilities, stroma-mcp)  <-  stroma-daemon  <-  stroma-cli
 ```
 
 - `stroma-graph` depends on **no** other `stroma-*` crate: pure domain, no I/O.
@@ -86,6 +92,9 @@ stroma-graph  <-  stroma-store  <-  stroma-actions  <-  (stroma-matrix, stroma-a
 - `stroma-capabilities` (layer 4) knows `stroma-actions` (catalog, Executor, Gate), `stroma-store` (its tables, in a
   transaction of the graph store) and `stroma-api` (sessions: the bounded token of a call back); the daemon turns the
   manifests' approvals into rules of stroma-approval (neither knows the other).
+- `stroma-mcp` (layer 4) knows `stroma-actions` (catalog, Gate, Executor, the `Agents` port), `stroma-store` (its tables, in
+  a transaction of the graph store) and `stroma-api` (sessions, OpenID checks, the API called in-process); the daemon puts
+  its Gate outermost and hands its agent directory to the API, the requests and the approval runner (`Agents` port).
 - `stroma-cli` is on top: `stroma authz compare` reads the daemon's configuration.
 
 Checked by `ci/check-deps.py` (from `cargo metadata`) on every push. A new crate adds itself to
@@ -103,7 +112,7 @@ a Gate answering Hold; a flow orchestrates, it never makes a decision.
   version and the `targets` (input fields naming a node, their role, the permission asked).
 - **Authorizer** (`AuthzRequest { actor, action, targets, input }` → Permit | Refuse): no default, the
   daemon must choose one (the model of stroma-authz); `PermitAll` exists for tests only. Fails closed.
-- **Gate** (`DeviceGate` around `ApprovalGate` in the daemon): Hold records the call in `held_calls` with the
+- **Gate** (`DelegationGate` (stroma-10) around `CapabilityGate` around `DeviceGate` around `ApprovalGate` in the daemon): Hold records the call in `held_calls` with the
   condition that releases it (who may decide, the node, the deadline, the flow) and journals it as `held`. Only
   the core settles it (`Pipeline::decide`: a person, from a verified device, holding the right, before the
   deadline; never a flow) and runs it once (`Pipeline::resume`). See `approval.md`.
@@ -177,7 +186,7 @@ a Gate answering Hold; a flow orchestrates, it never makes a decision.
 All entries build a `CallRequest` with an actor they verified and call `Pipeline::call` / `Pipeline::preview`:
 commands in a direct message (sender as given by the homeserver), `/_stroma/v1` (session from an OpenID token
 checked against the person's homeserver), the Tree widget (through the API), `stroma` (the CLI, through the
-API) and, since stroma-05, **requests in the encrypted command rooms** (the actor checked from the person's
+API), the MCP server (stroma-10: through the API in-process, as `Actor::agent_for(person, agent)`) and, since stroma-05, **requests in the encrypted command rooms** (the actor checked from the person's
 device by rule R3: `Actor.proof = Device { device, identity }`; the others carry `Proof::Server`). The Gate
 (`DeviceGate` around `ApprovalGate`) keeps the model's `device:` actions for device-checked actors and holds the
 model's `approvals:`. The daemon wires them in `wiring.rs`: `PgStore` for the store and the feed, `StaticKinds` from

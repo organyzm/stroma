@@ -216,8 +216,9 @@ services:
     labels:
       - traefik.enable=true
       - traefik.docker.network=traefik
-      # Only the API and the widgets: the application-service routes stay on the bench network.
-      - 'traefik.http.routers.${STROMA_BENCH_NAME:-stroma-bench}-stroma.rule=Host(`stroma.${STROMA_BENCH_DOMAIN}`) && PathPrefix(`/_stroma/`)'
+      # Only the API, the widgets and MCP with its OAuth metadata (stroma-10: /.well-known/oauth-*): the application-service
+      # routes stay on the bench network.
+      - 'traefik.http.routers.${STROMA_BENCH_NAME:-stroma-bench}-stroma.rule=Host(`stroma.${STROMA_BENCH_DOMAIN}`) && (PathPrefix(`/_stroma/`) || PathPrefix(`/.well-known/oauth-protected-resource`) || PathPrefix(`/.well-known/oauth-authorization-server`) || PathPrefix(`/.well-known/openid-configuration/_stroma`))'
       - 'traefik.http.routers.${STROMA_BENCH_NAME:-stroma-bench}-stroma.entrypoints=web-secure'
       - 'traefik.http.routers.${STROMA_BENCH_NAME:-stroma-bench}-stroma.tls=true'
       - 'traefik.http.routers.${STROMA_BENCH_NAME:-stroma-bench}-stroma.tls.certResolver=default'

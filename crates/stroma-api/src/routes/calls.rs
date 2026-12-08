@@ -26,14 +26,18 @@ pub struct CallsQuery {
 
 /// The JSON view of a journaled call.
 pub fn view(e: &JournalEntry) -> Value {
+    let mut actor = json!({
+        "user": e.actor.user.as_str(),
+        "kind": e.actor.kind.as_str(),
+        "via": if e.actor.proof.is_server() { "server" } else { "device" },
+    });
+    if let Some(a) = &e.actor.agent {
+        actor["agent"] = json!(a.as_str());
+    }
     json!({
         "call_id": e.call_id,
         "action": e.action,
-        "actor": {
-            "user": e.actor.user.as_str(),
-            "kind": e.actor.kind.as_str(),
-            "via": if e.actor.proof.is_server() { "server" } else { "device" },
-        },
+        "actor": actor,
         "input": e.input,
         "status": e.status.as_str(),
         "reason": e.reason,

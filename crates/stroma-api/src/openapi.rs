@@ -526,6 +526,7 @@ fn schemas() -> Value {
             json!({
                 "user": str_(), "kind": json!({ "enum": ["person", "agent"] }),
                 "via": json!({ "enum": ["server", "device"] }),
+                "agent": json!({ "type": "string", "description": "The agent's own account, when an agent called for user (a delegation)" }),
             }),
         ),
     );

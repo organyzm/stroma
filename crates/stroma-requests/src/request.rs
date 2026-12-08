@@ -308,9 +308,10 @@ pub struct Processor {
     pub pipeline: Arc<Pipeline>,
     pub store: Arc<dyn RequestStore>,
     pub mode: IdentityMode,
-    /// Accounts that are agents (configuration, until delegations of
-    /// stroma-10 register them): their calls carry `ActorKind::Agent`.
-    pub agents: Arc<BTreeSet<UserId>>,
+    /// Which accounts are agents (stroma-mcp's directory in the daemon):
+    /// their calls carry `ActorKind::Agent`, for their own rights only (an
+    /// agent acts for a person through MCP, under a delegation).
+    pub agents: Arc<dyn stroma_actions::Agents>,
 }
 
 /// The node fields an action may name, in the order they are looked at for
@@ -433,7 +434,7 @@ impl Processor {
                         tracing::error!(error = %e, "cannot pin an identity");
                     }
                 }
-                let actor = if self.agents.contains(&msg.sender) {
+                let actor = if self.agents.is_agent(&msg.sender).await {
                     Actor::agent(msg.sender.clone())
                 } else {
                     Actor::person(msg.sender.clone())

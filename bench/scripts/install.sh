@@ -35,6 +35,8 @@ gen CAPABILITY_ECHO_SIGNING "$(openssl rand -hex 32)"
 gen CAPABILITY_ECHO_OAUTH "$(openssl rand -hex 24)"
 # stroma-09: the tickets capability, written with @stroma/sdk.
 gen CAPABILITY_TICKETS_SIGNING "$(openssl rand -hex 32)"
+# stroma-10: Stroma's client at MAS (MCP sign-in of local accounts).
+gen STROMA_MCP_MAS_SECRET "$(openssl rand -hex 32)"
 for a in $ACCOUNTS; do
   u=${a%%:*}; gen "PASSWORD_${u^^}" "$(openssl rand -base64 24 | tr -dc 'A-Za-z0-9' | cut -c1-20)"
 done
@@ -75,6 +77,7 @@ secret_file capability_mail_signing "$CAPABILITY_MAIL_SIGNING"
 secret_file capability_echo_signing "$CAPABILITY_ECHO_SIGNING"
 secret_file capability_echo_oauth "$CAPABILITY_ECHO_OAUTH"
 secret_file capability_tickets_signing "$CAPABILITY_TICKETS_SIGNING"
+secret_file mcp_mas_secret "$STROMA_MCP_MAS_SECRET"
 # The capabilities' own copies (their containers run as root, read-only mounts).
 install -d -m 700 "$RUN/capabilities" "$RUN/capabilities/mail" "$RUN/capabilities/echo" "$RUN/capabilities/tickets" \
   "$H/data/capability-send-email" "$H/data/capability-tickets"

@@ -12,7 +12,9 @@
 > any language, a manifest and a signed HTTP endpoint) run through the same path, with sealed accounts
 > ([capabilities](docs/capabilities.md), [example](examples/capabilities/send-email)). The stable API `/_stroma/v1`,
 > [`@stroma/sdk`](sdk) (TypeScript: sign in, typed calls, `capability()` and `serve()`) and the `stroma` command line are
-> there for your own front ends, scripts and capabilities. This README describes the target; see [Roadmap](#roadmap).
+> there for your own front ends, scripts and capabilities. AI agents act for people through the MCP server on
+> `/_stroma/mcp`, with their own accounts and the delegations people send them ([agents and MCP](docs/mcp.md)). This
+> README describes the target; see [Roadmap](#roadmap).
 
 Matrix gives you accounts, sign-in, discussion rooms, end-to-end encryption and federation. Stroma adds what an organisation needs on top:
 
@@ -243,16 +245,22 @@ await s.spaces.setKind(copy, "deliverable");                 // a task grew up
 ### 9. Let an agent work for Tom
 
 ```json
-{ "mcpServers": { "acme": { "url": "https://matrix.acme.example/_stroma/mcp" } } }
+{ "mcpServers": { "acme": { "url": "https://stroma.acme.example/_stroma/mcp" } } }
 ```
 
-The agent has its own Matrix account and device. Tom delegates, from his own device:
+The agent has its own Matrix account (`@stroma_agent_claude:acme.example`, or any account that registered itself as an
+agent) and signs in with it: OAuth 2.1 with MAS, any homeserver's own sign-in, or the token exchange of a Matrix OpenID
+token. Tom delegates, from his own device:
 
 ```ts
-await s.as("@tom:acme.example").delegate("@tom-agent:acme.example", {
-  space: redesign, actions: ["space.view", "message.*", "github.createIssue"], until: "2027-01-31",
-});
+await tom.withDevice(commandRoom({ client, room, ns, stroma })).call("delegation.grant", {
+  agent: "@stroma_agent_claude:acme.example", node: redesign.id,
+  actions: ["space.create", "github.createIssue"], until: "2027-01-31",
+}, { via: "device" });
 ```
+
+(the same structured request from any Matrix client in his encrypted command room; asked through the API, it waits for
+his confirmation there).
 
 > **Tom:** open an issue for the homepage copy
 > **Agent:** *calls `github.createIssue` in "Write copy" for @tom* → waiting for your approval.
@@ -260,7 +268,9 @@ await s.as("@tom:acme.example").delegate("@tom-agent:acme.example", {
 > **Tom:** and e-mail Ms Dupont about it
 > **Agent:** I can't: `mail.send` isn't in what you delegated to me.
 
-The agent sees only the actions that are both delegated and allowed to Tom in that space. An agent never approves anything.
+The agent's tools are the actions Tom delegated (and `call_action` for others, which wait for Tom); every call is checked
+as Tom, so a delegation never exceeds his rights; once it expires or Tom revokes it, the agent's calls are refused. Secrets
+(`account.*`) never go through an agent, and an agent never approves anything. See [agents and MCP](docs/mcp.md).
 
 ---
 
@@ -360,7 +370,9 @@ Levels 1 and 2 convince those who were there. Matrix encryption is deliberately 
 - **SDK**: [`@stroma/sdk`](sdk) (TypeScript), to build front ends and scripts (typed calls, generated from the OpenAPI description and the action schemas) and to serve capabilities (`capability()`, `serve()`). Requests that need the person's own device go through their Matrix client (`commandRoom`).
 - **Command line**: `stroma`: `init`, `nodes`, `search`, `grant`, `can`, `enable`, `approvals`, `calls`, `call <any action>`, and next to the daemon `install` (a capability's manifest) and `rebuild` (what Postgres derives).
 - **Widgets**: the "Tree" widget, the widgets of capabilities (`[widget]` in a manifest: shown where the capability is enabled), and `@stroma/widget-sdk` to write your own ([widgets](docs/widgets.md)).
-- **MCP**: `list_spaces`, `list_actions(space)`, `call(space, action, input)`, `list_approvals`, plus one tool per action the user has delegated and may call.
+- **MCP**: `/_stroma/mcp` (streamable HTTP, OAuth 2.1): one tool per action delegated to the agent, `call_action`,
+  `list_actions`, reads of the delegated spaces (`get_tree`, `search_spaces`, `get_space`…), `get_call` to follow a held
+  call ([agents and MCP](docs/mcp.md)).
 
 ## How it works
 
@@ -384,7 +396,7 @@ Levels 1 and 2 convince those who were there. Matrix encryption is deliberately 
 | 07 | `stroma-capabilities` | HTTP capabilities and accounts ([capabilities](docs/capabilities.md)). **Done.** |
 | 08 | `widgets/sdk` | `@stroma/widget-sdk`, capabilities' widgets in their rooms, the Tree widget on it ([widgets](docs/widgets.md)). **Done.** |
 | 09 | `sdk`, `stroma-cli` | The stable API `/_stroma/v1`, `@stroma/sdk` and the command line ([API](docs/api.md), [SDK](sdk)). **Done.** |
-| 10 | `stroma-mcp` | MCP server and delegations. |
+| 10 | `stroma-mcp` | MCP server, OAuth 2.1 for MCP clients, agents and delegations ([agents and MCP](docs/mcp.md)). **Done.** |
 
 ## Not yet
 
@@ -393,6 +405,8 @@ Levels 1 and 2 convince those who were there. Matrix encryption is deliberately 
 - Exporting a space with its content.
 - Native portable proofs, waiting for MSC4080 or MLS in Matrix.
 - Flows beyond approval (the format `stroma.flow.v1` has only what approval needs), witnesses (level 2).
+- Stroma creating the accounts of its agent namespace (`@stroma_agent_*`) itself: they are recognised, an operator
+  creates them for now.
 
 ## Development
 

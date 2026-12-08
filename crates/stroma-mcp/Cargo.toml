@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+[package]
+name = "stroma-mcp"
+description = "Stroma MCP server (/_stroma/mcp, streamable HTTP) and delegations: an AI agent with its own account acts for a person, never beyond that person's rights nor what they delegated; OAuth 2.1 for MCP clients."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+stroma-graph.workspace = true
+stroma-store.workspace = true
+stroma-actions.workspace = true
+stroma-api.workspace = true
+async-trait.workspace = true
+axum = { workspace = true, features = ["form"] }
+reqwest = { workspace = true, features = ["form"] }
+ring.workspace = true
+rustls.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tower.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+http-body-util.workspace = true
+tokio.workspace = true

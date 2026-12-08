@@ -169,8 +169,14 @@ async fn login(State(state): State<ApiState>, Json(body): Json<OpenIdLogin>) -> 
             )
         }
         Ok(user) => {
-            tracing::info!(user = %user, "signed in with OpenID");
-            let token = state.sessions.issue(Actor::person(user.clone()));
+            let agent = state.agents.is_agent(&user).await;
+            tracing::info!(user = %user, agent, "signed in with OpenID");
+            let actor = if agent {
+                Actor::agent(user.clone())
+            } else {
+                Actor::person(user.clone())
+            };
+            let token = state.sessions.issue(actor);
             Json(json!({
                 "token": token,
                 "user_id": user.as_str(),

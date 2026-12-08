@@ -22,6 +22,7 @@ stroma-authz.workspace = true
 stroma-requests.workspace = true
 stroma-approval.workspace = true
 stroma-capabilities.workspace = true
+stroma-mcp.workspace = true
 async-trait.workspace = true
 axum.workspace = true
 serde.workspace = true

@@ -10,7 +10,6 @@
 //! that just ended. Messages go through a [`Notifier`] (Stroma's device, in each
 //! person's encrypted command room).
 
-use std::collections::BTreeSet;
 use std::fmt;
 use std::sync::Arc;
 
@@ -65,8 +64,8 @@ pub struct Runner {
     feed: Option<Arc<dyn ChangeFeed>>,
     policy: Arc<Policy>,
     notifier: Arc<dyn Notifier>,
-    /// Accounts that are agents: never asked to decide.
-    agents: BTreeSet<UserId>,
+    /// Which accounts are agents: never asked to decide.
+    agents: Arc<dyn stroma_actions::Agents>,
     clock: Arc<dyn Clock>,
     subscribed: Arc<std::sync::atomic::AtomicBool>,
 }
@@ -92,7 +91,7 @@ impl Runner {
             feed: None,
             policy,
             notifier,
-            agents: BTreeSet::new(),
+            agents: Arc::new(stroma_actions::NoAgents),
             clock,
             subscribed: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         }
@@ -104,7 +103,7 @@ impl Runner {
         self
     }
 
-    pub fn with_agents(mut self, agents: BTreeSet<UserId>) -> Self {
+    pub fn with_agents(mut self, agents: Arc<dyn stroma_actions::Agents>) -> Self {
         self.agents = agents;
         self
     }
@@ -349,10 +348,13 @@ impl Runner {
             Audience::Requester => vec![h.actor.user.clone()],
             Audience::Approvers => self.pipeline.approvers(&h.by, h.node.as_ref()).await,
         };
-        people
-            .into_iter()
-            .filter(|u| a == Audience::Requester || !self.agents.contains(u))
-            .collect()
+        let mut out = Vec::with_capacity(people.len());
+        for u in people {
+            if a == Audience::Requester || !self.agents.is_agent(&u).await {
+                out.push(u);
+            }
+        }
+        out
     }
 
     async fn node_label(&self, key: Option<&NodeKey>) -> (String, String) {
@@ -403,7 +405,11 @@ impl Runner {
                 } else {
                     "🔔 Approval asked:"
                 },
-                h.actor.user,
+                match &h.actor.agent {
+                    // An agent acting for the person (a delegation): the person decides for their agent.
+                    Some(agent) => format!("your agent {agent}, for {},", h.actor.user),
+                    None => h.actor.user.to_string(),
+                },
                 h.action,
                 utc(h.expires_at_ms),
                 h.call_id
@@ -417,6 +423,9 @@ impl Runner {
             "call_id": h.call_id, "action": h.action, "requester": h.actor.user.as_str(), "node": id,
             "by": h.by.to_string(), "state": h.state.as_str(), "expires_at_ms": h.expires_at_ms,
         });
+        if let Some(agent) = &h.actor.agent {
+            content[approval_key()]["agent"] = json!(agent.as_str());
+        }
         content
     }
 
