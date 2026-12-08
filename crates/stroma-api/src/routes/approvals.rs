@@ -31,7 +31,11 @@ pub async fn view(state: &ApiState, h: &HeldCall) -> Value {
     json!({
         "call_id": h.call_id,
         "action": h.action,
-        "actor": { "user": h.actor.user.as_str(), "kind": h.actor.kind.as_str() },
+        "actor": match &h.actor.agent {
+            // the agent's own account when an agent asked for the person (her "To validate" says so)
+            Some(a) => json!({ "user": h.actor.user.as_str(), "kind": h.actor.kind.as_str(), "agent": a.as_str() }),
+            None => json!({ "user": h.actor.user.as_str(), "kind": h.actor.kind.as_str() }),
+        },
         "input": h.input,
         "node": node,
         "by": match &h.by {
@@ -55,6 +59,13 @@ async fn node_id(state: &ApiState, key: &stroma_graph::NodeKey) -> Option<String
     let n = tx.node(key).await.ok().flatten();
     let _ = tx.rollback().await;
     n.map(|n| n.id().to_string())
+}
+
+/// A call waiting for `who` herself (`by: self`): her own device-only call asked
+/// with a session, or her agent's call made for her. Listed although she is
+/// its requester (oz-stroma-07): she is the one who decides it.
+pub fn waits_for_self(h: &HeldCall, who: &Actor) -> bool {
+    who.kind != ActorKind::Agent && matches!(&h.by, Approver::User(u) if u == &who.user)
 }
 
 /// Whether `who` may decide `h` (never an agent).
@@ -91,7 +102,12 @@ pub async fn list(State(state): State<ApiState>, headers: HeaderMap) -> Response
     };
     let mut out = Vec::new();
     for h in pending.iter().rev() {
-        if h.actor.user != who.user && may_decide(&state, &who, h).await {
+        let listed = if waits_for_self(h, &who) {
+            true
+        } else {
+            h.actor.user != who.user && may_decide(&state, &who, h).await
+        };
+        if listed {
             out.push(view(&state, h).await);
         }
     }
@@ -137,4 +153,46 @@ pub async fn one(
     v["history"] = json!(history);
     v["may_decide"] = json!(may_decide(&state, &who, &h).await);
     Json(v).into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use stroma_graph::UserId;
+
+    fn held(asker: &Actor, by: Approver) -> HeldCall {
+        HeldCall {
+            call_id: "c".into(),
+            action: "role.grant".into(),
+            actor: asker.clone(),
+            input: json!({}),
+            node: None,
+            by,
+            reason: String::new(),
+            state: HeldState::Pending,
+            held_at_ms: 0,
+            expires_at_ms: 1,
+            decided_by: None,
+            decided_at_ms: None,
+            note: None,
+            output: None,
+            flow: String::new(),
+            flow_state: json!({}),
+            updated_at_ms: 0,
+        }
+    }
+
+    #[test]
+    fn a_call_waiting_for_herself_is_listed_for_her() {
+        let alice = Actor::person(UserId::parse("@alice:acme.example").unwrap());
+        let bob = Actor::person(UserId::parse("@bob:acme.example").unwrap());
+        // her own device-only call asked with a session: she confirms it
+        assert!(waits_for_self(&held(&alice, Approver::User(alice.user.clone())), &alice));
+        // someone else's, or one waiting for a permission: the usual rule (may_decide)
+        assert!(!waits_for_self(&held(&alice, Approver::User(alice.user.clone())), &bob));
+        assert!(!waits_for_self(&held(&alice, Approver::Permission("grant".into())), &alice));
+        // never for an agent
+        let eve = Actor::agent(UserId::parse("@eve:acme.example").unwrap());
+        assert!(!waits_for_self(&held(&eve, Approver::User(eve.user.clone())), &eve));
+    }
 }
