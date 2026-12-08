@@ -8,6 +8,8 @@ set -euo pipefail
 dc down --remove-orphans --timeout 20
 # The crypto store of Stroma's device goes too: its device no longer exists on the new homeserver.
 rm -rf "$H/data/postgres" "$H/data/synapse" "$H/data/stroma"
+# The data of a developer's overlay services (compose.overlay.yaml keeps them under data/overlay) go with the rest.
+rm -rf "$H/data/overlay"
 # MAS's database goes with Postgres: a core MAS account (STROMA_SENDER_MAS) is created again by install.sh.
 rm -f "$H/state/core-account"
 echo "stroma bench data erased"

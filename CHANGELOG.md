@@ -8,6 +8,9 @@ may change formats, always with a migration and a note here.
 - **Bench**: a developer's model, tests and settings on the bench without copying it (`bench/run.sh --overlay`), and the
   MODEL series that plays a model's tests on the live daemon (Postgres through `GET /can`, OpenFGA asked directly,
   actions through the write path); `--deploy --reset` install once.
+- **Bench**: an overlay may also bring the developer's capabilities and services (`compose.overlay.yaml`,
+  `config/capabilities.toml`: signing secrets, manifests and service entries; a bench capability of the same name gives
+  way), install hooks (`hooks/before-up.sh`, `hooks/after-up.sh`) and series of its own (`--series <name>`).
 
 ## 0.1.0 (2026-12-08)
 

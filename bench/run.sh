@@ -19,6 +19,7 @@
 #                members here, space.join, proposals, entries, kinds that stay put, oz-stroma-02; model = series/model.py,
 #                the tests of the bench's model (bench/config/model.tests.yaml) played on the live daemon, Postgres and
 #                OpenFGA, oz-stroma-03: only where that file exists, where `all` includes it)
+#   --series <name>  any other name: a developer's series brought by the overlay (series/<name>.py), e.g. Organyzm's caps
 #   --overlay <dir>  (or STROMA_BENCH_OVERLAY) with --deploy: a developer's bench files laid over the deployed copy of
 #                bench/ (e.g. config/model.yaml, config/model.tests.yaml, config/stroma.patch.toml): the bench then runs
 #                that developer's model and configuration (bench/README.md, "A developer's model on the bench")
@@ -30,14 +31,16 @@
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 CONF=${STROMA_BENCH_CONF:-$ROOT/bench/bench.conf}
-DEPLOY=0; RESET=0; SERIES=1; WHICH=bench; OVERLAY=${STROMA_BENCH_OVERLAY:-}
+DEPLOY=0; RESET=0; SERIES=1; WHICH=bench; OWN=; OVERLAY=${STROMA_BENCH_OVERLAY:-}
 while [ $# -gt 0 ]; do
   case "$1" in
     --conf) shift; CONF=${1:-} ;;
     --deploy) DEPLOY=1 ;; --reset) RESET=1 ;; --no-series) SERIES=0 ;;
     --overlay) shift; OVERLAY=${1:-} ;;
-    --series) shift; WHICH=${1:-}; case "$WHICH" in bench|graph|authz|requests|approval|capabilities|widgets|sdk|mcp|import|socle|model|all) ;; *) echo "--series bench|graph|authz|requests|approval|capabilities|widgets|sdk|mcp|import|socle|model|all" >&2; exit 2 ;; esac ;;
-    *) echo "usage: bench/run.sh [--conf <file>] [--overlay <dir>] [--deploy] [--reset] [--no-series] [--series bench|graph|authz|requests|approval|capabilities|widgets|sdk|mcp|import|socle|model|all]" >&2; exit 2 ;;
+    --series) shift; WHICH=${1:-}; case "$WHICH" in bench|graph|authz|requests|approval|capabilities|widgets|sdk|mcp|import|socle|model|all) ;;
+      *) [[ "$WHICH" =~ ^[a-z][a-z0-9_]{0,39}$ ]] && OWN=$WHICH \
+           || { echo "--series bench|graph|authz|requests|approval|capabilities|widgets|sdk|mcp|import|socle|model|all|<a developer's series>" >&2; exit 2; } ;; esac ;;
+    *) echo "usage: bench/run.sh [--conf <file>] [--overlay <dir>] [--deploy] [--reset] [--no-series] [--series bench|graph|authz|requests|approval|capabilities|widgets|sdk|mcp|import|socle|model|all|<a developer's series>]" >&2; exit 2 ;;
   esac
   shift
 done
@@ -137,6 +140,11 @@ if [ "$SERIES" = 1 ]; then
   fi
   if [ "$WHICH" = model ] || { [ "$WHICH" = all ] && $SSH "test -f $REMOTE/bench/config/model.tests.yaml"; }; then
     $SSH "sudo python3 $REMOTE/bench/series/model.py" || rc=1
+  fi
+  # A developer's own series (an overlay's series/<name>.py, next to the bench's: it may import bench, graph, authz…).
+  if [ -n "$OWN" ]; then
+    if $SSH "test -f $REMOTE/bench/series/$OWN.py"; then $SSH "sudo python3 $REMOTE/bench/series/$OWN.py" || rc=1
+    else echo "no series $OWN on $STROMA_BENCH_NAME (an overlay brings series/$OWN.py: --deploy --overlay)" >&2; rc=2; fi
   fi
   exit $rc
 fi

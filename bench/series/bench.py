@@ -85,8 +85,10 @@ def http(method, url, body=None, token=None, timeout=20):
 
 
 def dc(*args):
-    cmd = ["docker", "compose", "--project-directory", BENCH, "-f", os.path.join(BENCH, "compose.yaml"),
-           "--env-file", os.path.join(BENCH, "bench.conf"), *args]
+    files = ["-f", os.path.join(BENCH, "compose.yaml")]
+    if os.path.exists(os.path.join(BENCH, "compose.overlay.yaml")):   # a developer's overlay services
+        files += ["-f", os.path.join(BENCH, "compose.overlay.yaml")]
+    cmd = ["docker", "compose", "--project-directory", BENCH, *files, "--env-file", os.path.join(BENCH, "bench.conf"), *args]
     return subprocess.run(cmd, check=True, capture_output=True, text=True, timeout=180)
 
 

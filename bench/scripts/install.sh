@@ -153,10 +153,22 @@ install -d -m 750 -o 0 -g 10001 "$RUN/stroma/capabilities"
 install -m 640 -o 0 -g 10001 "$SRC/examples/capabilities/send-email/capability.toml" "$RUN/stroma/capabilities/mail.toml"
 install -m 640 -o 0 -g 10001 "$B/capabilities/echo/capability.toml" "$RUN/stroma/capabilities/echo.toml"
 install -m 640 -o 0 -g 10001 "$SRC/examples/capabilities/tickets/capability.toml" "$RUN/stroma/capabilities/tickets.toml"
+# A developer's capabilities (overlay: config/capabilities.toml, their services in compose.overlay.yaml): signing
+# secrets, manifests and [[capabilities.services]] entries; one of the bench's with the same name gives way.
+if [ -f "$B/config/capabilities.toml" ]; then
+  $R "$B/config/capabilities.toml" "$RUN/capabilities.overlay.toml" 600 0 0
+  echo "overlay capabilities: $(python3 "$B/scripts/overlay_capabilities.py" "$RUN/capabilities.overlay.toml" "$B" "$RUN" \
+    "$SECRETS" "$RUN/stroma/stroma.toml" | tr '\n' ' ')"
+  rm -f "$RUN/capabilities.overlay.toml"
+  load_secrets
+fi
+# A developer's hook before the stack starts (overlay: hooks/before-up.sh, sourced: data directories of its services).
+if [ -f "$B/hooks/before-up.sh" ]; then . "$B/hooks/before-up.sh"; fi
 
 dc up -d --remove-orphans
 # A changed configuration needs a restart (up -d only recreates changed services; files are replaced, not edited).
-dc restart synapse mas element stroma capability-send-email capability-echo capability-tickets >/dev/null
+# The overlay's services too: they mount the copied tree, replaced by a deployment.
+dc restart synapse mas element stroma capability-send-email capability-echo capability-tickets $(overlay_services) >/dev/null
 
 # Ready: through Traefik, as a client would see it.
 wait_url() { for _ in $(seq 90); do curl -fsS -o /dev/null "$1" 2>/dev/null && return 0; sleep 2; done; echo "not ready: $1" >&2; return 1; }
@@ -178,6 +190,9 @@ if [ "$CORE_BOOTSTRAP" = 1 ]; then
 elif [ "${STROMA_SENDER_MAS:-}" = 1 ]; then
   dc exec -T mas mas-cli manage set-password -c /config/config.yaml --ignore-complexity "$STROMA_SENDER" "$PASSWORD_CORE" >/dev/null 2>&1 || true
 fi
+
+# A developer's hook once the stack is up (overlay: hooks/after-up.sh, sourced: accounts or tokens of its services).
+if [ -f "$B/hooks/after-up.sh" ]; then . "$B/hooks/after-up.sh"; fi
 
 # The application-service account itself (@$STROMA_SENDER), registered through the appservice API (a MAS account
 # exists already: "user in use", nothing to do).
