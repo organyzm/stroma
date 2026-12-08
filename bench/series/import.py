@@ -115,6 +115,20 @@ def count(query):
         return -1
 
 
+def kinds_caught_up(timeout=60):
+    """Waits until the daemon's kind-capabilities worker (the capabilities a kind lists, enabled on a new node after its
+    creation, call IDs kind-<seq>-<capability>) has read the outbox up to now: it acknowledges a change only once its
+    installations for it are written. True at once on a bench whose kinds list no capability (it never subscribes)."""
+    target = count("SELECT coalesce(max(seq), 0) FROM outbox")
+    end = time.time() + timeout
+    while time.time() < end:
+        cur = b.sql("SELECT cursor FROM subscribers WHERE name = 'kind-capabilities'")
+        if not cur or int(cur) >= target:
+            return True
+        time.sleep(0.5)
+    return False
+
+
 def file_of(org, disc, team, account_room, alice, bob):
     ids = {"org": "orgi%su" % RUN, "disc": "disci%su" % RUN, "team": "teami%su" % RUN}
     nodes = [
@@ -190,14 +204,16 @@ def main():
           (rc, rep.get("problems"), written, calls_before, calls_after, origins.get(ids["team"]),
            [gr.get("error") for gr in rep.get("groups", [])], rep.get("people")))
 
-    # X4: replay.
+    # X4: replay. The kinds' capabilities of the nodes just imported are written by a worker of their own, a moment
+    # after the import: what it writes is not the replay's, so the outbox is read once it has caught up.
+    caught = kinds_caught_up()
     seq = b.sql("SELECT coalesce(max(seq), 0) FROM outbox")
     rc, rep2 = run_import(doc, apply=True)
     check("X4", "replayed: nothing written, nothing journaled, nothing in the outbox",
           rc == 0 and rep2.get("written") == 0 and all(not gr.get("call_id") for gr in rep2.get("groups", []))
           and count("SELECT count(*) FROM action_calls WHERE action = 'graph.import'") == calls_after
           and b.sql("SELECT coalesce(max(seq), 0) FROM outbox") == seq,
-          (rc, rep2.get("written"), rep2.get("problems")))
+          (rc, rep2.get("written"), rep2.get("problems"), "kinds caught up: %s" % caught))
 
     # X5: the rooms the core account created are Stroma's: corrected by the projection.
     def org_levels():
