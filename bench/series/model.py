@@ -35,6 +35,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bench as b  # noqa: E402
 import graph as g  # noqa: E402  (Person, create, enc, node)
 import authz as az  # noqa: E402  (can, compare)
+import devices  # noqa: E402  (a person's own device: calls held for her confirmation)
 
 RUN = b.RUN_ID
 TESTS = os.path.join(b.BENCH, "config", "model.tests.yaml")
@@ -123,18 +124,34 @@ class Plan:
             s, out = self.asker(child).call("space.add_parent", {"node": self.refs[child], "parent": self.refs[parent]})
             if s != 200:
                 problems.append(("second parent", child, parent, s, out))
+        # A model may keep roles or visibility for devices (device:): asked through the API, the call waits for the
+        # asker's own device; the setup confirms it from there (devices.py), one client run per asker.
+        held = {}
         for r in t.get("roles", []):
             who = self.person(r["user"])
             if r["role"] == "owner" and self.owner_of_root.get(r["node"]) is who:
                 continue
-            s, out = self.asker(r["node"]).call("role.grant", {"node": self.refs[r["node"]], "user": who.id,
-                                                               "role": r["role"]})
-            if s != 200:
+            asker = self.asker(r["node"])
+            s, out = asker.call("role.grant", {"node": self.refs[r["node"]], "user": who.id, "role": r["role"]})
+            if devices.held_for_device(s, out):
+                held.setdefault(asker, []).append((devices.held_for_device(s, out), ("role", r)))
+            elif s != 200:
                 problems.append(("role", r, s, out))
         for name, vis in (t.get("visibility") or {}).items():
-            s, out = self.asker(name).call("space.set_visibility", {"node": self.refs[name], "visibility": vis})
-            if s != 200:
+            asker = self.asker(name)
+            s, out = asker.call("space.set_visibility", {"node": self.refs[name], "visibility": vis})
+            if devices.held_for_device(s, out):
+                held.setdefault(asker, []).append((devices.held_for_device(s, out), ("visibility", name, vis)))
+            elif s != 200:
                 problems.append(("visibility", name, vis, s, out))
+        self.confirmed_from_device = 0
+        for asker, calls in held.items():
+            answers = devices.decide(asker, [c for c, _ in calls])
+            for c, what in calls:
+                if devices.approved(answers.get(c)):
+                    self.confirmed_from_device += 1
+                else:
+                    problems.append(what + ("not confirmed from %s's device" % asker.user, answers.get(c)))
         return problems
 
     def value(self, v):
@@ -160,8 +177,9 @@ def main():
           t.get("model") == model.get("name"), (t.get("model"), model.get("name")))
     plan = Plan(t)
     problems = plan.build()
-    check("M1", "the tree built through the API: %d nodes, %d roles, %d visibilities, %d second parents"
-          % (len(plan.refs), len(t.get("roles", [])), len(t.get("visibility") or {}), len(t.get("second_parents") or {})),
+    check("M1", "the tree built through the API: %d nodes, %d roles, %d visibilities, %d second parents (%d confirmed "
+          "from the asker's device)" % (len(plan.refs), len(t.get("roles", [])), len(t.get("visibility") or {}),
+                                         len(t.get("second_parents") or {}), plan.confirmed_from_device),
           not problems, problems)
     cmp = az.compare()
     check("M2", "the tuples writer caught up: stroma authz compare, 0 differences between Postgres and OpenFGA",

@@ -298,7 +298,16 @@ the bench's accounts (`@bob:acme.example` is Bob here); `$name` in an input is t
 the tree through the API; then **M0** the file names the model the daemon runs; **M1** the tree, roles, visibility and
 second parents written; **M2** `stroma authz compare`: 0 differences; **M3** every check from Postgres (`GET /can`);
 **M4** every check asked of OpenFGA itself (the daemon's store, its latest model); **M5** every action; then one line
-per criterion. Result in `<home>/state/model-last.json`; the last line is `RESUME MODEL: n/m ok`.
+per criterion. Result in `<home>/state/model-last.json`; the last line is `RESUME MODEL: n/m ok`. A model that keeps
+roles or visibility for devices (`device:`): the API holds those setup calls until the asker's own device confirms them
+(202), and the series confirms them from there (**M1** counts them).
+
+**A person's own device** (`series/devices.py`, oz-stroma-07): for the bench's setups and a developer's series, the
+encrypted client's mode `device` (`requests-client.mjs`) as one person: `decide(person, call_ids)` approves held calls
+(one `approval.decide` each, a structured request in her command room), `send(person, requests)` sends structured
+requests; `held_for_device(status, body)` recognises an API answer held for the caller's own device. From another
+machine (a developer's browser series): `ssh <bench> sudo python3 <home>/series/devices.py <user> decide <call_id>…`
+prints `{"answers": …}`.
 
 ## Names on the shared network
 

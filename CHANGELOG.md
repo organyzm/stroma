@@ -17,6 +17,9 @@ may change formats, always with a migration and a note here.
   `site`), for the developer's own browser series (Organyzm's app on Stroma).
 - **Bench**: a developer's series drives a person's verified device step by step (the encrypted client's mode `device`:
   structured requests sent from the device, replies to Stroma's solicitations).
+- **Bench**: a person's own device for setups and a developer's series (`bench/series/devices.py`: held calls approved,
+  structured requests sent from her verified device); the MODEL series confirms from the asker's device the setup calls
+  a model keeps for devices (oz-stroma-07).
 
 ## 0.1.0 (2026-12-08)
 
