@@ -15,6 +15,8 @@ may change formats, always with a migration and a note here.
   member who may create a project runs it and sees it below a private parent; oz-stroma-06).
 - **Bench**: a developer's web client in the overlay (`site/`), served at `https://app.<domain>` (compose service
   `site`), for the developer's own browser series (Organyzm's app on Stroma).
+- **Bench**: a developer's series drives a person's verified device step by step (the encrypted client's mode `device`:
+  structured requests sent from the device, replies to Stroma's solicitations).
 
 ## 0.1.0 (2026-12-08)
 

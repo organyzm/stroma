@@ -2,7 +2,8 @@
 // REQUESTS and APPROVAL series, encrypted part (stroma-05, stroma-06): a Matrix client with end-to-end encryption
 // (matrix-js-sdk with its Rust crypto, the code Element Web runs) acting as the test accounts against the bench.
 // Started by requests.py / approval.py / capabilities.py in a node container (host network); prints one JSON line per check, then
-// {"facts": …}. PLAN.mode: "requests" (Bob, Carla, Dan) or "approval" (Alice, Bob, Eve).
+// {"facts": …}. PLAN.mode: "requests" (Bob, Carla, Dan) or "approval" (Alice, Bob, Eve); "device": one person's device
+// driven step by step by a developer's series (deviceScenario).
 // Inputs (environment): DOMAIN, RUN, VERIFY_CODE, PASSWORD_<USER>, PLAN (JSON from the series: rooms, nodes),
 // STATE (directory kept between runs, root only: the recovery keys of the test accounts' identities).
 import * as fs from "node:fs";
@@ -589,8 +590,48 @@ async function mcpScenario() {
   await phase("short", { d2: facts.d2 });
 }
 
+// One person's verified device, driven by a developer's series (an overlay's series/<name>.py, through
+// requests.run_client with on_phase): PLAN.user signs in, keeps her identity, joins her command room (PLAN.rooms[user]),
+// is verified, then does what each phase "step" answers, until {end: true}:
+//   {request: {action, input}}             sent from the device as a structured request; gives Stroma's answer
+//   {approve: call_id, decision?: reject}  a reply to Stroma's solicitation about that call (approve by default)
+// The data of each phase is the outcome of the previous step ({ready} first, then {answer}, {solicitation}, {error}).
+async function deviceScenario() {
+  const user = PLAN.user;
+  const room = PLAN.rooms[user];
+  const c = await login(user, "D1");
+  await identity(c, user);
+  await join(c, room);
+  const v = await ensureVerified(c, room);
+  await sleep(3000);
+  const w = await warm(c, room);
+  check("D1", user + "'s device signs in, is verified and answered in the command room", w?.status === "read", { v, w });
+  let last = { ready: w?.status === "read" };
+  for (let i = 0; i < 100; i++) {
+    const step = await phase("step", last);
+    if (!step || step.end) break;
+    try {
+      if (step.request) {
+        const id = "device-" + RUN + "-" + i;
+        await structured(c, room, ".request.v1", { id, action: step.request.action, input: step.request.input ?? {} },
+          step.request.action);
+        last = { answer: await answer(c, room, id, 90000) };
+      } else if (step.approve) {
+        const sol = await stromaAbout(c, room, step.approve, "solicit", 90000);
+        const ev = await reply(c, room, sol.event_id, step.decision === "reject" ? "non" : "oui");
+        last = { solicitation: sol.content, answer: await answer(c, room, ev, 90000) };
+      } else {
+        last = { error: "unknown step" };
+      }
+    } catch (e) {
+      last = { error: String(e?.message ?? e).slice(0, 300) };
+    }
+  }
+}
+
 try {
   if (PLAN.mode === "approval") await approvalScenario();
+  else if (PLAN.mode === "device") await deviceScenario();
   else if (PLAN.mode === "mcp") await mcpScenario();
   else if (PLAN.mode === "capabilities") await capabilitiesScenario();
   else if (PLAN.mode === "widgets") await widgetsScenario();
