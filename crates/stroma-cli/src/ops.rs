@@ -104,11 +104,8 @@ fn install_inner(args: &[String]) -> Result<(), String> {
         crate::write_private(&secret_file, &new_secret())?;
         eprintln!("{secret_file}: a new signing secret (give the same to the service)");
     }
-    let actions: Vec<String> = m
-        .actions
-        .keys()
-        .map(|a| format!("{}.{a}", m.name))
-        .collect();
+    // The manifest's actions are already named with their prefix (`quotes.draft`).
+    let actions: Vec<String> = m.actions.keys().cloned().collect();
     eprintln!(
         "{}: {} action(s): {}; account: {}",
         m.name,

@@ -23,6 +23,9 @@ LABEL org.opencontainers.image.title="stroma-daemon" \
       org.opencontainers.image.licenses="AGPL-3.0-or-later" \
       org.opencontainers.image.source="https://github.com/organyzm/stroma"
 COPY --from=build /out/ /usr/local/bin/
+# The crypto store of Stroma's device ([requests] store_path): a volume mounted here starts owned by the daemon's user
+# (found by the cold install trial: a new named volume was root's, and the device could not start).
+RUN mkdir -p /var/lib/stroma && chown 10001:10001 /var/lib/stroma
 USER 10001:10001
 EXPOSE 8009
 ENTRYPOINT ["stroma-daemon"]
