@@ -244,6 +244,12 @@ impl Executor for HttpExecutor {
             }
             _ => Value::Null,
         };
+        let mut actor =
+            json!({ "user": call.actor.user.as_str(), "kind": call.actor.kind.as_str() });
+        if let Some(agent) = &call.actor.agent {
+            // An agent acting for the person (a delegation): the capability may name both (a commit's author and by).
+            actor["agent"] = json!(agent.as_str());
+        }
         let body = json!({
             "v": 1,
             "call_id": call.call_id,
@@ -252,7 +258,7 @@ impl Executor for HttpExecutor {
             "instance": instance,
             "node": { "id": node_id.to_string(), "key": node.key.as_str(), "name": node.name, "kind": node.kind.to_string() },
             "targets": targets,
-            "actor": { "user": call.actor.user.as_str(), "kind": call.actor.kind.as_str() },
+            "actor": actor,
             "input": call.input,
             "settings": install.settings,
             "account": account,

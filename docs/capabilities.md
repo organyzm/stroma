@@ -92,7 +92,7 @@ Once the pipeline lets a call through (or once it is approved), the HTTP executo
 { "v": 1, "call_id": "0193…", "action": "mail.send", "capability": "mail", "instance": "default",
   "node": { "id": "dupont~k3x9a2", "key": "k3x9a2", "name": "Dupont", "kind": "project" },
   "targets": {},
-  "actor": { "user": "@tom:acme.example", "kind": "person" },
+  "actor": { "user": "@tom:acme.example", "kind": "person" },   // an agent for Tom: "kind": "agent", "agent": "@…"
   "input": { "node": "dupont~k3x9a2", "to": "contact@bakery.fr", "subject": "Your homepage" },
   "settings": { "from": "studio@acme.example" },
   "account": { "smtp_url": "smtp://…" },
