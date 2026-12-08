@@ -3,6 +3,12 @@
 All notable changes to Stroma. Versions follow [semantic versioning](https://semver.org/); before 1.0, a minor version
 may change formats, always with a migration and a note here.
 
+## Unreleased
+
+- **Bench**: a developer's model, tests and settings on the bench without copying it (`bench/run.sh --overlay`), and the
+  MODEL series that plays a model's tests on the live daemon (Postgres through `GET /can`, OpenFGA asked directly,
+  actions through the write path); `--deploy --reset` install once.
+
 ## 0.1.0 (2026-12-08)
 
 The first public release.
