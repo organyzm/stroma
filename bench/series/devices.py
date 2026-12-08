@@ -85,8 +85,9 @@ def approved(answer):
 
 
 def recovery_key(person):
-    """The recovery key the encrypted client keeps for the person's identity; made (with the identity, verified) by
-    one empty run of her device when it keeps none."""
+    """The recovery key the encrypted client keeps for the person's identity, after one empty run of her device: the
+    run makes the identity when there is none, and makes it again when the kept key no longer opens her secret
+    storage (another client replaced it), so the key given always works."""
     path = os.path.join(rq.STATE, "identities.json")
 
     def kept():
@@ -94,8 +95,7 @@ def recovery_key(person):
             return (json.load(open(path)).get(person.user) or {}).get("recoveryKey")
         except (OSError, ValueError):
             return None
-    if not kept():
-        _drive(person, [])
+    _drive(person, [])
     return kept()
 
 
