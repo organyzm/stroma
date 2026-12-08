@@ -102,6 +102,7 @@ def prepare():
         rroom = g.room_of(alice, root)
         for p in (alice, bob, carla):
             g.accept(p, droom)
+        g.accept(alice, rroom)
 
         # W1: the widget in Dupont's room.
         w = b.wait_for(lambda: widget(alice, droom, "stroma-cap-mail").get("url"), 60, 1) and \
@@ -264,24 +265,22 @@ def finish_checks(plan, facts, alice, carla):
           row and "[secret]" in row and leaked == "0", {"input": row, "leaked": leaked})
 
     # W10: a device-only action from a session waits for the person's own device.
-    s, out = alice.call("space.set_visibility", {"node": dupont, "visibility": "internal"})
-    vcall = out.get("call_id") or "-"
+    # The encrypted client signs in to the API as a widget does and makes the call once its device is listening.
+    _, aroom, _ = rq.secure_room(alice)
+    if aroom:
+        g.accept(alice, aroom)
+    rq.node_client()
+    confirmed = rq.run_client({"mode": "widgets", "ns": g.NS, "rooms": {"alice": aroom}, "root": plan["root"],
+                               "api": g.PUBLIC + "/_stroma/v0", "node": dupont}, users=("alice",))
+    vcall = confirmed.get("call") or "-"
+    held = confirmed.get("held") or {}
     row = b.sql("SELECT approver::text FROM held_calls WHERE call_id = %s" % b.q(vcall))
-    ok_held = s == 202 and out.get("status") == "held" and "own device" in out.get("reason", "") \
-        and plan["users"]["alice"] in (row or "")
-    confirmed = {}
-    if ok_held:
-        _, aroom, _ = rq.secure_room(alice)
-        if aroom:
-            g.accept(alice, aroom)
-        rq.node_client()
-        confirmed = rq.run_client({"mode": "widgets", "ns": g.NS, "rooms": {"alice": aroom}, "call": vcall},
-                                  users=("alice",))
     state = b.sql("SELECT state FROM held_calls WHERE call_id = %s" % b.q(vcall))
     check("W10", "space.set_visibility (device-only in the bench model) asked through the API, as a widget would: held "
-          "until Alice confirms from her own verified device; she approves in her encrypted room: done",
-          ok_held and state == "done" and confirmed.get("confirm_status") == "done",
-          {"answer": (s, out), "by": row, "state": state, "client": confirmed})
+          "until Alice confirms from her own verified device (by: herself); she approves in her encrypted room: done",
+          confirmed.get("held_http") == 202 and "own device" in held.get("reason", "")
+          and plan["users"]["alice"] in (row or "") and state == "done" and confirmed.get("confirm_status") == "done",
+          {"client": confirmed, "by": row, "state": state})
 
     # W11: disabled: the widget leaves the room.
     s, out = alice.call("capability.disable", {"node": clients, "capability": "mail"})

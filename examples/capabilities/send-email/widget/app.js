@@ -63,7 +63,8 @@ async function load(sdk, session, node) {
   const manage = await session.can("manage", right.node.key).catch(() => ({ allowed: false }));
   $("account").hidden = !manage.allowed;
   const acc = here[0]?.account;
-  $("account-now").textContent = acc ? `Set on ${acc.set_on}: ${acc.fields.join(", ")}.` : "No mailbox set yet.";
+  const where = acc && (acc.set_on === right.node.key ? "on this space" : `above this space (${acc.set_on})`);
+  $("account-now").textContent = acc ? `Set ${where}: ${acc.fields.join(", ")}.` : "No mailbox set yet.";
   show(right.state, { permission: right.permission ?? "", manage: String(!!manage.allowed) });
 }
 

@@ -492,7 +492,18 @@ async function widgetsScenario() {
   const av = await ensureVerified(alice, R.alice);
   await sleep(3000);
   const warmA = await warm(alice, R.alice);
-  const sol = await stromaAbout(alice, R.alice, PLAN.call, "solicit").catch(() => null);
+  // As a widget does: an OpenID token, a session, the call through the API (once this device can read the answer).
+  const tok = await alice.getOpenIdToken();
+  const session = await (await fetch(PLAN.api + "/login/openid", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ...tok, user_id: alice.getUserId() }) })).json();
+  const res = await fetch(PLAN.api + "/actions/space.set_visibility", { method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: "Bearer " + session.token },
+    body: JSON.stringify({ node: PLAN.node, visibility: "internal" }) });
+  const held = await res.json().catch(() => ({}));
+  facts.held_http = res.status;
+  facts.held = held;
+  facts.call = held.call_id;
+  const sol = await stromaAbout(alice, R.alice, held.call_id, "solicit").catch(() => null);
   const yes = await reply(alice, R.alice, sol?.event_id ?? "$none", "approve");
   const yesA = await answer(alice, R.alice, yes, 90000);
   facts.confirm_status = yesA?.output?.state ?? yesA?.status;

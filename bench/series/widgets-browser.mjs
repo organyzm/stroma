@@ -23,13 +23,13 @@ const facts = {};
 const out = (o) => process.stdout.write(JSON.stringify(o) + "\n");
 const check = (code, label, ok, detail) => {
   out({ code, label, ok: !!ok, detail: ok ? "" : JSON.stringify(detail ?? "").slice(0, 400) });
-  process.stderr.write(`${ok ? "ok  " : "KO  "} ${code} ${label}\n`);
+  process.stderr.write(`  (browser) ${ok ? "passed" : "FAILED"} ${code}\n`);
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // --- the minimal Matrix client ---------------------------------------------------------------------------------
-const HOST = `<!doctype html><meta charset="utf-8"><title>client</title>
-<style>body{margin:0}iframe{border:0;width:100vw;height:100vh}</style>
+const HOST = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>client</title>
+<style>html,body{margin:0;height:100%;overflow:hidden}iframe{display:block;border:0;width:100%;height:100%}</style>
 <iframe id="f"></iframe>
 <script>
 const cfg = JSON.parse(decodeURIComponent(location.hash.slice(1)));
