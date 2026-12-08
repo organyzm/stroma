@@ -8,8 +8,8 @@ The bench's model (bench/config/model.yaml) lets a member ask space.archive, spa
 makes them wait for someone who holds manage: space.archive with the default flow (ask, remind after 48 h, expire
 after 7 days), space.rename with the same flow and delays of seconds, space.set_kind with the test flow
 bench/decides (bench/config/flow-decides.yaml), which tries to approve. Alice owns the run's tree, Bob is a member,
-Eve is an agent ([agents] users) whose identity Alice vouches for, so that rule R3 lets her through and the core
-itself judges her decision.
+Eve is an agent ([agents] users) whose identity Alice vouches for (every run, kept afterwards: Eve is the agent
+people test with by hand), so that rule R3 lets her through and the core itself judges her decision.
   P1  set-up: Alice and Bob verified by Stroma, Eve vouched for by Alice
   P2  Bob asks to archive Dupont from his verified device: held, waiting for Alice
   P3  Alice is asked in her encrypted command room (reply approve or reject)
@@ -76,15 +76,12 @@ def main():
             _, rooms[p.user], _ = rq.secure_room(p)
             if rooms[p.user]:
                 g.accept(p, rooms[p.user])
-        # Eve leaves this series as REQUESTS expects her: no identity Stroma trusts (also after a failed run).
-        b.sql("DELETE FROM request_identities WHERE user_id = %s" % b.q(eve.id))
 
         rq.node_client()
         plan = {"mode": "approval", "ns": g.NS, "rooms": rooms, "root": root, "dupont": made["dupont"],
                 "atelier": made["atelier"], "kinds_node": made["kinds"], "other_kind": "deliverable",
                 "direct": made["direct"]}
         facts = rq.run_client(plan, users=("alice", "bob", "eve"))
-        b.sql("DELETE FROM request_identities WHERE user_id = %s" % b.q(eve.id))
 
         # P12: the archive in Postgres.
         a = held(facts.get("archive_call"))

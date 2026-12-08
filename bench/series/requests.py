@@ -4,7 +4,8 @@
 bench/run.sh --series requests (which holds the bench lock). Standard library here; the encrypted part runs
 in a node container with matrix-js-sdk and its Rust crypto (requests-client.mjs), as Element Web does.
 
-Bob owns the run's tree (Req > Website); Carla and Eve have no role there.
+Bob owns the run's tree (Req > Website); Carla and Dan have no role there (Dan, not Eve: since stroma-06 Eve is the
+bench's agent, kept vouched for by the APPROVAL series).
   Q1  !secure in the direct message with @stroma: the encrypted command room, created by @stroma_device
       (MSC4190 device), m.room.encryption with rotation_period_msgs 1, the person invited
   Q2  Bob's device is cross-signed by his identity (kept between runs)
@@ -14,7 +15,7 @@ Bob owns the run's tree (Req > Website); Carla and Eve have no role there.
   Q6  idempotence: the same request ID twice runs once (the second answer is the first, marked replay)
   Q7  a new device of Bob he did not verify: refused (device_unsigned)
   Q8  a request whose key Stroma only got by import (device signed, key withheld then imported): refused
-  Q9  Eve confirms the emojis on her side and through Matrix only: not verified, refused (identity_unverified)
+  Q9  Dan confirms the emojis on his side and through Matrix only: not verified, refused (identity_unverified)
   Q10 "They don't match" on the page cancels
   Q11 attestation: Bob vouches for Carla's master key (a wrong key refused); Stroma holds Carla as verified
   Q12 Carla, verified, without a role: refused by the model, with the reason
@@ -94,7 +95,7 @@ def node_client():
                        check=True, capture_output=True, text=True, timeout=600)
 
 
-def run_client(plan, users=("bob", "carla", "eve")):
+def run_client(plan, users=("bob", "carla", "dan")):
     """Runs the encrypted client (requests-client.mjs) with `plan` (its `mode`: requests by default, or approval)."""
     env = {"DOMAIN": b.DOMAIN, "RUN": RUN, "VERIFY_CODE": b.SECRETS["STROMA_VERIFY_CODE"], "PLAN": json.dumps(plan),
            "STATE": "/state"}
@@ -146,7 +147,7 @@ def journal_lines(person, room):
 
 
 def main():
-    bob, carla, eve = g.Person("bob"), g.Person("carla"), g.Person("eve")
+    bob, carla, dan = g.Person("bob"), g.Person("carla"), g.Person("dan")
     root = None
     try:
         root = g.create(bob, "Req %s" % RUN, "organization")
@@ -156,7 +157,7 @@ def main():
         for r in (root_room, website_room):
             g.accept(bob, r)
         rooms = {}
-        for p in (bob, carla, eve):
+        for p in (bob, carla, dan):
             _, rooms[p.user], reply = secure_room(p)
             if rooms[p.user]:
                 g.accept(p, rooms[p.user])
@@ -173,8 +174,6 @@ def main():
               (rooms, create_ev and create_ev.get("sender"), enc))
 
         node_client()
-        # Eve is never verified in this series (an APPROVAL run vouches for her, then has Stroma forget her).
-        b.sql("DELETE FROM request_identities WHERE user_id = %s" % b.q(eve.id))
         plan = {"ns": g.NS, "rooms": rooms, "root": root, "website": website, "website_name": website_name}
         facts = run_client(plan)
 
@@ -223,7 +222,7 @@ def main():
     finally:
         if root:
             bob.call("space.archive", {"node": root})
-        for p in (bob, carla, eve):
+        for p in (bob, carla, dan):
             p.logout()
     ok = sum(1 for r in results if r["ok"])
     with open(os.path.join(b.HOME, "state", "requests-last.json"), "w") as f:

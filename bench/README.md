@@ -88,11 +88,11 @@ The daemon compares the OpenFGA tuples with Postgres every night (`[authz] compa
 The encrypted part runs in a `node:24-bookworm-slim` container (host network) with matrix-js-sdk 45.2.0 and its Rust
 crypto, the code Element Web runs; it is installed once into `<home>/state/requests-client` (root only), where the
 recovery keys of the test accounts' identities are kept between runs (never in the repository). Bob owns the run's
-tree (Req > Website); Carla and Eve have no role there. **Q1** `!secure` gives the encrypted command room, created by
+tree (Req > Website); Carla and Dan have no role there. **Q1** `!secure` gives the encrypted command room, created by
 `@stroma_device` (MSC4190), rotation after every message; **Q2** Bob's device cross-signed; **Q3-Q4** Bob verifies
 Stroma by emojis, confirmed on `/_stroma/verify` (HTTPS), Stroma then holds his identity as verified; **Q5** a request
 from his verified device runs (by space name); **Q6** the same request ID twice runs once; **Q7** a device he did not
-sign is refused; **Q8** a key Stroma only got by import is refused; **Q9-Q10** Eve confirming through Matrix only stays
+sign is refused; **Q8** a key Stroma only got by import is refused; **Q9-Q10** Dan confirming through Matrix only stays
 unverified and refused, "They don't match" cancels; **Q11** Bob vouches for Carla (a wrong key refused); **Q12** Carla,
 verified, without a role: refused by the model with the reason; **Q13** Carla's identity reset: refused; **Q14** `!vouch`
 in the unencrypted direct message denied (device-only); **Q15** journal lines in the spaces' rooms without the input;
@@ -117,7 +117,8 @@ a device of Alice she did not verify: refused (`device_unsigned`); **P6** Alice 
 **P7** Bob told; **P8** the rename: Alice reminded; **P9** the rename expires, Bob told, a late yes refused; **P10** the
 test flow's decision refused, the wait cancelled; **P11** Alice archives without waiting; **P12-P14** `held_calls`,
 `held_log` and `action_calls` in Postgres; **P15** the dry run says held and who is asked; **P16** the decision's
-line in Dupont's room. At the end Eve's identity is reset and Stroma forgets it (REQUESTS expects her unverified).
+line in Dupont's room. Eve stays vouched for between runs: she is the bench's agent for people testing by hand (since stroma-06 the
+REQUESTS series uses Dan, never verified, for Q9).
 Result in `<home>/state/approval-last.json`; the last line is `RESUME APPROVAL: n/m ok`.
 
 For people testing by hand in Element: archiving by a member waits 7 days unless an owner replies; renaming waits

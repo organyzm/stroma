@@ -2,7 +2,7 @@
 // REQUESTS and APPROVAL series, encrypted part (stroma-05, stroma-06): a Matrix client with end-to-end encryption
 // (matrix-js-sdk with its Rust crypto, the code Element Web runs) acting as the test accounts against the bench.
 // Started by requests.py / approval.py in a node container (host network); prints one JSON line per check, then
-// {"facts": …}. PLAN.mode: "requests" (Bob, Carla, Eve) or "approval" (Alice, Bob, Eve).
+// {"facts": …}. PLAN.mode: "requests" (Bob, Carla, Dan) or "approval" (Alice, Bob, Eve).
 // Inputs (environment): DOMAIN, RUN, VERIFY_CODE, PASSWORD_<USER>, PLAN (JSON from the series: rooms, nodes),
 // STATE (directory kept between runs, root only: the recovery keys of the test accounts' identities).
 import * as fs from "node:fs";
@@ -253,22 +253,21 @@ async function requestsScenario() {
   check("Q8", "a request whose key Stroma only got by import (signed device, key withheld, then imported on the page) is refused (key_imported)",
     imp.status === 200 && imported?.status === "refused" && imported?.code === "key_imported", { imp: imp.json, imported });
 
-  // ---- Eve: never verified by a human on the page.
-  const eve = await login("eve", "E1");
-  await identity(eve, "eve");
-  // An APPROVAL run that stopped half-way may have left Eve vouched for: a new identity, never verified.
-  if ((await stromaSees(eve.getUserId())).verified === true) await identity(eve, "eve", { reset: true });
-  await join(eve, R.eve);
+  // ---- Dan: never verified by a human on the page (stroma-06: Dan, not Eve, whom the APPROVAL series keeps
+  // vouched for as the bench's agent).
+  const dan = await login("dan", "D1");
+  await identity(dan, "dan");
+  await join(dan, R.dan);
   await sleep(3000);
-  const before = await ask(eve, R.eve, "create organization Eve " + RUN);
-  const es = await sas(eve, R.eve, { confirmOnPage: false, waitMs: 8000 });
-  await eve.sendMessage(R.eve, { msgtype: "m.text", body: "they match, ok" });
+  const before = await ask(dan, R.dan, "create organization Dan " + RUN);
+  const es = await sas(dan, R.dan, { confirmOnPage: false, waitMs: 8000 });
+  await dan.sendMessage(R.dan, { msgtype: "m.text", body: "they match, ok" });
   await sleep(3000);
-  const after = await ask(eve, R.eve, "create organization Eve " + RUN);
-  const eveSeen = await stromaSees(eve.getUserId());
-  check("Q9", "Eve confirms the emojis on her side and says so through Matrix: nothing on the page, identity not verified, request refused",
-    ["identity_unverified", "device_unsigned"].includes(before.answer?.code) && es.result !== "ok" && after.answer?.code === "identity_unverified" && eveSeen.verified === false,
-    { before: before.answer, es, after: after.answer, eveSeen });
+  const after = await ask(dan, R.dan, "create organization Dan " + RUN);
+  const danSeen = await stromaSees(dan.getUserId());
+  check("Q9", "Dan confirms the emojis on his side and says so through Matrix: nothing on the page, identity not verified, request refused",
+    ["identity_unverified", "device_unsigned"].includes(before.answer?.code) && es.result !== "ok" && after.answer?.code === "identity_unverified" && danSeen.verified === false,
+    { before: before.answer, es, after: after.answer, danSeen });
   const mismatch = await page("/flows/" + encodeURIComponent(es.flow) + "/mismatch", "POST");
   check("Q10", "the page's \"They don't match\" cancels the verification", mismatch.status === 200 || mismatch.status === 409, mismatch);
 
@@ -434,8 +433,6 @@ async function approvalScenario() {
   check("P11", "Alice (already manage) archives from her device: done at once, nobody asked",
     direct.answer?.status === "done", direct.answer);
 
-  // Leave Eve as the REQUESTS series expects her: a new identity that Stroma never verified.
-  await identity(eve, "eve", { reset: true });
 }
 
 try {
