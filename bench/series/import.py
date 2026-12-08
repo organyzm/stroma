@@ -44,6 +44,10 @@ SECRET = "S3cret-%s" % RUN
 # other kinds names its own in config/import.json, {"kinds": {"task": "action", "folder": "project"}} (oz-stroma-03).
 _IMPORT_CONF = os.path.join(b.BENCH, "config", "import.json")
 KINDS = json.load(open(_IMPORT_CONF)).get("kinds", {}) if os.path.exists(_IMPORT_CONF) else {}
+# The capability whose space account the file carries (X8): the bench's mail (smtp_url) unless the overlay names one of
+# its own, {"account": {"capability": "ai", "field": "api_key"}} (oz-stroma-04: Organyzm's mail has no account).
+ACCOUNT = (json.load(open(_IMPORT_CONF)).get("account") if os.path.exists(_IMPORT_CONF) else None) or \
+    {"capability": "mail", "field": "smtp_url"}
 
 
 def kind(name):
@@ -116,7 +120,7 @@ def file_of(org, disc, team, account_room, alice, bob):
     nodes = [
         {"id": ids["org"], "name": "Import Org %s" % RUN, "kind": kind("organization"), "room": org, "origin": "created",
          "roles": {alice.id: "owner", bob.id: "member"}, "visibility": "private",
-         "capabilities": [{"capability": "mail"}]},
+         "capabilities": [{"capability": ACCOUNT["capability"]}]},
         {"id": ids["disc"], "name": "Discussion %s" % RUN, "kind": kind("task"), "parents": [ids["org"]], "room": disc},
         {"id": ids["team"], "name": "Equipe Alice %s" % RUN, "kind": kind("team"), "parents": [ids["org"]], "room": team,
          "origin": "adopted"},
@@ -125,8 +129,9 @@ def file_of(org, disc, team, account_room, alice, bob):
         parent = ids["org"] if n % 2 else ids["team"]
         nodes.append({"id": "fi%su%02d" % (RUN, n), "name": "Dossier %02d" % n, "kind": kind("folder"), "parents": [parent]})
     doc = {"format": "stroma.import.v1", "source": "import series %s" % RUN, "nodes": nodes,
-           "accounts": [{"capability": "mail", "space": ids["org"],
-                         "fields": {"smtp_url": "smtp://bench:%s@%s-mailpit:1025" % (SECRET, b.CONF["STROMA_BENCH_NAME"])}}],
+           "accounts": [{"capability": ACCOUNT["capability"], "space": ids["org"],
+                         "fields": {ACCOUNT["field"]: "smtp://bench:%s@%s-mailpit:1025" % (SECRET, b.CONF["STROMA_BENCH_NAME"])
+                                    if ACCOUNT["field"] == "smtp_url" else "key-%s" % SECRET}}],
            "command_rooms": [{"room": account_room, "user": alice.id}]}
     return doc, ids
 
@@ -227,10 +232,11 @@ def main():
     in_calls = count("SELECT count(*) FROM action_calls WHERE input::text LIKE %s OR coalesce(output::text, '') LIKE %s"
                      % (b.q("%" + SECRET + "%"), b.q("%" + SECRET + "%")))
     sealed = b.sql("SELECT array_to_string(fields, ',') FROM capability_secrets WHERE scope = 'space' AND owner = %s "
-                   "AND capability = 'mail'" % b.q(keys.get(ids["org"]) or ""))
+                   "AND capability = %s" % (b.q(keys.get(ids["org"]) or ""), b.q(ACCOUNT["capability"])))
     logs = b.dc("logs", "--no-color", "--since", "15m", "stroma").stdout
-    check("X8", "the mailbox sealed (field names only: smtp_url), its value in no journal entry nor log",
-          in_calls == 0 and sealed == "smtp_url" and SECRET not in logs, (in_calls, sealed, SECRET in logs))
+    check("X8", "the account of %s sealed (field names only: %s), its value in no journal entry nor log"
+          % (ACCOUNT["capability"], ACCOUNT["field"]),
+          in_calls == 0 and sealed == ACCOUNT["field"] and SECRET not in logs, (in_calls, sealed, SECRET in logs))
 
     # X9: Alice's account room answers.
     helped = g.ask(alice, account_room, "!help", "space.create", 60)

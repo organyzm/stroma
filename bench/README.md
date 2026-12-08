@@ -277,7 +277,7 @@ What an overlay may hold:
 | `config/model.yaml` | the daemon's model (`[authz] model`), kinds included |
 | `config/model.tests.yaml` | the tests of that model, played by the MODEL series |
 | `config/stroma.patch.toml` | settings laid over the rendered `stroma.toml`, table by table, one line per key (`${NAME}` rendered first; `scripts/toml_patch.py`) |
-| `config/import.json` | `{"kinds": {"task": "action", "folder": "project"}}`: the kinds the IMPORT series' files use, in that model's words |
+| `config/import.json` | `{"kinds": {"task": "action", "folder": "project"}}`: the kinds the IMPORT series' files use, in that model's words; `"account": {"capability": "ai", "field": "api_key"}`: the space account its file carries (default the bench's mail, `smtp_url`) |
 | `compose.overlay.yaml` | services of the developer's own (their capabilities, the fakes those talk to), merged with `compose.yaml` by every `docker compose` of the bench, restarted after each deployment; their data under `<home>/data/overlay` (erased by a reset) |
 | `config/capabilities.toml` | the developer's capabilities: `[[capability]]` with `manifest` (relative to `bench/`), `url` (where the daemon calls it), `public_url` (optional); each gets a signing secret (`<home>/run/capabilities/<name>/signing_secret` for its container), its manifest and its `[[capabilities.services]]` entry; a bench capability of the same name (e.g. `mail`) gives way (`scripts/overlay_capabilities.py`) |
 | `hooks/before-up.sh`, `hooks/after-up.sh` | sourced by `install.sh` before the stack starts and once it is up (the variables and functions of `scripts/common.sh`): data directories, accounts or tokens of the developer's services |
