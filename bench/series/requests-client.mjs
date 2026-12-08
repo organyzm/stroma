@@ -607,9 +607,11 @@ async function deviceScenario() {
   const w = await warm(c, room);
   check("D1", user + "'s device signs in, is verified and answered in the command room", w?.status === "read", { v, w });
   let last = { ready: w?.status === "read" };
+  facts.steps = 0;
   for (let i = 0; i < 100; i++) {
     const step = await phase("step", last);
     if (!step || step.end) break;
+    facts.steps += 1;
     try {
       if (step.request) {
         const id = "device-" + RUN + "-" + i;
