@@ -10,6 +10,8 @@ actions:
   space.rename: {node: contribute}
   space.set_kind: {node: contribute}
 approvals:
+  # A crew member proposes a role (ask: propose, oz-stroma-02); someone who may grant approves.
+  role.grant: {by: grant, ask: propose}
   # The default flow (stroma/default/approval): ask the owners, remind after 48 h, expire after 7 days.
   space.archive: {by: manage}
   # The same flow with delays of seconds: the series sees the reminder and the expiry without waiting days.
@@ -19,3 +21,37 @@ approvals:
 # Only from a checked device (stroma-08, WIDGETS series): asked from a widget or the API, it waits for the person's
 # confirmation from their own verified device.
 device: [space.set_visibility]
+
+# oz-stroma-02 (SOCLE series), without changing what the other series see:
+# - a role `crew` that holds on its node only (scope: here) and may propose roles (ask: propose),
+#   an owner approves and the grant runs with her authority;
+# - entries (joins): guest taken at once, crew on request, on internal spaces;
+# - the kinds: Organyzm's, plus `circle` (rooms invite only the roles given there: members: here; created by who
+#   manages the parent) and `lobby` (one per organisation, never archived nor moved).
+roles:
+  crew:
+    summary: Works in this space only (not below it); may propose people.
+    includes: [guest]
+    scope: here
+  owner:
+    includes: [crew]
+permissions:
+  contribute: [crew]
+  propose: [crew]
+joins:
+  guest: {mode: open}
+  crew: {mode: request}
+kinds:
+  name: stroma-bench
+  version: 1
+  description: Organyzm's kinds (kinds/organyzm.yaml) plus circle and lobby (SOCLE series).
+  kinds:
+    organization: {label: Organisation, room: space, hydrate: always, root: true, children: [general, team, folder, project, task, circle, lobby], encrypted: false}
+    general: {label: General, room: space, hydrate: always, children: [folder, project, task], encrypted: false}
+    team: {label: Team, room: space, hydrate: always, children: [team, folder, project, task], encrypted: false}
+    folder: {label: Folder, room: space, hydrate: never, children: [folder, team, project, task], encrypted: false}
+    project: {label: Project, room: space, hydrate: always, children: [project, deliverable, task], encrypted: false}
+    deliverable: {label: Deliverable, room: space, hydrate: on_demand, children: [deliverable, task], encrypted: false}
+    task: {label: Task, room: room, hydrate: on_demand, children: [task], encrypted: false}
+    circle: {label: Circle, room: space, hydrate: always, children: [circle, project, task], encrypted: false, members: here, create: manage}
+    lobby: {label: Lobby, room: space, hydrate: never, children: [task], encrypted: false, unique: true, archive: false, move: false}

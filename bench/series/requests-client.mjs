@@ -512,6 +512,30 @@ async function widgetsScenario() {
     { av, warmA, sol: sol?.content, yesA });
 }
 
+// SOCLE series (oz-stroma-02): Alice, verified, opens Web to the members of the run's root (space.set_visibility is
+// device-only in the bench model), then approves from her device what the series proposed meanwhile (a role proposed
+// by a crew member, an entry on request).
+async function socleScenario() {
+  const alice = await login("alice", "A1");
+  await identity(alice, "alice");
+  await join(alice, R.alice);
+  const av = await ensureVerified(alice, R.alice);
+  await sleep(3000);
+  const warmA = await warm(alice, R.alice);
+  const vid = "vis-" + RUN;
+  await structured(alice, R.alice, ".request.v1", { id: vid, action: "space.set_visibility",
+    input: { node: PLAN.internal, visibility: "internal" } }, "space.set_visibility");
+  facts.visibility = await answer(alice, R.alice, vid);
+  facts.verified = { av, warm: warmA?.status };
+  const p = await phase("visible", { visibility: facts.visibility });
+  facts.approved = {};
+  for (const call of p.calls ?? []) {
+    const sol = await stromaAbout(alice, R.alice, call, "solicit", 90000).catch(() => null);
+    const yes = sol ? await reply(alice, R.alice, sol.event_id, "oui") : null;
+    facts.approved[call] = yes ? await answer(alice, R.alice, yes, 90000) : { solicited: false };
+  }
+}
+
 // MCP series (stroma-10): Bob delegates to his agent Eve from his verified device, approves what she asks outside the
 // delegation, revokes it, delegates again for a few seconds. The series (mcp.py) drives Eve's MCP client at each phase.
 async function phase(name, data) {
@@ -570,6 +594,7 @@ try {
   else if (PLAN.mode === "mcp") await mcpScenario();
   else if (PLAN.mode === "capabilities") await capabilitiesScenario();
   else if (PLAN.mode === "widgets") await widgetsScenario();
+  else if (PLAN.mode === "socle") await socleScenario();
   else await requestsScenario();
   out({ facts });
 } catch (e) {

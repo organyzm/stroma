@@ -42,7 +42,7 @@ Every command holds its bench's lock (one run at a time on that bench; another b
 - `bench/run.sh`: the BENCH series only; `bench/run.sh --series graph` the GRAPH series, `--series authz` the
   AUTHZ and ROOMS series, `--series requests` the REQUESTS series, `--series approval` the APPROVAL series,
   `--series capabilities` the CAPABILITIES series, `--series widgets` the WIDGETS series (needs `node` and `chromium` on the
-  operations machine), `--series sdk` the SDK series, `--series mcp` the MCP series, `--series import` the IMPORT series (only
+  operations machine), `--series sdk` the SDK series, `--series mcp` the MCP series, `--series socle` the SOCLE series, `--series import` the IMPORT series (only
   on a bench whose Stroma account is a MAS account, `oz-stroma.conf`), `--series all` all of them (IMPORT included where it
   applies).
 - `bench/reset.sh`: erase the bench's data (rooms, events, Stroma's inbox) and install it again;
@@ -143,6 +143,26 @@ Result in `<home>/state/approval-last.json`; the last line is `RESUME APPROVAL: 
 
 For people testing by hand in Element: archiving by a member waits 7 days unless an owner replies; renaming waits
 75 seconds (bench delays).
+
+## SOCLE series (`series/socle.py`, oz-stroma-02)
+
+The generic rules an organisation like Organyzm needs, with the bench model (`bench/config/model.yaml`, which adds to
+what the other series see only: a role `crew` of `scope: here` that may propose roles, `role.grant: {by: grant, ask:
+propose}`, entries `joins: {guest: open, crew: request}`, and the kinds `circle`, `members: here` and `create: manage`,
+and `lobby`, unique, never archived nor moved). Alice owns Acme > Web (team) > Clients > Dupont, Ops (team), Circle
+(circle), Lobby (lobby). **S1** Bob, crew of Web, creates in Web, refused in Dupont below ("holds there only"); **S2** in
+Circle's room only the roles given on Circle are invited (Bob), not Carla (member of Acme) nor Alice (owner); **S3** Alice is
+at level 50 there all the same (D69); **S4** Carla enters Circle with `space.join`, Dan (no role) is refused; **S5** Carla
+may not create a circle (`create: manage`); **S6** a second lobby, archiving or moving it: refused (`unique_kind`,
+`kind_fixed`); **S7** Alice makes Web internal from her verified device (the client of the REQUESTS series in mode
+`socle`); **S8** Bob proposes Dan as crew of Circle: held (202), as owner: refused; **S9** Dan takes guest on Web at once,
+asks crew there (held), refused on a private space; **S10** Alice approves both from her device: they run with her
+authority (`authority` in the held call's output); **S11** Dan is then invited to Circle's room; **S12** `stroma authz
+compare`: 0 differences; **S13** refusals journaled. Result in `<home>/state/socle-last.json`; the last line is
+`RESUME SOCLE: n/m ok`.
+
+For people testing by hand in Element: `!grant <Web> @bob:… crew`, then Bob writes in Web but not below it; Bob's
+`!role.grant node=<Circle> user=@dan:… role=crew` waits for an owner (`oui` from her verified device).
 
 ## CAPABILITIES series (`series/capabilities.py`, stroma-07)
 
