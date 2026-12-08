@@ -281,12 +281,9 @@ impl Answer {
     /// The content of the notice (text, HTML and the structured response),
     /// cut to [`ANSWER_MAX_BYTES`] (the HTML dropped then).
     pub fn content(&self) -> Value {
+        // Cut from the whole text (not from the notice, which may be cut already).
         let mut c = self.reply.content();
-        let body = c
-            .get("body")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_owned();
+        let body = self.reply.body.clone();
         if body.len() > ANSWER_MAX_BYTES {
             let mut cut = ANSWER_MAX_BYTES;
             while !body.is_char_boundary(cut) {
