@@ -53,13 +53,15 @@ change in a room Stroma created is corrected; one in an adopted room is reported
 
 ## Upgrades
 
-1. Build the new image (`docker build -f deploy/Dockerfile -t stroma-daemon .` at the new version).
+1. Pull the new image (`docker pull ghcr.io/organyzm/stroma:<version>`, then change the tag in `compose.yaml`), or build
+   it from the source at that version (`docker build -f deploy/Dockerfile -t stroma-daemon .`). Read the
+   [CHANGELOG](../CHANGELOG.md) first.
 2. Back up Postgres.
 3. `docker compose up -d stroma`: migrations run at start-up, in order, once.
 
 The API keeps its routes within a version (`/_stroma/v1`; `/_stroma/v0` is an alias kept for URLs already handed
-out). The event namespace (`EVENT_NS`, `me.organyzm.stroma` today) may be renamed once before the first public
-release: until then, treat state events as internal ([events](events.md)).
+out). The event namespace (`EVENT_NS`, `me.organyzm.stroma`) is kept in 0.1 and may be renamed once before 1.0, with a
+migration: until then, treat state events as internal ([events](events.md)).
 
 ## Accounts, tokens, capabilities
 

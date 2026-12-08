@@ -56,7 +56,7 @@ The API answers cross-origin calls (CORS) from the widgets' origins, taken from 
 `[api] cors_origins`; any other origin gets no CORS header. Sessions are bearer tokens in the widget's memory, never
 cookies. The widget SDK is served to any origin at `/_stroma/v0/widgets/sdk/index.js` (public code).
 
-## @stroma/widget-sdk
+## @matrix-stroma/widget-sdk
 
 `widgets/sdk` (Apache-2.0, one ES module, no dependency; [README](../widgets/sdk/README.md)):
 

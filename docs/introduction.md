@@ -48,5 +48,5 @@ with any homeserver that supports application services and room version 12 (Syna
 ## Where to go next
 
 - Install: [the installation guide](install.md), or [tutorial 1](tutorials/01-install.md) on a throwaway homeserver.
-- Build on it: the [API and command line](api.md), [`@stroma/sdk`](../sdk/README.md), [capabilities](capabilities.md).
+- Build on it: the [API and command line](api.md), [`@matrix-stroma/sdk`](../sdk/README.md), [capabilities](capabilities.md).
 - Before production: [security and its limits](security.md), [operations](operations.md).

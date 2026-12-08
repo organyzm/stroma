@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// tickets: a Stroma capability written with @stroma/sdk. "Open a ticket" creates a task space under the space it is
+// tickets: a Stroma capability written with @matrix-stroma/sdk. "Open a ticket" creates a task space under the space it is
 // asked in, through Stroma's API, as the person who asked (the call's bounded token): Stroma checks that call again.
-import { capability, fail } from "@stroma/sdk";
+import { capability, fail } from "@matrix-stroma/sdk";
 
 let opened = 0;
 const archived: string[] = [];

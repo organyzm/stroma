@@ -5,15 +5,15 @@ of the homeserver. You add three things: Postgres, the daemon `stroma-daemon`, a
 homeserver loads. This page installs them with Docker Compose; [tutorial 1](tutorials/01-install.md) follows it step by
 step on a throwaway homeserver, with the exact commands.
 
-> Status: Stroma is not published yet (no package, no image on a public registry). You build the image from the
-> source repository; [@stroma/sdk](../sdk) is installed from the same repository.
+> Version 0.1.0, early development: read [security and its limits](security.md) first. The image is
+> `ghcr.io/organyzm/stroma:0.1.0`; the TypeScript SDK is on npm, [`@matrix-stroma/sdk`](../sdk).
 
 ## What you need
 
 | | |
 |---|---|
 | A homeserver | Synapse 1.164 or later (tested). Room version 12 is required. Conduit forks and Dendrite: below. |
-| Docker with Compose v2 and BuildKit | the image is built from `deploy/Dockerfile` (a release build: count 10 to 30 minutes and 4 GB of disk) |
+| Docker with Compose v2 | the image `ghcr.io/organyzm/stroma` (linux/amd64); building it yourself from `deploy/Dockerfile` needs BuildKit, 10 to 30 minutes and 4 GB of disk |
 | Postgres 14 or later | the source of truth; the compose file below runs one |
 | A public HTTPS host for `/_stroma/` | only for browsers (widgets), MCP clients and capabilities' call-backs; a local trial works on loopback |
 
@@ -23,12 +23,15 @@ Choose two names first:
 - **`homeserver_url`**: where the daemon reaches the homeserver's client API (`https://matrix.acme.example`, or a
   private address such as `http://synapse:8008`). The two are independent: delegated setups work.
 
-## 1. Build the image
+## 1. The image and the example files
 
 ```bash
-git clone https://github.com/organyzm/stroma.git && cd stroma
-docker build -f deploy/Dockerfile -t stroma-daemon .
+docker pull ghcr.io/organyzm/stroma:0.1.0
+git clone --branch v0.1.0 https://github.com/organyzm/stroma.git   # deploy/compose.example.yaml, deploy/stroma.example.toml
 ```
+
+Or build the image from the source: `docker build -f deploy/Dockerfile -t stroma-daemon .` in the clone (then use
+`image: stroma-daemon` in the compose file).
 
 The image holds `stroma-daemon` (the entry point) and `stroma` (the command line), and runs as uid 10001.
 
@@ -188,6 +191,26 @@ See [requests](requests.md) and [security](security.md).
 With MAS, people sign in to Element through MAS; nothing changes for Stroma, which checks their OpenID tokens with the
 homeserver. For MCP clients signing in with a browser, make Stroma a static client of MAS (`[mcp.mas]`,
 [mcp.md](mcp.md)).
+
+### Approvals
+
+`[approval]` sets the flows, their delays and `identity`: by default a decision comes from a device Stroma
+**verified**; `identity = "tofu"` accepts the identity pinned on the person's first encrypted request, for deployments
+without an operator to verify every person (a vouch still needs a verified identity). See [approval](approval.md).
+
+### Invitations by e-mail
+
+`member.invite` sends a one-time link through a capability action of yours (an e-mail capability), as the person who
+invites; without `[invitations]` it is refused:
+
+```toml
+[invitations]
+send = "mail.send"                                   # the capability action that sends the e-mail
+link = "https://app.acme.example/invite/{token}"     # your application's page; it calls member.accept
+ttl_days = 14
+```
+
+The capability must be enabled where people invite ([authorization](authz.md#the-model)).
 
 ### Capabilities
 

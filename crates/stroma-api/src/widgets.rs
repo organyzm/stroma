@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! The "Tree" widget (`widgets/tree/`) and the widget SDK (`widgets/sdk/`,
-//! `@stroma/widget-sdk`), embedded in the binary and served at
+//! `@matrix-stroma/widget-sdk`), embedded in the binary and served at
 //! `/_stroma/v0/widgets/tree/…` and `/_stroma/v0/widgets/sdk/…`. The Tree is
 //! on the API's origin (no CORS); the SDK is public code that the widgets of
 //! capabilities, on their own origins, import as a module: it is served to any

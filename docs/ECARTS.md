@@ -32,7 +32,7 @@ before any code. Each line: what changed, why, and where it is decided.
 ## Repository-level (stroma-01)
 
 - **Capabilities are HTTP services**, declared by a manifest and called by Stroma's HTTP executor;
-  `@stroma/sdk` helps serve them in TypeScript. The brief loaded TypeScript files into Stroma.
+  `@matrix-stroma/sdk` helps serve them in TypeScript. The brief loaded TypeScript files into Stroma.
 - **HTTP API is `/_stroma/v0`** (versioned from the first route), not `/_stroma/v1`.
 - **Daemon configuration is TOML** (`deploy/stroma.example.toml`), not `stroma.config.ts`.
 - **`stroma-store` depends on `stroma-graph`** (it implements the graph's store port); the rule
@@ -324,7 +324,7 @@ before any code. Each line: what changed, why, and where it is decided.
   tutorials, security and its limits, operations, the cold install trial.
 - **Tutorials use the `organyzm` kind set** (organization, folder, project, deliverable, task) shipped with Stroma; the
   README's `client` kind stays an illustration of a model of one's own.
-- **`@stroma/sdk` is built from the repository** until it is published (part B): `file:` dependency on `sdk/` after
+- **`@matrix-stroma/sdk` was built from the repository** until part B published it: `file:` dependency on `sdk/` after
   `npm run build`.
 - **`GET /_stroma/v1/delegations`** answers `{given, received}` for the signed-in account (live ones, `all=true` for the
   ended ones too), served by stroma-mcp under the API's prefixes whenever delegations exist (with or without the MCP
@@ -334,8 +334,24 @@ before any code. Each line: what changed, why, and where it is decided.
   machine (no spending); the device confirmation and approvals were left to the bench's scripted client. It found three
   defects of code (the SDK's bin through a link, the crypto store's volume ownership, `stroma install`'s names) and seven
   of documentation ([cold-install-trial.md](cold-install-trial.md)).
-- **Not done (part B, waiting for Julien)**: the definitive namespace (`EVENT_NS`), the public repository, npm packages
-  under `@stroma`, public images, version 0.1; Stroma creating its agent accounts, Client ID Metadata Documents.
+- **Not done in part A** (done in part B, below): the public repository, npm packages, public images, version 0.1.
+  Still not done: the definitive namespace (`EVENT_NS`), Stroma creating its agent accounts, Client ID Metadata
+  Documents.
+
+## Publication of 0.1.0 (stroma-12, part B)
+
+- **No domain, no definitive namespace**: `EVENT_NS` stays `me.organyzm.stroma` in 0.1 (a domain costs; it may be
+  renamed once before 1.0, with a migration of state events).
+- **npm scope `@matrix-stroma`**, not `@stroma` (taken on npm): `@matrix-stroma/sdk` and `@matrix-stroma/widget-sdk`.
+  The Tree widget's package (`@matrix-stroma/widget-tree`) stays private: Stroma serves it.
+- **The SDK depends on the widget SDK by path in the repository** (`file:../widgets/sdk`, so tests always run the code
+  next to it); `ci/npm-publish.sh` publishes the widget SDK, then a staged copy of the built SDK whose dependency
+  names the widget SDK's version (`^0.1.0`). Published from the maintainers' machine, without provenance (only a CI
+  publication can attest it).
+- **The image is `ghcr.io/organyzm/stroma`** (`0.1.0` and `latest`, linux/amd64), built from `deploy/Dockerfile` by
+  the workflow `.github/workflows/release.yml` when a tag `v*` is pushed (the workflow's own token writes packages;
+  the maintainers' GitHub App may not), not on the bench server.
+- **The SDKs carry their own `LICENSE`** (a copy of `LICENSE-APACHE`) so that the npm packages hold their license.
 
 ## What an organisation needs (oz-stroma-02, Organyzm on Stroma)
 

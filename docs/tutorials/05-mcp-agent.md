@@ -139,7 +139,7 @@ encrypted command room. He verifies Stroma once (Verify on the member Stroma: th
 `approve` to Stroma's message asking him to confirm. Or his own client sends the grant directly from his device:
 
 ```ts
-import { commandRoom, fromMatrixJs } from "@stroma/sdk";
+import { commandRoom, fromMatrixJs } from "@matrix-stroma/sdk";
 tom.withDevice(commandRoom({ client: fromMatrixJs(matrixClient), room: commandRoomId, ns: event_ns,
                              stroma: "@stroma_device:acme.test" }));
 await tom.delegations.grant("@stroma_agent_claude:acme.test", redesign, ["quotes.draft", "space.create"], { duration: "8h" });

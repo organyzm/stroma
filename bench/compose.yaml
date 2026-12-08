@@ -162,7 +162,7 @@ services:
     mem_limit: 64m
     networks: [bench]
 
-  # A capability written with @stroma/sdk (stroma-09, SDK series): examples/capabilities/tickets, run by Node from its
+  # A capability written with @matrix-stroma/sdk (stroma-09, SDK series): examples/capabilities/tickets, run by Node from its
   # TypeScript sources (the SDK linked from the copied repository by install.sh). Bench network only, no port: the series
   # reaches it with docker compose exec.
   capability-tickets:

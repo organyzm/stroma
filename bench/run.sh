@@ -12,7 +12,7 @@
 #                approval = series/approval.py, stroma-06; capabilities = series/capabilities.py, stroma-07;
 #                widgets = series/widgets.py on the server around series/widgets-browser.mjs here, with the local
 #                headless Chromium, stroma-08; STROMA_WIDGETS_SHOTS=<dir> keeps its screenshots; sdk = series/sdk.py,
-#                a third-party script and a capability written with @stroma/sdk, the CLI, stroma-09; import = series/import.py,
+#                a third-party script and a capability written with @matrix-stroma/sdk, the CLI, stroma-09; import = series/import.py,
 #                `stroma import` of an organisation made by Stroma's MAS account, oz-stroma-01: only on a bench whose conf
 #                sets STROMA_SENDER_MAS=1 (oz-stroma.conf), where `all` includes it; mcp = series/mcp.py, a scripted MCP client
 #                as Bob's agent Eve, OAuth through MAS, delegations, stroma-10; socle = series/socle.py, scope here,

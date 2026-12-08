@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { manifest, serve, sign } from "@stroma/sdk";
+import { manifest, serve, sign } from "@matrix-stroma/sdk";
 import tickets from "./capability.ts";
 
 test("capability.toml is the definition's manifest (npm run manifest)", () => {

@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// The SDK series' third-party script (stroma-09): written with @stroma/sdk only, as a developer would. It replays the
+// The SDK series' third-party script (stroma-09): written with @matrix-stroma/sdk only, as a developer would. It replays the
 // README's Acme quickstart (build the organisation, roles, who can do what, an approval, reorganise) and uses the
 // tickets capability (examples/capabilities/tickets, written with capability() and serve()). Run by series/sdk.py in a
 // node container on the bench server (host network): node --conditions=stroma-source sdk-client.mts
 // Prints one JSON line per check ({code, label, ok, detail}) and a last line {facts}.
-import { StromaError, signInWithPassword } from "@stroma/sdk";
-import type { Stroma } from "@stroma/sdk";
+import { StromaError, signInWithPassword } from "@matrix-stroma/sdk";
+import type { Stroma } from "@matrix-stroma/sdk";
 
 const PLAN = JSON.parse(process.env.PLAN ?? "{}") as {
   run: string; domain: string; api: string; public: string; homeserver: string; mailpit_host: string;
@@ -48,7 +48,7 @@ async function main() {
     const v = await l.version();
     const pub = (await (await fetch(`${PLAN.public}/_stroma/v1/version`)).json()) as { api?: string };
     const me = await l.whoami();
-    check("S1", "three people sign in with @stroma/sdk (password through MAS, then an OpenID token of their homeserver): " +
+    check("S1", "three people sign in with @matrix-stroma/sdk (password through MAS, then an OpenID token of their homeserver): " +
       "API version 1, here and through Traefik", l.userId === id("alice") && tom.userId === id("bob") && v.api === "1"
       && pub.api === "1" && me.kind === "person" && Boolean(v.event_ns), { v, pub, me });
 

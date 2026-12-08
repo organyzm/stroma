@@ -3,7 +3,7 @@
 Served by `stroma-daemon` (same listener as the application-service routes). Description (OpenAPI 3.1, with the shape
 of every answer): `GET /_stroma/v1/openapi.json`, kept in the repository as [`openapi-v1.json`](openapi-v1.json) (a test
 checks both agree). Action inputs: `schemas/actions/` (also `GET /_stroma/v1/actions`). Clients:
-[`@stroma/sdk`](../sdk) (TypeScript, typed from this description) and `stroma` (the command line, below).
+[`@matrix-stroma/sdk`](../sdk) (TypeScript, typed from this description) and `stroma` (the command line, below).
 
 **Versions.** `/_stroma/v1` is the stable API (stroma-09). `/_stroma/v0` answers the same routes, as an alias kept while
 URLs already handed out use it: the widgets' URLs in the rooms (`stroma_api`) and the OAuth redirect URI registered with

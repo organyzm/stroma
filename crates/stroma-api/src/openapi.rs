@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! `GET /_stroma/v1/openapi.json`: the description of the API (OpenAPI 3.1),
-//! with the shapes of its answers, from which `@stroma/sdk` generates its
+//! with the shapes of its answers, from which `@matrix-stroma/sdk` generates its
 //! types. Kept in the repository as `docs/openapi-v1.json` (a test checks
 //! both agree; `STROMA_WRITE_OPENAPI=1 cargo test -p stroma-api` rewrites it).
 //! Action inputs are described by the catalog (`GET /actions`,
@@ -348,7 +348,7 @@ fn ops() -> Vec<Op> {
             method: "get",
             path: "/widgets/sdk/{file}",
             auth: false,
-            summary: "The widget SDK, @stroma/widget-sdk (index.js, index.d.ts), to any origin",
+            summary: "The widget SDK, @matrix-stroma/widget-sdk (index.js, index.d.ts), to any origin",
             params: vec![("file", "path", s(), true)],
             body: None,
             responses: vec![("200", json!({ "description": "a file" }))],

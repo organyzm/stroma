@@ -1,4 +1,4 @@
-# tickets: a capability written with @stroma/sdk
+# tickets: a capability written with @matrix-stroma/sdk
 
 `tickets.open` opens a ticket: a task space under the space it is asked in, created **through Stroma's API, as the person
 who asked** (the call's bounded token: Stroma checks that call again against the model). `tickets.stats` says what the

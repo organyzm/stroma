@@ -1,0 +1,44 @@
+# Changelog
+
+All notable changes to Stroma. Versions follow [semantic versioning](https://semver.org/); before 1.0, a minor version
+may change formats, always with a migration and a note here.
+
+## 0.1.0 (2026-12-08)
+
+The first public release.
+
+### The daemon (`ghcr.io/organyzm/stroma:0.1.0`, AGPL-3.0-or-later)
+
+- **The tree of spaces** (`stroma-graph`): kinds, stable IDs, moves with a preview, several parents, archive, import of
+  existing rooms, stored in Postgres and projected onto Matrix spaces by the application service `@stroma` (no device);
+  a reconciler corrects drift.
+- **One write path** for every action, built-in or a capability's: catalog, input schema, kinds, the model's
+  Authorizer, Gates (device, delegation, capability, approval), executor, journal (refused calls too).
+- **Authorization model** in YAML (`stroma/default`, extensible): roles inherited down the tree or held `here` only,
+  visibility (`private`, `internal`, `public`), device-only actions, entries (`joins:`, `member.join`), kinds
+  (`members`, `unique`, `archive`, `move`, `create`, `share`, `redact`, `capabilities`), evaluated on Postgres or by
+  OpenFGA (compiled model, tuples writer, nightly comparison); room membership follows roles (`space.join` on demand).
+- **Requests the server cannot forge**: each person's encrypted command room with Stroma's device (MSC4190), checked by
+  rule R3; identities verified by emojis on `/_stroma/verify`, by a vouch, or pinned on first use (`tofu`).
+- **Human approval**: held calls, flows (`stroma.flow.v1`), reminders and deadlines, decisions from a verified device,
+  proposals (`ask`) that run with the approver's authority.
+- **Capabilities**: HTTP services in any language with a manifest; signed calls, sealed accounts (OAuth or secrets),
+  webhooks, widgets in rooms, a second target (`node[:permission]`) and private outputs.
+- **Invitations by e-mail** (`member.invite`, `member.accept`, `member.invite_resend`, `member.invite_revoke`) sent through
+  a capability; `space.describe` (the room's topic).
+- **Agents through MCP** (`/_stroma/mcp`, OAuth 2.1 with PKCE, token exchange of a Matrix OpenID token): delegations sent
+  from the person's device, every call authorized as the person; `GET /delegations`.
+- **HTTP API** `/_stroma/v1` (OpenAPI description in `docs/openapi-v1.json`), the `stroma` command line, the "Tree"
+  widget.
+
+### TypeScript (Apache-2.0)
+
+- `@matrix-stroma/sdk` 0.1.0: sign in (MAS, or an OpenID token of any homeserver), typed calls of the API and of every
+  action, requests from the person's device (`withDevice`, `commandRoom`), delegations, capabilities with
+  `capability()` and `serve()`, the `stroma-sdk` command (manifests, types of a running catalog).
+- `@matrix-stroma/widget-sdk` 0.1.0: a widget's identity, rights and calls inside a Matrix client.
+
+### Known limits
+
+Federation and encrypted rooms are designed for but not tested; no independent security review; the event namespace
+`me.organyzm.stroma` may be renamed once before 1.0. See [docs/security.md](docs/security.md) and the README's "Not yet".

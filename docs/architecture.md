@@ -47,15 +47,15 @@ crates/
                    OpenAPI description)
 kinds/           simple.yaml, organyzm.yaml
 schemas/         state events, actions, flows, API (Apache-2.0)
-widgets/tree/    "Tree" widget          widgets/sdk/ (@stroma/widget-sdk)
-sdk/             @stroma/sdk (TypeScript, Apache-2.0): client.ts (on the widget SDK's Session), generated.ts (from
+widgets/tree/    "Tree" widget          widgets/sdk/ (@matrix-stroma/widget-sdk)
+sdk/             @matrix-stroma/sdk (TypeScript, Apache-2.0): client.ts (on the widget SDK's Session), generated.ts (from
                  docs/openapi-v1.json and schemas/actions), capability.ts + serve.ts, device.ts, cli.ts (stroma-sdk)
 deploy/          daemon configuration, registration example
 bench/           end-to-end series (run on the VPS)
 docs/            architecture.md, events.md, api.md, ECARTS.md, adr/
 models/          default.yaml (stroma/default), default.tests.yaml, flows/approval.yaml
 examples/        capabilities/send-email (a capability in plain Python, the bench's mail), capabilities/tickets
-                 (TypeScript, @stroma/sdk, the SDK series)
+                 (TypeScript, @matrix-stroma/sdk, the SDK series)
 ci/              checks run by the CI (dependency direction, event namespace, npm packages)
 ```
 
@@ -67,8 +67,8 @@ Done (stroma-04): `stroma-authz`, the model and its two outputs (OpenFGA tuples,
 `authz.md`. Done (stroma-05): `stroma-requests`, requests from devices, see `requests.md`. Done (stroma-06): held calls in
 `stroma-actions` and `stroma-approval`, human approval, see `approval.md`. Done (stroma-07): `stroma-capabilities`, actions
 on the outside world served by signed HTTP endpoints, with their accounts, see `capabilities.md`. Done (stroma-08):
-`widgets/sdk` (`@stroma/widget-sdk`), the widgets of capabilities in the rooms, the Tree widget on the SDK, see
-`widgets.md`. Done (stroma-09): the stable API `/_stroma/v1` (`api.md`, `openapi-v1.json`), `sdk/` (`@stroma/sdk`) and
+`widgets/sdk` (`@matrix-stroma/widget-sdk`), the widgets of capabilities in the rooms, the Tree widget on the SDK, see
+`widgets.md`. Done (stroma-09): the stable API `/_stroma/v1` (`api.md`, `openapi-v1.json`), `sdk/` (`@matrix-stroma/sdk`) and
 the `stroma` command line. Done (oz-stroma-01): `stroma import`, an existing graph brought in at once, with aliases
 (former identifiers), see `migration.md`. Done (stroma-10): `stroma-mcp`, agents with their own accounts, delegations and
 their Gate, the MCP server on `/_stroma/mcp` and OAuth 2.1 for MCP clients, see `mcp.md`. Crates marked with a number are
@@ -200,7 +200,7 @@ model's `approvals:`. The daemon wires them in `wiring.rs`: `PgStore` for the st
 ## Rules that hold everywhere
 
 - **Event namespace**: `stroma_graph::ns::EVENT_NS` (`me.organyzm.stroma`) is the only place the
-  prefix is written (`ci/check-ns.sh`). It will be renamed before publication.
+  prefix is written (`ci/check-ns.sh`). It is kept in 0.1 and may be renamed once before 1.0 (with a migration of the state events).
 - **Federation-ready, not tested**: full Matrix IDs everywhere; a person's server is taken from
   their ID; people authenticate with an OpenID token verified against **their** homeserver; no
   server name outside the configuration; `homeserver_url` and `server_name` are independent.

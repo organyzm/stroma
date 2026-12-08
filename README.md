@@ -11,10 +11,14 @@
 > approval wait until someone who holds the right approves from a verified device. Capabilities (actions on the outside world,
 > any language, a manifest and a signed HTTP endpoint) run through the same path, with sealed accounts
 > ([capabilities](docs/capabilities.md), [example](examples/capabilities/send-email)). The stable API `/_stroma/v1`,
-> [`@stroma/sdk`](sdk) (TypeScript: sign in, typed calls, `capability()` and `serve()`) and the `stroma` command line are
+> [`@matrix-stroma/sdk`](sdk) (TypeScript: sign in, typed calls, `capability()` and `serve()`) and the `stroma` command line are
 > there for your own front ends, scripts and capabilities. AI agents act for people through the MCP server on
 > `/_stroma/mcp`, with their own accounts and the delegations people send them ([agents and MCP](docs/mcp.md)). This
 > README describes the target; see [Roadmap](#roadmap).
+
+**Get Stroma 0.1.0**: the daemon's image `ghcr.io/organyzm/stroma:0.1.0` ([installation guide](docs/install.md)), the
+TypeScript packages [`@matrix-stroma/sdk`](sdk) and [`@matrix-stroma/widget-sdk`](widgets/sdk) on npm, the source
+`git clone --branch v0.1.0 https://github.com/organyzm/stroma.git`. What changed: [CHANGELOG](CHANGELOG.md).
 
 Matrix gives you accounts, sign-in, discussion rooms, end-to-end encryption and federation. Stroma adds what an organisation needs on top:
 
@@ -60,11 +64,11 @@ That's all Acme needs. The default model gives you three roles (owner, member, g
 
 ### 2. Two capabilities
 
-A capability is an HTTP service you run, anywhere, in any language. Its manifest, `capability.toml`, declares its actions, their inputs, the permission each requires, optional approval and the account it uses; Stroma checks every call against the model and only then calls your endpoint, signed, passing the account to use ([format](docs/capabilities.md), [a capability in plain Python](examples/capabilities/send-email)). [`@stroma/sdk`](sdk) makes this short in TypeScript ([an example](examples/capabilities/tickets)):
+A capability is an HTTP service you run, anywhere, in any language. Its manifest, `capability.toml`, declares its actions, their inputs, the permission each requires, optional approval and the account it uses; Stroma checks every call against the model and only then calls your endpoint, signed, passing the account to use ([format](docs/capabilities.md), [a capability in plain Python](examples/capabilities/send-email)). [`@matrix-stroma/sdk`](sdk) makes this short in TypeScript ([an example](examples/capabilities/tickets)):
 
 ```ts
 // capabilities/github.ts
-import { capability } from "@stroma/sdk";
+import { capability } from "@matrix-stroma/sdk";
 
 export default capability({
   name: "github",
@@ -89,7 +93,7 @@ export default capability({
 
 ```ts
 // capabilities/mail.ts
-import { capability } from "@stroma/sdk";
+import { capability } from "@matrix-stroma/sdk";
 
 export default capability({
   name: "mail",
@@ -107,7 +111,7 @@ export default capability({
 
 ```ts
 // capabilities/server.ts: serves the manifest and the actions over HTTP
-import { serve } from "@stroma/sdk";
+import { serve } from "@matrix-stroma/sdk";
 import github from "./github";
 import mail from "./mail";
 
@@ -160,7 +164,7 @@ throwaway homeserver.
 ### 4. Build the organisation
 
 ```ts
-import { signInWithPassword } from "@stroma/sdk";
+import { signInWithPassword } from "@matrix-stroma/sdk";
 
 const s = await signInWithPassword({                            // as Lea, a local account (MAS)
   api: "https://stroma.acme.example", homeserver: "https://matrix.acme.example", user: "lea", password,
@@ -357,10 +361,10 @@ flows, agents and widgets: [introduction and concepts](docs/introduction.md).
 ## Interfaces
 
 - **HTTP API**: `/_stroma/v1` ([API](docs/api.md), [OpenAPI](docs/openapi-v1.json)): spaces (the tree in pages, search, resolve id), `can`, the catalog and the generic call of any action, previews, approvals, one's journal, capabilities and accounts. People authenticate with a Matrix OpenID token, checked with their own homeserver.
-- **Matrix**: any client can launch and approve actions from its command room, and follow them in a space's room. State events use the `me.organyzm.stroma.*` namespace (renamed before publication).
-- **SDK**: [`@stroma/sdk`](sdk) (TypeScript), to build front ends and scripts (typed calls, generated from the OpenAPI description and the action schemas) and to serve capabilities (`capability()`, `serve()`). Requests that need the person's own device go through their Matrix client (`commandRoom`).
+- **Matrix**: any client can launch and approve actions from its command room, and follow them in a space's room. State events use the `me.organyzm.stroma.*` namespace (kept in 0.1; it may be renamed once before 1.0, with a migration).
+- **SDK**: [`@matrix-stroma/sdk`](sdk) (TypeScript), to build front ends and scripts (typed calls, generated from the OpenAPI description and the action schemas) and to serve capabilities (`capability()`, `serve()`). Requests that need the person's own device go through their Matrix client (`commandRoom`).
 - **Command line**: `stroma`: `init`, `nodes`, `search`, `grant`, `can`, `enable`, `approvals`, `calls`, `call <any action>`, and next to the daemon `install` (a capability's manifest) and `rebuild` (what Postgres derives).
-- **Widgets**: the "Tree" widget, the widgets of capabilities (`[widget]` in a manifest: shown where the capability is enabled), and `@stroma/widget-sdk` to write your own ([widgets](docs/widgets.md)).
+- **Widgets**: the "Tree" widget, the widgets of capabilities (`[widget]` in a manifest: shown where the capability is enabled), and `@matrix-stroma/widget-sdk` to write your own ([widgets](docs/widgets.md)).
 - **MCP**: `/_stroma/mcp` (streamable HTTP, OAuth 2.1): one tool per action delegated to the agent, `call_action`,
   `list_actions`, reads of the delegated spaces (`get_tree`, `search_spaces`, `get_space`…), `get_call` to follow a held
   call ([agents and MCP](docs/mcp.md)).
@@ -385,10 +389,10 @@ flows, agents and widgets: [introduction and concepts](docs/introduction.md).
 | 05 | `stroma-requests` | Command rooms, device checks, identities ([requests](docs/requests.md)). **Done.** |
 | 06 | `stroma-approval` | Suspended actions and human approval ([approval](docs/approval.md)). **Done.** |
 | 07 | `stroma-capabilities` | HTTP capabilities and accounts ([capabilities](docs/capabilities.md)). **Done.** |
-| 08 | `widgets/sdk` | `@stroma/widget-sdk`, capabilities' widgets in their rooms, the Tree widget on it ([widgets](docs/widgets.md)). **Done.** |
-| 09 | `sdk`, `stroma-cli` | The stable API `/_stroma/v1`, `@stroma/sdk` and the command line ([API](docs/api.md), [SDK](sdk)). **Done.** |
+| 08 | `widgets/sdk` | `@matrix-stroma/widget-sdk`, capabilities' widgets in their rooms, the Tree widget on it ([widgets](docs/widgets.md)). **Done.** |
+| 09 | `sdk`, `stroma-cli` | The stable API `/_stroma/v1`, `@matrix-stroma/sdk` and the command line ([API](docs/api.md), [SDK](sdk)). **Done.** |
 | 10 | `stroma-mcp` | MCP server, OAuth 2.1 for MCP clients, agents and delegations ([agents and MCP](docs/mcp.md)). **Done.** |
-| 12 | publication | Public documentation ([docs](docs/README.md)), Acme tutorials, a cold install trial, reading delegations (`GET /delegations`, `stroma delegate`). **Part A done**; the public repository, npm packages, images and version 0.1 come next. |
+| 12 | publication | Public documentation ([docs](docs/README.md)), Acme tutorials, a cold install trial, reading delegations (`GET /delegations`, `stroma delegate`), the public repository, npm packages `@matrix-stroma/*`, the image `ghcr.io/organyzm/stroma` and version 0.1.0. **Done.** |
 
 ## Not yet
 
@@ -418,6 +422,11 @@ bash ci/npm-test.sh          # npm test in every package (widget SDK, SDK, examp
 ```
 
 Layout, dependency direction and the rules every crate follows: [`docs/architecture.md`](docs/architecture.md). Deviations from the original brief: [`docs/ECARTS.md`](docs/ECARTS.md).
+
+## Contributing and security
+
+Issues and pull requests are welcome: [CONTRIBUTING.md](CONTRIBUTING.md). Report vulnerabilities privately, never in a
+public issue: [SECURITY.md](SECURITY.md).
 
 ## License
 

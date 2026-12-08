@@ -733,7 +733,7 @@ maxLength = 200
 
     #[test]
     fn a_manifest_written_by_the_typescript_sdk_loads() {
-        // examples/capabilities/tickets/capability.toml is written by @stroma/sdk (manifest()) from capability.ts.
+        // examples/capabilities/tickets/capability.toml is written by @matrix-stroma/sdk (manifest()) from capability.ts.
         let m = Manifest::from_toml(include_str!(
             "../../../examples/capabilities/tickets/capability.toml"
         ))

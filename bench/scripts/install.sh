@@ -33,7 +33,7 @@ gen STROMA_CAPABILITIES_KEY "$(openssl rand -hex 32)"
 gen CAPABILITY_MAIL_SIGNING "$(openssl rand -hex 32)"
 gen CAPABILITY_ECHO_SIGNING "$(openssl rand -hex 32)"
 gen CAPABILITY_ECHO_OAUTH "$(openssl rand -hex 24)"
-# stroma-09: the tickets capability, written with @stroma/sdk.
+# stroma-09: the tickets capability, written with @matrix-stroma/sdk.
 gen CAPABILITY_TICKETS_SIGNING "$(openssl rand -hex 32)"
 # oz-stroma-01: the password of Stroma's account when it is a MAS account (STROMA_SENDER_MAS=1, oz-stroma.conf).
 gen PASSWORD_CORE "$(openssl rand -base64 24 | tr -dc 'A-Za-z0-9' | cut -c1-20)"
@@ -87,9 +87,9 @@ install -d -m 700 "$RUN/capabilities" "$RUN/capabilities/mail" "$RUN/capabilitie
   printf '%s' "$CAPABILITY_ECHO_SIGNING" > "$RUN/capabilities/echo/signing_secret"
   printf '%s' "$CAPABILITY_ECHO_OAUTH" > "$RUN/capabilities/echo/oauth_client_secret"
   printf '%s' "$CAPABILITY_TICKETS_SIGNING" > "$RUN/capabilities/tickets/signing_secret" )
-# @stroma/sdk from the copied sources (stroma-09): what npm would link, as relative links that hold inside the containers
-# (/src): the SDK's widget SDK, the tickets capability's and the SDK series' @stroma/sdk.
-link_pkg() { mkdir -p "$1/node_modules/@stroma"; ln -sfn "$2" "$1/node_modules/@stroma/$3"; }
+# @matrix-stroma/sdk from the copied sources (stroma-09): what npm would link, as relative links that hold inside the containers
+# (/src): the SDK's widget SDK, the tickets capability's and the SDK series' @matrix-stroma/sdk.
+link_pkg() { mkdir -p "$1/node_modules/@matrix-stroma"; ln -sfn "$2" "$1/node_modules/@matrix-stroma/$3"; }
 link_pkg "$SRC/sdk" ../../../widgets/sdk widget-sdk
 link_pkg "$SRC/examples/capabilities/tickets" ../../../../../sdk sdk
 link_pkg "$SRC/bench/series" ../../../../sdk sdk

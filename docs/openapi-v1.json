@@ -2211,7 +2211,7 @@
             "description": "a file"
           }
         },
-        "summary": "The widget SDK, @stroma/widget-sdk (index.js, index.d.ts), to any origin"
+        "summary": "The widget SDK, @matrix-stroma/widget-sdk (index.js, index.d.ts), to any origin"
       }
     },
     "/_stroma/v1/widgets/tree/{file}": {

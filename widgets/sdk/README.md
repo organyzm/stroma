@@ -1,9 +1,9 @@
-# @stroma/widget-sdk
+# @matrix-stroma/widget-sdk
 
 What a widget of Stroma needs inside a Matrix client (Element Web, Element Desktop): the person's identity, checked by
 Stroma; what they may do on a space; calls through Stroma's API. License: Apache-2.0. No dependency, no build: one ES
 module, also served by Stroma at `<api>/widgets/sdk/index.js` (to any origin) so that a capability's widget, on its own
-origin, can import it.
+origin, can import it. From npm, for a bundled widget: `npm install @matrix-stroma/widget-sdk`.
 
 ```js
 import { access, connect, widgetParams } from "https://stroma.acme.example/_stroma/v0/widgets/sdk/index.js";

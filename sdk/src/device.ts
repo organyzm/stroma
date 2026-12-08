@@ -6,7 +6,7 @@
 // The SDK does not hold Matrix keys itself: give it the Matrix client your app already runs (matrix-js-sdk with its
 // crypto, cross-signed and with Stroma verified), through the small `MatrixRoomClient` below.
 
-import { StromaError } from "@stroma/widget-sdk";
+import { StromaError } from "@matrix-stroma/widget-sdk";
 import type { CallDone, CallHeld } from "./generated.ts";
 
 /** Sends a request from the person's device and resolves with Stroma's answer. */

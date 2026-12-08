@@ -9,7 +9,7 @@ The documentation is plain Markdown: read it here or on any Markdown viewer. Sta
 ## Get started
 
 - [Introduction and concepts](introduction.md)
-- [Installation guide](install.md)
+- [Installation guide](install.md): the image `ghcr.io/organyzm/stroma:0.1.0`, Postgres, one registration file
 - Tutorials, Acme Studio step by step ([index](tutorials/README.md)):
   1. [Install Stroma next to a homeserver](tutorials/01-install.md)
   2. [Create the organisation](tutorials/02-organisation.md)
@@ -24,15 +24,15 @@ The documentation is plain Markdown: read it here or on any Markdown viewer. Sta
 - [Requests and trust](requests.md): command rooms, rule R3, verifying Stroma
 - [Approval and flows](approval.md): held calls, deciders, the flow format
 - [Capabilities](capabilities.md): manifests, accounts, signed calls, webhooks
-- [Widgets](widgets.md): the Tree, capabilities' screens, `@stroma/widget-sdk`
+- [Widgets](widgets.md): the Tree, capabilities' screens, `@matrix-stroma/widget-sdk`
 - [Agents and MCP](mcp.md): agent accounts, delegations, the MCP server, OAuth 2.1
 - [Matrix events](events.md): what Stroma writes in rooms
 
 ## Build on Stroma
 
 - [HTTP API and command line](api.md) ([OpenAPI description](openapi-v1.json))
-- [`@stroma/sdk`](../sdk/README.md): TypeScript client and capabilities
-- [`@stroma/widget-sdk`](../widgets/sdk/README.md)
+- [`@matrix-stroma/sdk`](../sdk/README.md): TypeScript client and capabilities
+- [`@matrix-stroma/widget-sdk`](../widgets/sdk/README.md)
 - Examples: [send-email](../examples/capabilities/send-email) (Python), [tickets](../examples/capabilities/tickets)
   (TypeScript), [an import](../examples/import/acme.json)
 
@@ -45,5 +45,6 @@ The documentation is plain Markdown: read it here or on any Markdown viewer. Sta
 
 ## Project
 
+- [Changes](../CHANGELOG.md) (0.1.0), [contributing](../CONTRIBUTING.md), [reporting a vulnerability](../SECURITY.md)
 - [Deviations from the original brief](ECARTS.md)
 - Licenses: daemon and crates AGPL-3.0-or-later; SDKs, schemas and protocol Apache-2.0 ([README](../README.md#license))

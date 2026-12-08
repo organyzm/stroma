@@ -3,7 +3,7 @@
 // stroma-sdk manifest <module> [--out <dir>]   writes capability.toml of each capability the module exports
 // stroma-sdk types --api <url> [--homeserver <url>] [--out <file>]
 //                                              the inputs of every action of a running Stroma (capabilities included),
-//                                              as a module augmenting @stroma/sdk; signs in with STROMA_MATRIX_TOKEN
+//                                              as a module augmenting @matrix-stroma/sdk; signs in with STROMA_MATRIX_TOKEN
 //                                              (a Matrix access token) or uses STROMA_SESSION (a Stroma session token)
 
 import { mkdirSync, realpathSync, writeFileSync } from "node:fs";

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// @stroma/sdk: build on Stroma from TypeScript.
+// @matrix-stroma/sdk: build on Stroma from TypeScript.
 //  - sign in: signInWithPassword (local accounts, MAS), signInWithMatrix / signInWithOpenId (any homeserver),
 //    signInWithDeviceCode (MAS device grant);
 //  - Stroma: typed calls of /_stroma/v1 and of every action (spaces, roles, capabilities, accounts, approvals, calls);

@@ -86,7 +86,7 @@ token_url = "http://capability-echo:8090/oauth/token"
 client_id = "stroma-bench"
 client_secret_file = "/config/capability_echo_oauth"
 
-# A capability written with @stroma/sdk (SDK series, stroma-09): its manifest written by the SDK.
+# A capability written with @matrix-stroma/sdk (SDK series, stroma-09): its manifest written by the SDK.
 [[capabilities.services]]
 manifest = "/config/capabilities/tickets.toml"
 url = "http://${STROMA_BENCH_NAME}-capability-tickets:8090"

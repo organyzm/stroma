@@ -1,12 +1,18 @@
-# @stroma/sdk
+# @matrix-stroma/sdk
 
 Build on [Stroma](../README.md) from TypeScript: sign in, call the stable API `/_stroma/v1` and every action with
 types, and write capabilities. Apache-2.0. Node 22.18 or later (it runs the TypeScript sources as they are), or any
-bundler. Not on npm yet: build it from this repository (`npm ci && npm run build` here) and depend on it by path
-(`"@stroma/sdk": "file:<repository>/sdk"`), as [tutorial 4](../docs/tutorials/04-capability-typescript.md) does.
+bundler.
+
+```bash
+npm install @matrix-stroma/sdk
+```
+
+It depends on [`@matrix-stroma/widget-sdk`](../widgets/sdk) of the same version. A step-by-step capability:
+[tutorial 4](../docs/tutorials/04-capability-typescript.md).
 
 ```ts
-import { signInWithPassword } from "@stroma/sdk";
+import { signInWithPassword } from "@matrix-stroma/sdk";
 
 const s = await signInWithPassword({
   api: "https://stroma.acme.example",           // /_stroma/v1 is added
@@ -63,7 +69,7 @@ to end encrypted in their command room with Stroma (rule R3): the API alone cann
 your client:
 
 ```ts
-import { commandRoom, fromMatrixJs } from "@stroma/sdk";
+import { commandRoom, fromMatrixJs } from "@matrix-stroma/sdk";
 const { event_ns } = await s.version();
 s.withDevice(commandRoom({ client: fromMatrixJs(matrixClient), room: commandRoomId, ns: event_ns,
                            stroma: "@stroma_device:acme.example" }));
@@ -74,7 +80,7 @@ await s.delegations.grant("@stroma_agent_claude:acme.example", web, ["space.crea
 ## Capabilities
 
 ```ts
-import { capability, fail, serve } from "@stroma/sdk";
+import { capability, fail, serve } from "@matrix-stroma/sdk";
 
 export const tickets = capability({
   name: "tickets",

@@ -3656,7 +3656,7 @@ dependencies = [
 
 [[package]]
 name = "stroma-actions"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "async-trait",
  "boon",
@@ -3671,7 +3671,7 @@ dependencies = [
 
 [[package]]
 name = "stroma-api"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "async-trait",
  "axum",
@@ -3690,7 +3690,7 @@ dependencies = [
 
 [[package]]
 name = "stroma-approval"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "async-trait",
  "serde",
@@ -3705,7 +3705,7 @@ dependencies = [
 
 [[package]]
 name = "stroma-authz"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "async-trait",
  "hex",
@@ -3727,7 +3727,7 @@ dependencies = [
 
 [[package]]
 name = "stroma-capabilities"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "async-trait",
  "axum",
@@ -3751,7 +3751,7 @@ dependencies = [
 
 [[package]]
 name = "stroma-cli"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "reqwest",
  "rustls",
@@ -3769,7 +3769,7 @@ dependencies = [
 
 [[package]]
 name = "stroma-daemon"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "async-trait",
  "axum",
@@ -3797,7 +3797,7 @@ dependencies = [
 
 [[package]]
 name = "stroma-graph"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "async-trait",
  "proptest",
@@ -3809,7 +3809,7 @@ dependencies = [
 
 [[package]]
 name = "stroma-matrix"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "async-trait",
  "axum",
@@ -3829,7 +3829,7 @@ dependencies = [
 
 [[package]]
 name = "stroma-mcp"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "async-trait",
  "axum",
@@ -3853,7 +3853,7 @@ dependencies = [
 
 [[package]]
 name = "stroma-requests"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "async-trait",
  "axum",
@@ -3878,7 +3878,7 @@ dependencies = [
 
 [[package]]
 name = "stroma-store"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "async-trait",
  "serde",

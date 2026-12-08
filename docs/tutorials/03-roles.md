@@ -74,7 +74,22 @@ as lea revoke $ACME @lea:acme.test                   # refused: a root always ke
 Both exit 1 and are journaled. The other fixed rules: a delegation never exceeds the
 delegator's rights, an agent never approves, every request is recorded ([security](../security.md)).
 
-## 5. The journal
+## 5. Letting people in
+
+Granting is one way in. Three more, each in its own place of the model ([authorization](../authz.md)):
+
+- **Invite by e-mail**: `as lea call member.invite node=$REDESIGN email=dupont@bakery.example role=guest` sends a
+  one-time link through an e-mail capability, once `[invitations]` is set ([installation](../install.md)); the person
+  who opens it, signed in, accepts with `member.accept`.
+- **Join by oneself**: a model with `joins: {guest: {mode: open, visibility: public}}` lets anyone who sees a space
+  take `guest` there with `member.join`; `mode: request` makes it a proposal an owner approves.
+- **Propose what one may not do**: `approvals: {role.grant: {by: grant, ask: contribute}}` lets Tom propose a role;
+  it waits for someone who holds `grant` and runs with their authority ([approval](../approval.md)).
+
+A role of `scope: here` holds on its space only, and a kind with `members: here` invites to its room only the people
+given a role there (the others enter on demand with `space.join`).
+
+## 6. The journal
 
 ```bash
 as tom calls --limit 5

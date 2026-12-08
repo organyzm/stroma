@@ -3,7 +3,7 @@
 """SDK series of the Stroma test bench (stroma-09-sdk-cli). Runs on the server, as root, through
 bench/run.sh --series sdk (which holds the bench lock).
 
-A third-party script written with @stroma/sdk only (series/sdk-client.mts, in a node container, host network) replays the
+A third-party script written with @matrix-stroma/sdk only (series/sdk-client.mts, in a node container, host network) replays the
 README's Acme quickstart with Alice as Lea (owner), Bob as Tom (member of Website redesign) and Carla as Ms Dupont
 (guest of Homepage), and uses the tickets capability (examples/capabilities/tickets: capability() and serve() of the
 SDK, its manifest written by the SDK, run by Node from its TypeScript sources in the capability-tickets container):

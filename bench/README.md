@@ -12,7 +12,7 @@ automatically.
 | stroma-daemon (image from `deploy/Dockerfile`, built on the server) | `https://stroma.<domain>/_stroma/` (API, Tree widget); bench network; loopback port for checks |
 | OpenFGA, Mailpit | bench network; loopback ports for checks |
 | Capabilities `capability-send-email` (examples/capabilities/send-email) and `capability-echo` (bench/capabilities/echo) | bench network (python:3.13-alpine); loopback ports for checks; the e-mail widget only at `https://mail.<domain>/widget/` |
-| Capability `capability-tickets` (examples/capabilities/tickets, written with @stroma/sdk) | bench network only (node:24-bookworm-slim, TypeScript sources run as they are, the SDK linked by install.sh) |
+| Capability `capability-tickets` (examples/capabilities/tickets, written with @matrix-stroma/sdk) | bench network only (node:24-bookworm-slim, TypeScript sources run as they are, the SDK linked by install.sh) |
 
 Names, ports, the SSH target and the lock are in `bench.conf`; the domain is `stroma.build.organyzm.me`.
 
@@ -221,7 +221,7 @@ Alice enabled mail, as Bob (the form) then as Carla (read-only, "Request access"
 
 ## SDK series (`series/sdk.py`, `series/sdk-client.mts`, stroma-09)
 
-A third-party script written with `@stroma/sdk` only (`sdk-client.mts`, Node in a `node:24-bookworm-slim` container, host
+A third-party script written with `@matrix-stroma/sdk` only (`sdk-client.mts`, Node in a `node:24-bookworm-slim` container, host
 network, the SDK's TypeScript sources linked) replays the README's Acme quickstart: Alice is Lea (owner), Bob is Tom
 (member of Website redesign), Carla is Ms Dupont (guest of Homepage). The `tickets` capability (examples/capabilities/tickets)
 is written with `capability()` and `serve()`, its manifest written by the SDK. **S1** sign-in by password through MAS
@@ -238,7 +238,7 @@ create`, `search`, `can` (no), `call key=value`, `calls`; **S19** `stroma instal
 rebuild` (ancestors table and OpenFGA tuples, 0 differences). Result in `<home>/state/sdk-last.json`; the last line is
 `RESUME SDK: n/m ok`.
 
-For people testing by hand: the same script is 20 lines of `@stroma/sdk` (sdk/README.md); `stroma` is in the daemon's
+For people testing by hand: the same script is 20 lines of `@matrix-stroma/sdk` (sdk/README.md); `stroma` is in the daemon's
 image (`docker run --rm --network host --entrypoint stroma stroma-daemon:stroma-bench --api http://127.0.0.1:<daemon port>
 --homeserver https://matrix.<domain> …` with `STROMA_MATRIX_TOKEN`).
 

@@ -1,5 +1,5 @@
 {
-  "name": "@stroma/widget-tree",
+  "name": "@matrix-stroma/widget-tree",
   "version": "0.0.0",
   "private": true,
   "description": "Stroma \"Tree\" widget: browse and reorganise the tree of spaces from a Matrix client.",

@@ -50,7 +50,7 @@ const tickets = capability({
 
 test("the manifest Stroma reads, from the definition", () => {
   assert.equal(manifest(tickets), `# SPDX-License-Identifier: Apache-2.0
-# Manifest of the capability tickets, written by @stroma/sdk from its definition: do not edit, regenerate it
+# Manifest of the capability tickets, written by @matrix-stroma/sdk from its definition: do not edit, regenerate it
 # (stroma-sdk manifest <module>). Stroma reads this file; the service answers POST <url>/actions/<action>, signed.
 name = "tickets"
 summary = "Tickets as task spaces."

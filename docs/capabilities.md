@@ -5,7 +5,7 @@ developer in **any language** as an HTTP service and declared by a **manifest**,
 the one catalog of Stroma: same pipeline as `space.*` (input schema, kinds, the model's Authorizer, the Gate with
 approvals, the journal), same commands in Matrix, same preview, same API. Examples:
 [`examples/capabilities/send-email`](../examples/capabilities/send-email) (Python, standard library only) and
-[`examples/capabilities/tickets`](../examples/capabilities/tickets) (TypeScript, [`@stroma/sdk`](../sdk): `capability()`
+[`examples/capabilities/tickets`](../examples/capabilities/tickets) (TypeScript, [`@matrix-stroma/sdk`](../sdk): `capability()`
 writes the manifest, `serve()` checks signatures, runs each call ID once and hands `run` a client bound to the call's
 token).
 

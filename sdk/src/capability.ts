@@ -177,7 +177,7 @@ export function manifest(cap: CapabilityDef): string {
     } as any,
     [
       "SPDX-License-Identifier: Apache-2.0",
-      `Manifest of the capability ${cap.name}, written by @stroma/sdk from its definition: do not edit, regenerate it`,
+      `Manifest of the capability ${cap.name}, written by @matrix-stroma/sdk from its definition: do not edit, regenerate it`,
       "(stroma-sdk manifest <module>). Stroma reads this file; the service answers POST <url>/actions/<action>, signed.",
     ],
   );

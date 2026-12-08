@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-// A signed-in person's client of Stroma's API. Built on @stroma/widget-sdk's Session (same HTTP client, same error
+// A signed-in person's client of Stroma's API. Built on @matrix-stroma/widget-sdk's Session (same HTTP client, same error
 // codes): a script, a server or a front end gets typed calls of every action and of every read of /_stroma/v1.
 
-import { Session, StromaError, signIn as widgetSignIn } from "@stroma/widget-sdk";
-import type { OpenIDCredentials, Space } from "@stroma/widget-sdk";
+import { Session, StromaError, signIn as widgetSignIn } from "@matrix-stroma/widget-sdk";
+import type { OpenIDCredentials, Space } from "@matrix-stroma/widget-sdk";
 import { API_PREFIX, OPERATIONS as OPS } from "./generated.ts";
 import type {
   Accounts, Action, ActionInputs, ApprovalDetail, CallDetail, CallDone, CallHeld, CallsPage, Can, Delegations,
@@ -72,7 +72,7 @@ export class Stroma extends Session {
     this.renew = opts.renew;
   }
 
-  /** A client for a session made by @stroma/widget-sdk (`signIn`, `connect`). */
+  /** A client for a session made by @matrix-stroma/widget-sdk (`signIn`, `connect`). */
   static from(session: Session, opts: { renew?: ClientOptions["renew"]; fetch?: FetchLike } = {}): Stroma {
     const s = session as Session & { token: string; fetch: FetchLike };
     return new Stroma({ api: s.api, token: s.token, userId: s.userId, fetch: opts.fetch ?? s.fetch, renew: opts.renew });
@@ -367,7 +367,7 @@ export async function signInWithPassword(opts: {
       type: "m.login.password",
       identifier: { type: "m.id.user", user: opts.user },
       password: opts.password,
-      initial_device_display_name: opts.deviceName ?? "@stroma/sdk",
+      initial_device_display_name: opts.deviceName ?? "@matrix-stroma/sdk",
     },
   });
   const s = (await signInWithMatrix({ api: opts.api, homeserver: hs, accessToken: login.access_token, userId: login.user_id, fetch: f })) as Stroma & {

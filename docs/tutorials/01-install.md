@@ -4,19 +4,20 @@ Acme Studio wants to try Stroma on one machine before touching its real homeserv
 nothing, a throwaway Synapse, Postgres and Stroma with Docker Compose, everything on loopback ports. The same steps
 on a real homeserver are in [the installation guide](../install.md).
 
-You need Docker (Compose v2, BuildKit), `git`, `curl`, `openssl` and about 6 GB of disk. Commands run in one directory,
+You need Docker (Compose v2), `curl`, `openssl` and about 2 GB of disk. Commands run in one directory,
 `acme-stroma`, as a user who may run `docker` (prefix with `sudo` otherwise). Ports 8008 (Synapse) and 8009
 (Stroma) must be free on 127.0.0.1; change them in `compose.yaml` if not.
 
-## 1. The source and the image
+## 1. The image
 
 ```bash
 mkdir acme-stroma && cd acme-stroma
-git clone https://github.com/organyzm/stroma.git
-docker build -f stroma/deploy/Dockerfile -t stroma-daemon stroma
+docker pull ghcr.io/organyzm/stroma:0.1.0
 ```
 
-The build compiles Stroma in release mode inside Docker (10 to 30 minutes the first time).
+The image holds the daemon and the `stroma` command line. To build it yourself instead (`git`, BuildKit, 10 to 30
+minutes and 4 GB more): `git clone --branch v0.1.0 https://github.com/organyzm/stroma.git && docker build -f
+stroma/deploy/Dockerfile -t ghcr.io/organyzm/stroma:0.1.0 stroma`.
 
 ## 2. A throwaway Synapse
 
@@ -108,7 +109,7 @@ services:
     restart: unless-stopped
 
   stroma:
-    image: stroma-daemon
+    image: ghcr.io/organyzm/stroma:0.1.0
     command: ["--config", "/config/stroma.toml"]
     volumes:
       - ./stroma.toml:/config/stroma.toml:ro

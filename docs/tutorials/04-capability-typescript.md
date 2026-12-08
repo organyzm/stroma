@@ -2,16 +2,12 @@
 
 A **capability** is an action on the outside world served by your own HTTP endpoint; Stroma checks every call against
 the model, then calls your endpoint, signed ([capabilities](../capabilities.md)). Acme writes `quotes`: members draft a
-quote for a client, and sending it waits for an owner. It is written with [`@stroma/sdk`](../../sdk).
+quote for a client, and sending it waits for an owner. It is written with [`@matrix-stroma/sdk`](../../sdk).
 
 ## 1. The SDK
 
-Until `@stroma/sdk` is published, it is built from the repository cloned in [tutorial 1](01-install.md). Node 22.18 or
-later; without Node on the machine, the `node:24` image does the same:
-
-```bash
-docker run --rm -v "$PWD/stroma:/src" -w /src/sdk node:24-bookworm-slim sh -c "npm ci && npm run build"
-```
+`@matrix-stroma/sdk` is on npm. It needs Node 22.18 or later; without Node on the machine, the `node:24` image runs
+every command below (section 2 installs it).
 
 ## 2. The capability
 
@@ -26,14 +22,14 @@ mkdir quotes
   "name": "acme-quotes",
   "private": true,
   "type": "module",
-  "dependencies": { "@stroma/sdk": "file:../stroma/sdk" }
+  "dependencies": { "@matrix-stroma/sdk": "^0.1.0" }
 }
 ```
 
 `quotes/quotes.ts`:
 
 ```ts
-import { capability, fail } from "@stroma/sdk";
+import { capability, fail } from "@matrix-stroma/sdk";
 
 let next = 1;
 
@@ -66,7 +62,7 @@ export default capability({
 `quotes/server.ts`:
 
 ```ts
-import { serve } from "@stroma/sdk";
+import { serve } from "@matrix-stroma/sdk";
 import quotes from "./quotes.ts";
 
 const srv = await serve(quotes);   // PORT, STROMA_SIGNING_SECRET_FILE, STATE_DIR
@@ -103,8 +99,6 @@ Add to `compose.yaml`, under `services:`:
     secrets: [quotes_signing]
     volumes:
       - ./quotes:/app/quotes:ro
-      - ./stroma/sdk:/app/stroma/sdk:ro
-      - ./stroma/widgets:/app/stroma/widgets:ro
       - quotes-state:/state
     restart: unless-stopped
 ```

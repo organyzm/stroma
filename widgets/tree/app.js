@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The Tree widget: the whole tree of spaces, create, drag and drop with a preview, archive, change kind, open.
 // Every change is an action of /_stroma/v0 (the single write path), signed in with the person's OpenID token
-// through the widget SDK (@stroma/widget-sdk, served next to this widget).
+// through the widget SDK (@matrix-stroma/widget-sdk, served next to this widget).
 import { allowedKinds, canDrop, canOpen, describeChange, kindLabel } from "./model.js";
 import { connect, widgetParams } from "../sdk/index.js";
 

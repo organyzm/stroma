@@ -1,8 +1,26 @@
 {
-  "name": "@stroma/sdk",
+  "name": "@matrix-stroma/sdk",
   "version": "0.1.0",
   "description": "Build on Stroma from TypeScript: sign in (MAS for local accounts, an OpenID token of any homeserver), typed calls of the API and of every action, and capabilities served with capability() and serve().",
   "license": "Apache-2.0",
+  "author": "Organyzm",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/organyzm/stroma.git",
+    "directory": "sdk"
+  },
+  "homepage": "https://github.com/organyzm/stroma/tree/main/sdk#readme",
+  "bugs": {
+    "url": "https://github.com/organyzm/stroma/issues"
+  },
+  "keywords": [
+    "matrix",
+    "stroma",
+    "organisation",
+    "permissions",
+    "capabilities",
+    "sdk"
+  ],
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -14,12 +32,13 @@
     }
   },
   "bin": {
-    "stroma-sdk": "./dist/cli.js"
+    "stroma-sdk": "dist/cli.js"
   },
   "files": [
     "dist",
     "src",
-    "README.md"
+    "README.md",
+    "LICENSE"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
@@ -27,7 +46,7 @@
     "test": "node scripts/generate.ts --check && tsc --noEmit -p tsconfig.json && node --conditions=stroma-source --test test/*.test.ts"
   },
   "dependencies": {
-    "@stroma/widget-sdk": "file:../widgets/sdk"
+    "@matrix-stroma/widget-sdk": "file:../widgets/sdk"
   },
   "devDependencies": {
     "typescript": "~5.9.0",
@@ -35,5 +54,8 @@
   },
   "engines": {
     "node": ">=22.18"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

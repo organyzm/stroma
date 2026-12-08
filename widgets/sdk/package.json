@@ -1,17 +1,47 @@
 {
-  "name": "@stroma/widget-sdk",
+  "name": "@matrix-stroma/widget-sdk",
   "version": "0.1.0",
   "description": "What a Stroma widget needs inside a Matrix client: the person's OpenID identity checked by Stroma, their rights (write, read-only, none), and calls through Stroma's API.",
   "license": "Apache-2.0",
+  "author": "Organyzm",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/organyzm/stroma.git",
+    "directory": "widgets/sdk"
+  },
+  "homepage": "https://github.com/organyzm/stroma/tree/main/widgets/sdk#readme",
+  "bugs": {
+    "url": "https://github.com/organyzm/stroma/issues"
+  },
+  "keywords": [
+    "matrix",
+    "stroma",
+    "widget",
+    "openid",
+    "sdk"
+  ],
   "type": "module",
   "main": "./index.js",
   "types": "./index.d.ts",
-  "exports": { ".": { "types": "./index.d.ts", "default": "./index.js" } },
-  "files": ["index.js", "index.d.ts", "README.md"],
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    }
+  },
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "README.md",
+    "LICENSE"
+  ],
   "scripts": {
     "test": "node --test"
   },
   "engines": {
     "node": ">=22"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

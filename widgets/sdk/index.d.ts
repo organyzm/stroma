@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Types of @stroma/widget-sdk (index.js).
+// Types of @matrix-stroma/widget-sdk (index.js).
 
 export declare const CAPABILITIES: string[];
 

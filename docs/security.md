@@ -32,8 +32,21 @@ not changed. With `identity = "verified"` (emojis on Stroma's own HTTPS page, or
 holds from the first request; with `tofu`, from the second (the first key comes from the server).
 
 **Approvals** ([approval](approval.md)): a held call is decided only by a person (never an agent, never a flow), from a
-device Stroma verified (never `tofu`, never the server's word), who holds the right now, before the deadline; it then
-runs at most once, after the request is checked again.
+device Stroma verified (never the server's word; a `tofu` pin only when the deployment says `[approval] identity =
+"tofu"`), who holds the right now, before the deadline; it then runs at most once, after the request is checked again.
+A proposal (`ask` lower than the right it needs, or a `request` entry) never runs on the proposer's authority: it
+waits, and runs with the approver's.
+
+**Invitations by e-mail** ([authorization](authz.md)): an invitation keeps a fingerprint of the address and the hash of
+a one-time link, never the link itself; the token is write-only (never journaled, never answered back), works once,
+expires, and stops working when who invited loses the right to give that role. A kind `share: false` (a personal space)
+refuses roles to others, invitations, entries and any visibility but `private`.
+
+**Private outputs**: a capability action declared `output = "private"` answers the caller only; the journal and any
+room see `{"private": true}`, and such a call is never held for an approval (denied instead).
+
+**Nothing structured runs from an unencrypted message.** A request sent in clear in the direct message with `@stroma`
+is answered with the code `unencrypted` and never run.
 
 **Stroma reads none of your discussions.** `@stroma`, member of every room of the tree, has **no device**: it never
 receives their keys. Stroma's only device, `@stroma_device`, is in command rooms only. Nothing reads the messages of a
@@ -88,6 +101,13 @@ sensitive actions `approval: { when: agent, by: self }`.
 **Capabilities are your code.** Stroma checks who may call them; what they do with the account they receive, and the
 truth of their answer, is theirs. A capability's widget runs in the person's client with their OpenID token for Stroma.
 
+**Invitations reveal the address to the journal.** The invitation keeps only a fingerprint, but the address is in the
+input of `member.invite` and in the e-mail capability's call, both journaled. Stroma does not know the addresses of
+Matrix accounts: the link (sent to that mailbox only) is the proof, the address a guard against a forwarded link.
+
+**`tofu` trusts the first key the server gives.** With `[requests] identity = "tofu"` or `[approval] identity =
+"tofu"`, a homeserver that lies on a person's first encrypted request can pin its own key for them.
+
 **Not there yet**: QR verification (emojis only); Client ID Metadata Documents for MCP clients (dynamic registration
 only); creation of agent accounts by Stroma (the operator creates them); rate limiting of its own (put it in your reverse
 proxy); API sessions live until their lifetime ends (`[api] session_ttl_secs`, 12 hours) even if the Matrix token is
@@ -103,4 +123,4 @@ revoked.
   private key.
 - Use witnesses accounts on another homeserver when level 2 lands; until then, approvals rely on Stroma's checks.
 
-Report a vulnerability privately to the maintainers (security contact to be published with the repository).
+Report a vulnerability privately, never in a public issue: see [SECURITY.md](../SECURITY.md).

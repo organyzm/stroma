@@ -15,7 +15,7 @@ services:
     restart: unless-stopped
 
   stroma:
-    image: stroma-daemon   # docker build -f deploy/Dockerfile -t stroma-daemon .
+    image: ghcr.io/organyzm/stroma:0.1.0   # or your own build: docker build -f deploy/Dockerfile -t stroma-daemon .
     command: ["--config", "/config/stroma.toml"]
     volumes:
       - ./stroma.toml:/config/stroma.toml:ro     # from deploy/stroma.example.toml

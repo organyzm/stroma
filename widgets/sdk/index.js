@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// @stroma/widget-sdk: what a widget of Stroma needs inside a Matrix client (Element…).
+// @matrix-stroma/widget-sdk: what a widget of Stroma needs inside a Matrix client (Element…).
 //
 //   const session = await connect({ api });            // the person's identity, checked by Stroma
 //   const right = await access(session, { node, permission: "contribute" });

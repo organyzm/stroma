@@ -11,7 +11,7 @@
 //! - `GET /search`, `GET /approvals`, `GET /calls` (stroma-09): search in the
 //!   visible tree, the calls one may decide, one's own journal.
 //! - `GET /openapi.json`; `GET /widgets/tree/…` serves the "Tree" widget,
-//!   `GET /widgets/sdk/…` the widget SDK (`@stroma/widget-sdk`, stroma-08).
+//!   `GET /widgets/sdk/…` the widget SDK (`@matrix-stroma/widget-sdk`, stroma-08).
 //! - [`cors`]: cross-origin calls from the widgets of capabilities.
 //!
 //! Every write goes through `stroma_actions::Pipeline` with the actor of the
