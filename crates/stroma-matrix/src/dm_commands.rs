@@ -312,11 +312,37 @@ impl Reply {
         }
     }
 
+    /// The notice. An event must stay under the homeserver's 64 KiB: above
+    /// [`REPLY_MAX_BYTES`] in all the HTML is dropped, and a longer text is cut.
     pub fn content(&self) -> Value {
-        json!({ "msgtype": "m.notice", "body": self.body,
-                "format": "org.matrix.custom.html", "formatted_body": self.html })
+        if self.body.len() + self.html.len() <= REPLY_MAX_BYTES {
+            return json!({ "msgtype": "m.notice", "body": self.body,
+                    "format": "org.matrix.custom.html", "formatted_body": self.html });
+        }
+        let half = REPLY_MAX_BYTES / 2;
+        if self.body.len() <= half {
+            return json!({ "msgtype": "m.notice", "body": self.body });
+        }
+        let mut cut = half;
+        while !self.body.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        json!({ "msgtype": "m.notice", "body": format!(
+            "{}\n… (cut: {} bytes in all; ask for a part, e.g. !tree <space>)",
+            &self.body[..cut],
+            self.body.len()
+        ) })
     }
 }
+
+/// The most a notice of Stroma carries (text and HTML together): well under the
+/// 64 KiB of an event, with room for JSON escaping (found by stroma-08: a
+/// `!tree` of everything Alice sees on the bench was refused, 413).
+pub const REPLY_MAX_BYTES: usize = 48_000;
+
+/// `!tree` stops adding spaces past these sizes (text, HTML), then says so.
+const TREE_BODY_BUDGET: usize = 16_000;
+const TREE_HTML_BUDGET: usize = 30_000;
 
 /// Escapes text for HTML.
 pub fn escape(s: &str) -> String {
@@ -524,7 +550,11 @@ pub async fn render_tree(
         max: usize,
         path: &mut Vec<NodeKey>,
     ) {
-        if *lines >= max || path.contains(&n.key) {
+        if *lines >= max
+            || body.len() > TREE_BODY_BUDGET
+            || html.len() > TREE_HTML_BUDGET
+            || path.contains(&n.key)
+        {
             return;
         }
         *lines += 1;
@@ -566,8 +596,9 @@ pub async fn render_tree(
         }
         html.push_str("</li>");
     }
+    // Live spaces first, then archived ones; by name.
     let mut tops = tops;
-    tops.sort_by_key(|n| n.name.to_lowercase());
+    tops.sort_by_key(|n| (n.archived, n.name.to_lowercase()));
     for t in &tops {
         let mut path = Vec::new();
         walk(
@@ -580,9 +611,9 @@ pub async fn render_tree(
             "Nothing to show: the tree is empty, or you have no role in it yet. !new <kind> <name> creates a space.",
         ));
     }
-    if lines >= max {
-        body.push_str("…\n");
-        html.push_str("<p>…</p>");
+    if lines >= max || body.len() > TREE_BODY_BUDGET || html.len() > TREE_HTML_BUDGET {
+        body.push_str("… (more: ask for a part, e.g. !tree <space>)\n");
+        html.push_str("<p>… (more: ask for a part, e.g. <code>!tree &lt;space&gt;</code>)</p>");
     }
     Ok(Reply { body, html })
 }
@@ -593,6 +624,29 @@ mod tests {
 
     fn catalog() -> Catalog {
         Catalog::builtin().unwrap()
+    }
+
+    #[test]
+    fn a_reply_stays_under_an_events_size() {
+        let small = Reply::text("hello");
+        assert!(small.content().get("formatted_body").is_some());
+        let mid = Reply {
+            body: "a".repeat(10_000),
+            html: "b".repeat(45_000),
+        };
+        let c = mid.content();
+        assert!(
+            c.get("formatted_body").is_none(),
+            "the HTML is dropped first"
+        );
+        assert_eq!(c["body"].as_str().unwrap().len(), 10_000);
+        let big = Reply {
+            body: "é".repeat(40_000),
+            html: String::new(),
+        };
+        let body = big.content()["body"].as_str().unwrap().to_owned();
+        assert!(body.len() < REPLY_MAX_BYTES / 2 + 200);
+        assert!(body.contains("cut: 80000 bytes"));
     }
 
     #[test]

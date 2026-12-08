@@ -225,3 +225,7 @@ before any code. Each line: what changed, why, and where it is decided.
   Element does (template variables, `parentUrl`, capabilities, `get_openid`), on the operations machine; Element's own
   screens (sign-in by MAS, device prompts) are checked by hand (D59).
 - **Element X** (mobile) shows few widgets yet: Element Web and Desktop only, as the fiche foresaw.
+- **Found at the bench**: `!tree` in the direct message of a person who sees many spaces made an event over 64 KiB (413,
+  no answer): every notice of Stroma now stays under 48 KB (HTML dropped first, then the text cut) and `!tree` stops at
+  a size budget, live spaces first. The send-email service joined the shared `traefik` network for its widget, where
+  another bench answers to `mailpit`: the bench's Mailpit has a name of its own (`<name>-mailpit`).
