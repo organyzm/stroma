@@ -44,7 +44,7 @@ other servers with their own server's token (`signInWithMatrix`).
 | `GET /tree?root=&cursor=&limit=` | depth-first list, children by name, `depth` and `parent` per entry; pages of `limit` (500, at most 2000), `next_cursor` |
 | `GET /search?q=&root=&kind=&archived=&limit=` | spaces the person sees whose name or slug holds every word of `q` (or the key), with `path` (the names above); archived ones only with `archived=true`; `{nodes, total}`, at most `limit` (50, at most 500) |
 | `GET /can?user=&permission=&node=` | `{user, permission, node, allowed, reason, path[]}` |
-| `GET /approvals` | the held calls the person may decide (pending; never for an agent) |
+| `GET /approvals` | the held calls the person may decide (pending; never for an agent), those waiting for herself included (`by: self`: her own device-only call asked with a session, her agent's call; `actor.agent` names the agent) |
 | `GET /approvals/{call_id}` | one held call with its `history` and `may_decide`, for who asked it or may decide it (else 404) |
 | `GET /calls?cursor=&limit=` | the person's own journal, newest first; pages of `limit` (50, at most 500), `next_cursor` |
 | `GET /calls/{call_id}` | one of the person's calls, with `held` (its approval) when it waited |

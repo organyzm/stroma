@@ -187,12 +187,24 @@ mod tests {
         let alice = Actor::person(UserId::parse("@alice:acme.example").unwrap());
         let bob = Actor::person(UserId::parse("@bob:acme.example").unwrap());
         // her own device-only call asked with a session: she confirms it
-        assert!(waits_for_self(&held(&alice, Approver::User(alice.user.clone())), &alice));
+        assert!(waits_for_self(
+            &held(&alice, Approver::User(alice.user.clone())),
+            &alice
+        ));
         // someone else's, or one waiting for a permission: the usual rule (may_decide)
-        assert!(!waits_for_self(&held(&alice, Approver::User(alice.user.clone())), &bob));
-        assert!(!waits_for_self(&held(&alice, Approver::Permission("grant".into())), &alice));
+        assert!(!waits_for_self(
+            &held(&alice, Approver::User(alice.user.clone())),
+            &bob
+        ));
+        assert!(!waits_for_self(
+            &held(&alice, Approver::Permission("grant".into())),
+            &alice
+        ));
         // never for an agent
         let eve = Actor::agent(UserId::parse("@eve:acme.example").unwrap());
-        assert!(!waits_for_self(&held(&eve, Approver::User(eve.user.clone())), &eve));
+        assert!(!waits_for_self(
+            &held(&eve, Approver::User(eve.user.clone())),
+            &eve
+        ));
     }
 }
