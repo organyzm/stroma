@@ -14,6 +14,8 @@
 //! - [`oauth`]: OAuth 2.1 for MCP clients (protected resource metadata, an
 //!   authorization server with PKCE, MAS for local accounts, any homeserver by
 //!   its SSO and an OpenID check, token exchange of an OpenID token);
+//! - [`routes`]: `GET /_stroma/v1/delegations`, the delegations an account
+//!   gave and received (stroma-12);
 //! - [`server`] and [`tools`]: the MCP server on `/_stroma/mcp` (streamable
 //!   HTTP), its tools generated from the catalog and the OpenAPI description,
 //!   every call through `/_stroma/v1` and the single write path.
@@ -22,6 +24,7 @@ pub mod agents;
 pub mod delegation;
 pub mod gate;
 pub mod oauth;
+pub mod routes;
 pub mod server;
 pub mod store;
 pub mod tools;

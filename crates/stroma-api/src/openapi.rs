@@ -251,6 +251,16 @@ fn ops() -> Vec<Op> {
             responses: vec![("200", ok("CallDetail")), ("404", errors())],
         },
         Op {
+            id: "listDelegations",
+            method: "get",
+            path: "/delegations",
+            auth: true,
+            summary: "The delegations the account gave (to its agents) and received (as an agent), newest first; live ones unless all=true",
+            params: vec![("all", "query", json!({ "type": "boolean" }), false)],
+            body: None,
+            responses: vec![("200", ok("Delegations")), ("401", errors())],
+        },
+        Op {
             id: "listCapabilities",
             method: "get",
             path: "/capabilities",
@@ -546,6 +556,26 @@ fn schemas() -> Value {
         obj(
             &["calls"],
             json!({ "calls": arr(r("Call")), "next_cursor": nullable("string") }),
+        ),
+    );
+    m.insert(
+        "Delegation".into(),
+        obj(
+            &["id", "from", "agent", "node", "actions", "created_at_ms", "expires_at_ms", "live"],
+            json!({
+                "id": str_(), "from": str_(), "agent": str_(),
+                "node": json!({ "type": "string", "description": "The key of the space where it holds, and below" }),
+                "actions": arr(json!({ "type": "string", "description": "An action, prefix.* or *" })),
+                "note": nullable("string"), "created_at_ms": int(), "expires_at_ms": int(),
+                "revoked_at_ms": nullable("integer"), "live": boolean(),
+            }),
+        ),
+    );
+    m.insert(
+        "Delegations".into(),
+        obj(
+            &["given", "received"],
+            json!({ "given": arr(r("Delegation")), "received": arr(r("Delegation")) }),
         ),
     );
     m.insert(

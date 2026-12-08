@@ -34,12 +34,15 @@ pub const USAGE: &str = "       stroma [--api <url>] [--homeserver <url>] [--tok
          capabilities [<node>] | enable <node> <capability> [--instance <i>] [--settings '<json>']
                [--account-file <file.json>] | disable <node> <capability> [--instance <i>]
          approvals [<call>] | calls [<call>] [--limit <n>]
+         delegate <agent> <node> <action>… [--until <date> | --duration <d>] [--note <text>]
+               (held until you confirm it from your device) | delegate list [--all]
+               delegate revoke <dlg_id | @agent>
          call <action> '<json input>' | call <action> key=value…   (any action of the catalog)
          preview <action> '<json input>' | preview <action> key=value…
        api: STROMA_API_URL; homeserver: STROMA_HOMESERVER_URL; Matrix token: STROMA_MATRIX_TOKEN or --token-file";
 
 /// Options that take no value.
-const SWITCHES: [&str; 2] = ["--dry-run", "--archived"];
+const SWITCHES: [&str; 3] = ["--dry-run", "--archived", "--all"];
 
 /// Parses the options before and after the subcommand; returns (opts, positional args).
 pub fn parse(args: &[String]) -> Result<(Opts, Vec<String>), String> {
@@ -421,6 +424,17 @@ pub async fn run(o: &Opts, args: &[String]) -> Result<i32, String> {
                 c.get("/calls", &q).await?
             }
         },
+        "delegate" => match delegate_request(o, &args[1..])? {
+            Delegate::List { all } => {
+                let q = if all {
+                    vec![("all", "true".to_owned())]
+                } else {
+                    vec![]
+                };
+                c.get("/delegations", &q).await?
+            }
+            Delegate::Call(action, input) => c.call(action, input).await?,
+        },
         "call" | "preview" => {
             let action = need(
                 args,
@@ -438,6 +452,52 @@ pub async fn run(o: &Opts, args: &[String]) -> Result<i32, String> {
         serde_json::to_string_pretty(&body).unwrap_or_default()
     );
     Ok(if (200..300).contains(&status) { 0 } else { 1 })
+}
+
+/// What `stroma delegate …` asks.
+#[derive(Debug, PartialEq)]
+pub enum Delegate {
+    /// `GET /delegations` (given and received; `all`: ended ones too).
+    List { all: bool },
+    /// An action: `delegation.grant` or `delegation.revoke`, with its input.
+    Call(&'static str, Value),
+}
+
+/// Reads `stroma delegate list [--all]`, `stroma delegate revoke <dlg_id | @agent>` and
+/// `stroma delegate <agent> <node> <action>… [--until d | --duration d] [--note t]`.
+pub fn delegate_request(o: &Opts, args: &[String]) -> Result<Delegate, String> {
+    let u = "delegate <agent> <node> <action>… [--until <date> | --duration <d>] [--note <text>] | delegate list [--all] | delegate revoke <dlg_id | @agent>";
+    match args.first().map(String::as_str) {
+        Some("list") => Ok(Delegate::List {
+            all: o.flags.get("all") == Some(&json!(true)),
+        }),
+        Some("revoke") => {
+            let what = need(args, 1, u)?;
+            let input = if what.starts_with('@') {
+                json!({ "agent": what })
+            } else {
+                json!({ "id": what })
+            };
+            Ok(Delegate::Call("delegation.revoke", input))
+        }
+        Some(agent) if agent.starts_with('@') => {
+            let node = need(args, 1, u)?;
+            if args.len() < 3 {
+                return Err(format!("usage: stroma {u}"));
+            }
+            let mut input = json!({ "agent": agent, "node": node, "actions": args[2..] });
+            for f in ["until", "duration", "note"] {
+                if let Some(v) = flag(o, f) {
+                    input[f] = json!(v);
+                }
+            }
+            if input.get("until").is_some() && input.get("duration").is_some() {
+                return Err("--until or --duration, not both".into());
+            }
+            Ok(Delegate::Call("delegation.grant", input))
+        }
+        _ => Err(format!("usage: stroma {u}")),
+    }
 }
 
 async fn search(o: &Opts, c: &Client, args: &[String]) -> Result<(u16, Value), String> {
@@ -589,5 +649,56 @@ mod tests {
             json!({"node": "acme~ab12", "to": "x@y.fr", "count": 3, "ok": true, "s": "3"})
         );
         assert!(input_of(&words(&["nokey"])).is_err());
+    }
+
+    #[test]
+    fn delegate_lists_grants_and_revokes() {
+        let words = |w: &[&str]| w.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        let mut o = Opts::default();
+        assert_eq!(
+            delegate_request(&o, &words(&["list"])).unwrap(),
+            Delegate::List { all: false }
+        );
+        o.flags.insert("all".into(), json!(true));
+        assert_eq!(
+            delegate_request(&o, &words(&["list"])).unwrap(),
+            Delegate::List { all: true }
+        );
+        let mut o = Opts::default();
+        o.flags.insert("duration".into(), json!("8h"));
+        o.flags.insert("note".into(), json!("homepage copy"));
+        assert_eq!(
+            delegate_request(
+                &o,
+                &words(&[
+                    "@stroma_agent_claude:acme.example",
+                    "redesign~k3x9a2",
+                    "space.create",
+                    "tickets.*"
+                ])
+            )
+            .unwrap(),
+            Delegate::Call(
+                "delegation.grant",
+                json!({
+                    "agent": "@stroma_agent_claude:acme.example", "node": "redesign~k3x9a2",
+                    "actions": ["space.create", "tickets.*"], "duration": "8h", "note": "homepage copy",
+                })
+            )
+        );
+        // No action, or both deadlines: refused before any call.
+        assert!(delegate_request(&o, &words(&["@a:acme.example", "x~aaaa"])).is_err());
+        o.flags.insert("until".into(), json!("2027-01-31"));
+        assert!(delegate_request(&o, &words(&["@a:acme.example", "x~aaaa", "*"])).is_err());
+        let o = Opts::default();
+        assert_eq!(
+            delegate_request(&o, &words(&["revoke", "dlg_12ab"])).unwrap(),
+            Delegate::Call("delegation.revoke", json!({ "id": "dlg_12ab" }))
+        );
+        assert_eq!(
+            delegate_request(&o, &words(&["revoke", "@a:acme.example"])).unwrap(),
+            Delegate::Call("delegation.revoke", json!({ "agent": "@a:acme.example" }))
+        );
+        assert!(delegate_request(&o, &words(&["bob"])).is_err());
     }
 }

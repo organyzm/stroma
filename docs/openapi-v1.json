@@ -558,6 +558,83 @@
         ],
         "type": "object"
       },
+      "Delegation": {
+        "properties": {
+          "actions": {
+            "items": {
+              "description": "An action, prefix.* or *",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "agent": {
+            "type": "string"
+          },
+          "created_at_ms": {
+            "type": "integer"
+          },
+          "expires_at_ms": {
+            "type": "integer"
+          },
+          "from": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "live": {
+            "type": "boolean"
+          },
+          "node": {
+            "description": "The key of the space where it holds, and below",
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "revoked_at_ms": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "from",
+          "agent",
+          "node",
+          "actions",
+          "created_at_ms",
+          "expires_at_ms",
+          "live"
+        ],
+        "type": "object"
+      },
+      "Delegations": {
+        "properties": {
+          "given": {
+            "items": {
+              "$ref": "#/components/schemas/Delegation"
+            },
+            "type": "array"
+          },
+          "received": {
+            "items": {
+              "$ref": "#/components/schemas/Delegation"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "given",
+          "received"
+        ],
+        "type": "object"
+      },
       "Error": {
         "properties": {
           "call_id": {
@@ -1714,6 +1791,49 @@
           }
         ],
         "summary": "The spaces the person sees where a capability is enabled"
+      }
+    },
+    "/_stroma/v1/delegations": {
+      "get": {
+        "operationId": "listDelegations",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "all",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Delegations"
+                }
+              }
+            },
+            "description": "ok"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "an error with a stable code"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "The delegations the account gave (to its agents) and received (as an agent), newest first; live ones unless all=true"
       }
     },
     "/_stroma/v1/kinds": {

@@ -132,6 +132,39 @@ test("refusals keep their stable code; a held call is waited for", async () => {
   await assert.rejects(s.approvals.approve("c3"), (e: StromaError) => e.code === "needs_device");
 });
 
+test("delegations: listed (given, received), granted from the device or held through the API, revoked", async () => {
+  const { s, seen } = client((m, u, body) => {
+    if (m === "GET" && u.pathname === "/_stroma/v1/delegations") {
+      const all = u.searchParams.get("all") === "true";
+      return [200, { given: all ? [{ id: "dlg_1", live: true }, { id: "dlg_0", live: false }] : [{ id: "dlg_1", live: true }], received: [] }];
+    }
+    if (u.pathname === "/_stroma/v1/actions/delegation.grant") return [202, { status: "held", call_id: "c9", reason: "needs your own device" }];
+    if (u.pathname === "/_stroma/v1/actions/delegation.revoke") return [200, { status: "done", call_id: "c10", output: { revoked: [body.id ?? "dlg_1"] } }];
+  });
+  assert.deepEqual((await s.delegations.list()).given.map((d) => d.id), ["dlg_1"]);
+  assert.equal(seen.at(-1)!.url, API + "/delegations");
+  assert.equal((await s.delegations.list({ all: true })).given.length, 2);
+  assert.match(seen.at(-1)!.url, /\/delegations\?all=true$/);
+  // Without a device: through the API, held until the person confirms from their device.
+  const held = await s.delegations.grant("@stroma_agent_claude:acme.example", "redesign~k3x9a2", ["space.create", "tickets.*"], { duration: "8h" });
+  assert.equal(held.status, "held");
+  assert.deepEqual(seen.at(-1)!.body, {
+    agent: "@stroma_agent_claude:acme.example", node: "redesign~k3x9a2", actions: ["space.create", "tickets.*"], duration: "8h",
+  });
+  await assert.rejects(s.delegations.grant("@a:acme.example", "x~aaaa", ["*"], { via: "device" }), (e: StromaError) => e.code === "needs_device");
+  // With a device: the structured request goes to the command room, not to the API.
+  const sent: Array<[string, unknown]> = [];
+  s.withDevice({ request: async (action: string, input: Record<string, unknown>) => { sent.push([action, input]); return { status: "done", call_id: "c11", node: null, changes: [], output: { id: "dlg_2" } } as any; } } as any);
+  const before = seen.length;
+  await s.delegations.grant("@stroma_agent_claude:acme.example", "redesign~k3x9a2", ["space.create"], { until: "2027-01-31" });
+  assert.equal(seen.length, before);
+  assert.deepEqual(sent[0], ["delegation.grant", { agent: "@stroma_agent_claude:acme.example", node: "redesign~k3x9a2", actions: ["space.create"], until: "2027-01-31" }]);
+  await s.delegations.revoke("dlg_1");
+  assert.deepEqual(seen.at(-1)!.body, { id: "dlg_1" });
+  await s.delegations.revoke("@stroma_agent_claude:acme.example");
+  assert.deepEqual(seen.at(-1)!.body, { agent: "@stroma_agent_claude:acme.example" });
+});
+
 test("device code sign-in through the homeserver's authorization server", async () => {
   let polls = 0;
   const { f } = fakeFetch((m, u, body) => {

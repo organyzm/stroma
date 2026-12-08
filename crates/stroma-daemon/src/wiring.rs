@@ -490,6 +490,13 @@ pub fn assemble(c: &Components, authorizer: Arc<dyn Authorizer>) -> Result<Assem
             r.verify_code.clone(),
         ));
     }
+    // The delegations an account gave and received (stroma-12), with an API session.
+    if let Some(m) = &c.mcp {
+        api = api.merge(stroma_mcp::routes::router(
+            m.store.clone(),
+            sessions.clone(),
+        ));
+    }
     // Cross-origin calls from the widgets of capabilities (their origins) and the configured ones.
     let mut origins = c.cors_origins.clone();
     if let Some(cw) = &c.capabilities {

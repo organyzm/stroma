@@ -6,7 +6,7 @@ import { Session, StromaError, signIn as widgetSignIn } from "@stroma/widget-sdk
 import type { OpenIDCredentials, Space } from "@stroma/widget-sdk";
 import { API_PREFIX, OPERATIONS as OPS } from "./generated.ts";
 import type {
-  Accounts, Action, ActionInputs, ApprovalDetail, CallDetail, CallDone, CallHeld, CallsPage, Can,
+  Accounts, Action, ActionInputs, ApprovalDetail, CallDetail, CallDone, CallHeld, CallsPage, Can, Delegations,
   Manifest, CapabilitiesAt, CapabilityWhere, Connect, HeldCall, KindSet, Node, Operations, Preview,
   SearchHit, SearchPage, TreeEntry, TreePage, Version, Whoami,
 } from "./generated.ts";
@@ -245,6 +245,29 @@ export class Stroma extends Session {
     reject: (callId: string, note?: string) => this.approvals.decide(callId, "reject", note),
   };
 
+  readonly delegations = {
+    /**
+     * What the person delegated to agents (`given`) and, for an agent's account, what people delegated to it
+     * (`received`), newest first; live ones only unless `all` (then revoked and expired ones too).
+     */
+    list: (opts: { all?: boolean } = {}): Promise<Delegations> =>
+      this.request("GET", "/delegations" + query({ all: opts.all ? "true" : undefined })),
+    /**
+     * Lets `agent` (its own account) call `actions` (names, `prefix.*` or `*`) on `node` and below, for this person,
+     * never beyond their rights; until a date or for a duration (30 days by default). Sent from the person's own device
+     * when one is given (`withDevice`, or `via: "device"`); through the API otherwise, where it is held until they confirm
+     * it from their device in their encrypted command room.
+     */
+    grant: (agent: string, node: SpaceRef, actions: string[],
+            opts: { until?: string; duration?: string; note?: string; via?: "api" | "device" } = {}) => {
+      const { via, ...rest } = opts;
+      const input = { agent, node: ref(node), actions, ...rest } as ActionInputs["delegation.grant"];
+      return this.call("delegation.grant", input, { via: via ?? (this.device ? "device" : "api") });
+    },
+    /** Withdraws a delegation at once: by its id (`dlg_…`), or every delegation given to an agent (`@…`). */
+    revoke: (idOrAgent: string) =>
+      this.call("delegation.revoke", (idOrAgent.startsWith("@") ? { agent: idOrAgent } : { id: idOrAgent }) as ActionInputs["delegation.revoke"]),
+  };
   readonly calls = {
     /** The person's own calls, newest first, page after page. */
     list: (opts: { pageSize?: number } = {}): AsyncIterable<CallsPage["calls"][number]> => {

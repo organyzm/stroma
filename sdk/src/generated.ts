@@ -156,6 +156,25 @@ export interface Connect {
   redirect_uri: string;
 }
 
+export interface Delegation {
+  actions: string[];
+  agent: string;
+  created_at_ms: number;
+  expires_at_ms: number;
+  from: string;
+  id: string;
+  live: boolean;
+  /** The key of the space where it holds, and below */
+  node: string;
+  note?: string | null;
+  revoked_at_ms?: number | null;
+}
+
+export interface Delegations {
+  given: Delegation[];
+  received: Delegation[];
+}
+
 export interface Error {
   call_id?: string;
   /** stable: unauthorized, invalid_input, kind_not_offered, refused, denied, out_of_scope, unknown_action, not_found, openid, openid_mismatch, store, a rule of the graph (cycle, archived…) */
@@ -485,6 +504,7 @@ export const OPERATIONS = {
   listCapabilities: { method: "GET", path: "/capabilities", auth: true },
   capabilitiesAt: { method: "GET", path: "/capabilities/at/{node}", auth: true },
   capabilityWhere: { method: "GET", path: "/capabilities/{name}/where", auth: true },
+  listDelegations: { method: "GET", path: "/delegations", auth: true },
   getKinds: { method: "GET", path: "/kinds", auth: true },
   loginOpenId: { method: "POST", path: "/login/openid", auth: false },
   getNode: { method: "GET", path: "/nodes/{node}", auth: true },
@@ -514,6 +534,7 @@ export interface Operations {
   listCapabilities: { params: {}; body: undefined; response: Capabilities };
   capabilitiesAt: { params: { node: string }; body: undefined; response: CapabilitiesAt };
   capabilityWhere: { params: { name: string }; body: undefined; response: CapabilityWhere };
+  listDelegations: { params: { all?: boolean }; body: undefined; response: Delegations };
   getKinds: { params: {}; body: undefined; response: KindSet };
   loginOpenId: { params: {}; body: OpenIdLogin; response: Session };
   getNode: { params: { node: string }; body: undefined; response: Node };
