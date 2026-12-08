@@ -7,6 +7,7 @@ use std::fmt;
 use async_trait::async_trait;
 use sqlx::postgres::{PgPool, PgPoolOptions, PgRow};
 use sqlx::{Postgres, Row, Transaction};
+use stroma_graph::ids::Alias;
 use stroma_graph::ports::held::{HeldCall, HeldEvent, HeldState, Solicitation};
 use stroma_graph::ports::store::{CallStatus, GraphStore, GraphTx, JournalEntry, StoreError};
 use stroma_graph::{
@@ -457,6 +458,49 @@ impl GraphTx for PgTx {
             .await
             .map_err(db_err)?;
         Ok(())
+    }
+
+    async fn alias(&mut self, alias: &Alias) -> Result<Option<NodeKey>, StoreError> {
+        let key: Option<String> =
+            sqlx::query_scalar("SELECT key FROM node_aliases WHERE alias = $1")
+                .bind(alias.as_str())
+                .fetch_optional(self.conn())
+                .await
+                .map_err(db_err)?;
+        key.map(|k| NodeKey::parse(&k).map_err(|e| decode_err("key", e)))
+            .transpose()
+    }
+
+    async fn add_alias(&mut self, alias: &Alias, key: &NodeKey) -> Result<(), StoreError> {
+        let owner: String = sqlx::query_scalar(
+            "INSERT INTO node_aliases (alias, key) VALUES ($1, $2)
+             ON CONFLICT (alias) DO UPDATE SET alias = EXCLUDED.alias
+             RETURNING key",
+        )
+        .bind(alias.as_str())
+        .bind(key.as_str())
+        .fetch_one(self.conn())
+        .await
+        .map_err(db_err)?;
+        if owner == key.as_str() {
+            Ok(())
+        } else {
+            Err(StoreError::Conflict(format!(
+                "alias {alias} already names {owner}"
+            )))
+        }
+    }
+
+    async fn aliases(&mut self, key: &NodeKey) -> Result<Vec<Alias>, StoreError> {
+        let rows: Vec<String> =
+            sqlx::query_scalar("SELECT alias FROM node_aliases WHERE key = $1 ORDER BY alias")
+                .bind(key.as_str())
+                .fetch_all(self.conn())
+                .await
+                .map_err(db_err)?;
+        rows.iter()
+            .map(|a| Alias::parse(a).map_err(|e| decode_err("alias", e)))
+            .collect()
     }
 
     async fn append_change(&mut self, change: &Change) -> Result<i64, StoreError> {

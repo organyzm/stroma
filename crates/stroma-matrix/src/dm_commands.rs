@@ -419,10 +419,12 @@ pub async fn run(
             Reply::text("Requests checked from your device are not enabled on this Stroma.")
         }
         Command::Tree(root) => {
-            let root = match root.as_deref().map(NodeRef::parse) {
+            let root = match root.as_deref() {
                 None => None,
-                Some(Ok(r)) => Some(r),
-                Some(Err(e)) => return Ok(Reply::text(e.to_string())),
+                Some(text) => match ref_of(ctx, text).await? {
+                    Ok(r) => Some(r),
+                    Err(e) => return Ok(Reply::text(e)),
+                },
             };
             render_tree(ctx, &actor.user, root.as_ref(), 300).await?
         }
@@ -456,10 +458,12 @@ pub async fn run(
                 Ok(k) => k,
                 Err(e) => return Ok(Reply::text(e.to_string())),
             };
-            let under = match under.as_deref().map(NodeRef::parse) {
+            let under = match under.as_deref() {
                 None => None,
-                Some(Ok(r)) => Some(r),
-                Some(Err(e)) => return Ok(Reply::text(e.to_string())),
+                Some(text) => match ref_of(ctx, text).await? {
+                    Ok(r) => Some(r),
+                    Err(e) => return Ok(Reply::text(e)),
+                },
             };
             match adopt::adopt(ctx, pipeline, actor, &room, &kind, under.as_ref()).await {
                 Ok(r) => Reply::text(format!(
@@ -475,6 +479,23 @@ pub async fn run(
                 Err(why) => Reply::text(format!("⛔ adopt: {why}")),
             }
         }
+    })
+}
+
+/// What a person typed for a node, as a reference: a key or `slug~key` as
+/// given, an alias (a former identifier given at import, D46) as the
+/// `slug~key` it names.
+async fn ref_of(ctx: &MatrixCtx, text: &str) -> Result<Result<NodeRef, String>, SyncError> {
+    if let Err(e) = stroma_graph::ids::check_ref_text(text) {
+        return Ok(Err(e.to_string()));
+    }
+    let mut tx = ctx.store.begin().await?;
+    let found = stroma_graph::ports::store::resolve_text(tx.as_mut(), text).await?;
+    tx.rollback().await?;
+    Ok(match (found, NodeRef::parse(text)) {
+        (Some(res), _) => Ok(NodeRef::Id(res.canonical)),
+        (None, Ok(r)) => Ok(r),
+        (None, Err(_)) => Err(format!("no space {text}")),
     })
 }
 

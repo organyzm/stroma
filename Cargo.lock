@@ -3758,6 +3758,7 @@ dependencies = [
  "stroma-capabilities",
  "stroma-daemon",
  "stroma-graph",
+ "stroma-matrix",
  "stroma-store",
  "tokio",
  "toml 0.9.12+spec-1.1.0",
@@ -3788,6 +3789,7 @@ dependencies = [
  "tower",
  "tracing",
  "tracing-subscriber",
+ "uuid",
 ]
 
 [[package]]

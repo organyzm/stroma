@@ -49,7 +49,7 @@ RUN = b.RUN_ID
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATE = os.path.join(b.HOME, "state", "requests-client")
 NODE_IMAGE = "node:24-bookworm-slim"
-DEVICE = "@stroma_device:" + b.DOMAIN
+DEVICE = b.DEVICE
 VERIFY = "https://stroma.%s/_stroma/verify" % b.DOMAIN
 results = []
 
@@ -97,7 +97,7 @@ def node_client():
 
 def run_client(plan, users=("bob", "carla", "dan")):
     """Runs the encrypted client (requests-client.mjs) with `plan` (its `mode`: requests by default, or approval)."""
-    env = {"DOMAIN": b.DOMAIN, "RUN": RUN, "VERIFY_CODE": b.SECRETS["STROMA_VERIFY_CODE"], "PLAN": json.dumps(plan),
+    env = {"DOMAIN": b.DOMAIN, "DEVICE": b.DEVICE, "RUN": RUN, "VERIFY_CODE": b.SECRETS["STROMA_VERIFY_CODE"], "PLAN": json.dumps(plan),
            "STATE": "/state"}
     for u in users:
         env["PASSWORD_" + u.upper()] = b.SECRETS["PASSWORD_" + u.upper()]

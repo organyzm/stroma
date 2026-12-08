@@ -537,3 +537,107 @@ async fn an_adopted_room_is_reconciled_and_commands_answer() {
     assert!(help["body"].as_str().unwrap().contains("space.move"));
     assert_eq!(w.ctx.matrix.me().as_str(), "@stroma:example.org");
 }
+
+/// oz-stroma-01: a room the core account made (Stroma's account, at the template
+/// of Organyzm: people at 100, a restricted join rule), imported as created, is
+/// rewritten as one Stroma created; `users` comes from the model (D69).
+#[tokio::test]
+async fn an_imported_room_created_by_stroma_gets_its_levels_from_the_model() {
+    use std::collections::BTreeMap;
+    use stroma_graph::import::{CheckCtx, ImportFile, WriteCtx, check, plan, write_nodes};
+    use stroma_graph::ports::store::GraphStore;
+    use stroma_graph::{RoomId, RoomOrigin};
+
+    let w = world();
+    let me = "@stroma:example.org";
+    let room = w.fake.create_as(me, true, "Org (before)");
+    w.fake
+        .set_state_as(
+            me,
+            &room,
+            "m.room.power_levels",
+            "",
+            json!({"users": {ALICE: 100, BOB: 100}, "users_default": 0, "state_default": 100,
+                   "invite": 100, "kick": 100, "ban": 100, "redact": 100, "events_default": 0}),
+        )
+        .unwrap();
+    w.fake
+        .set_state_as(
+            me,
+            &room,
+            "m.room.join_rules",
+            "",
+            json!({"join_rule": "restricted", "allow": []}),
+        )
+        .unwrap();
+    let facts = stroma_matrix::adopt::room_facts(
+        w.ctx.matrix.as_ref(),
+        &RoomId::parse(&room).unwrap(),
+        false,
+    )
+    .await
+    .unwrap();
+    assert_eq!(facts.origin, RoomOrigin::Created, "{facts:?}");
+    let human = w.fake.create_as(ALICE, true, "Alice's");
+    let other = stroma_matrix::adopt::room_facts(
+        w.ctx.matrix.as_ref(),
+        &RoomId::parse(&human).unwrap(),
+        false,
+    )
+    .await
+    .unwrap();
+    assert_eq!(other.origin, RoomOrigin::Adopted);
+
+    let file: ImportFile = serde_json::from_value(json!({"format": "stroma.import.v1", "nodes": [
+        {"id": "orgiu01", "name": "Org", "kind": "organization", "room": room, "roles": {ALICE: "owner"}}
+    ]}))
+    .unwrap();
+    let kinds =
+        stroma_graph::KindSet::from_yaml(include_str!("../../../kinds/organyzm.yaml")).unwrap();
+    let ctx = CheckCtx {
+        roles: ["owner".to_owned()].into(),
+        owner_role: "owner".into(),
+        capabilities: BTreeMap::new(),
+    };
+    let f = check(&file, &kinds, &ctx).unwrap();
+    let mut tx = w.store.begin().await.unwrap();
+    let planned = plan(tx.as_mut(), &f, &kinds).await.unwrap();
+    let by_index = planned.into_iter().map(|p| (p.index, p)).collect();
+    let origins = BTreeMap::from([(RoomId::parse(&room).unwrap(), facts.origin)]);
+    let actor = Actor::person(UserId::parse(me).unwrap());
+    let mut keys = stroma_graph::actions::SeqKeys(7);
+    let mut wctx = WriteCtx {
+        actor: &actor,
+        call_id: "import",
+        now_ms: 1,
+        kinds: &kinds,
+        keys: &mut keys,
+        origins: &origins,
+    };
+    let written = write_nodes(tx.as_mut(), &f, &f.groups[0], &by_index, &mut wctx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(written.rooms_created, 1);
+    w.settle().await;
+
+    let pl = w.fake.state_of(&room, "m.room.power_levels", "").unwrap();
+    assert_eq!(
+        pl["users"],
+        json!({ALICE: 50}),
+        "users from the model: {pl}"
+    );
+    assert_eq!(pl["invite"], 50);
+    assert_eq!(
+        w.fake.state_of(&room, "m.room.join_rules", "").unwrap()["join_rule"],
+        "invite"
+    );
+    assert_eq!(
+        w.fake.state_of(&room, &node_type(), "").unwrap()["origin"],
+        "created"
+    );
+    // Reconciled again: nothing left to correct.
+    let key = written.keys[&0].clone();
+    let findings = reconcile::reconcile_node(&w.ctx, None, &key).await.unwrap();
+    assert!(findings.is_empty(), "{findings:?}");
+}

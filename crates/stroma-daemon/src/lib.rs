@@ -4,6 +4,7 @@
 
 pub mod config;
 pub mod health;
+pub mod import;
 pub mod inbox;
 pub mod matrix_state;
 pub mod telemetry;

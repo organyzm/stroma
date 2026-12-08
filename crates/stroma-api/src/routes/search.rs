@@ -14,8 +14,9 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use stroma_graph::ports::store::StoreError;
-use stroma_graph::{Node, NodeKey, NodeRef};
+use stroma_graph::ids::check_ref_text;
+use stroma_graph::ports::store::{StoreError, resolve_text};
+use stroma_graph::{Node, NodeKey};
 
 use super::nodes::view;
 use super::{actor, error, store_error};
@@ -79,7 +80,7 @@ pub async fn search(
         .root
         .as_deref()
         .filter(|r| !r.is_empty())
-        .map(NodeRef::parse)
+        .map(|r| check_ref_text(r).map(|()| r.to_owned()))
     {
         None => None,
         Some(Ok(r)) => Some(r),
@@ -89,7 +90,7 @@ pub async fn search(
     let loaded = async {
         let mut tx = state.store.begin().await?;
         let tops: Vec<Node> = match &root {
-            Some(r) => match tx.resolve(r).await? {
+            Some(r) => match resolve_text(tx.as_mut(), r).await? {
                 Some(res) => tx.node(&res.key).await?.into_iter().collect(),
                 None => {
                     tx.rollback().await?;

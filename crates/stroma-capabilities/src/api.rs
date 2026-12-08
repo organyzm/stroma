@@ -25,7 +25,7 @@ use serde_json::{Value, json};
 use stroma_actions::{CallOutcome, CallRequest};
 use stroma_api::routes::{actor, error, store_error};
 use stroma_api::{API_V0, ApiState, versioned};
-use stroma_graph::{Actor, NodeRef};
+use stroma_graph::Actor;
 
 use crate::mgmt::ACCOUNT_CONNECT;
 use crate::registry::Registry;
@@ -79,7 +79,7 @@ async fn at_node(
         Ok(a) => a,
         Err(r) => return r,
     };
-    let Ok(r) = NodeRef::parse(&node) else {
+    let Ok(()) = stroma_graph::ids::check_ref_text(&node) else {
         return error(
             StatusCode::BAD_REQUEST,
             "invalid_input",
@@ -88,7 +88,7 @@ async fn at_node(
     };
     let key = match s.api.store.begin().await {
         Ok(mut tx) => {
-            let found = tx.resolve(&r).await;
+            let found = stroma_graph::ports::store::resolve_text(tx.as_mut(), &node).await;
             let _ = tx.rollback().await;
             match found {
                 Ok(Some(res)) => res.key,

@@ -13,7 +13,7 @@ use async_trait::async_trait;
 use crate::actor::UserId;
 use crate::ancestors::Closure;
 use crate::change::Change;
-use crate::ids::{NodeId, NodeKey, NodeRef, Resolved, Slug, SlugMatch};
+use crate::ids::{Alias, NodeId, NodeKey, NodeRef, Resolved, Slug, SlugMatch};
 use crate::node::{Node, RoomId};
 use crate::ports::held::{HeldCall, HeldEvent, HeldState, Solicitation};
 use crate::ports::store::{
@@ -26,6 +26,7 @@ struct MemState {
     children: BTreeMap<NodeKey, Vec<NodeKey>>,
     closure: Closure,
     former_slugs: BTreeMap<NodeKey, BTreeSet<Slug>>,
+    aliases: BTreeMap<Alias, NodeKey>,
     outbox: Vec<FeedItem>,
     journal: BTreeMap<String, JournalEntry>,
     held: BTreeMap<String, HeldCall>,
@@ -376,6 +377,34 @@ impl GraphTx for MemTx {
             .or_default()
             .insert(old.clone());
         Ok(())
+    }
+
+    async fn alias(&mut self, alias: &Alias) -> Result<Option<NodeKey>, StoreError> {
+        Ok(self.state.aliases.get(alias).cloned())
+    }
+
+    async fn add_alias(&mut self, alias: &Alias, key: &NodeKey) -> Result<(), StoreError> {
+        self.get(key)?;
+        match self.state.aliases.get(alias) {
+            Some(k) if k == key => Ok(()),
+            Some(k) => Err(StoreError::Conflict(format!(
+                "alias {alias} already names {k}"
+            ))),
+            None => {
+                self.state.aliases.insert(alias.clone(), key.clone());
+                Ok(())
+            }
+        }
+    }
+
+    async fn aliases(&mut self, key: &NodeKey) -> Result<Vec<Alias>, StoreError> {
+        Ok(self
+            .state
+            .aliases
+            .iter()
+            .filter(|(_, k)| *k == key)
+            .map(|(a, _)| a.clone())
+            .collect())
     }
 
     async fn append_change(&mut self, change: &Change) -> Result<i64, StoreError> {

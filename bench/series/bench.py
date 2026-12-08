@@ -47,7 +47,10 @@ SECRETS = env_file(os.path.join(HOME, "secrets", "bench.env"))
 DOMAIN = CONF["STROMA_BENCH_DOMAIN"]
 HS = "https://matrix." + DOMAIN
 DAEMON = "http://127.0.0.1:" + CONF["STROMA_DAEMON_LOCAL_PORT"]
-STROMA = "@stroma:" + DOMAIN
+# Stroma's account: @stroma, or the conf's STROMA_SENDER (oz-stroma.conf: @organyzm, a MAS account, as in production).
+SENDER = CONF.get("STROMA_SENDER") or "stroma"
+STROMA = "@%s:%s" % (SENDER, DOMAIN)
+DEVICE = "@%s_device:%s" % (SENDER, DOMAIN)
 ACCOUNTS = [("alice", "Alice"), ("bob", "Bob"), ("carla", "Carla"), ("dan", "Dan"), ("eve", "Eve")]
 RUN_ID = secrets.token_hex(4)
 
@@ -153,7 +156,7 @@ def main():
     # R: registration
     as_token, hs_token = SECRETS["STROMA_AS_TOKEN"], SECRETS["STROMA_HS_TOKEN"]
     s, b = http("GET", HS + "/_matrix/client/v3/account/whoami", token=as_token)
-    check("R1", "Synapse loaded the registration (as_token is @stroma)", s == 200 and b.get("user_id") == STROMA, (s, b))
+    check("R1", "Synapse loaded the registration (as_token is %s)" % STROMA, s == 200 and b.get("user_id") == STROMA, (s, b))
     ping_id = "bench-ping-" + RUN_ID
     s, b = http("POST", HS + "/_matrix/client/v1/appservice/stroma/ping", {"transaction_id": ping_id}, token=as_token)
     pinged = wait_for(lambda: log_lines(lambda f: f.get("ping_id") == ping_id, "5m"), 10, 1)
@@ -162,9 +165,9 @@ def main():
                 token=as_token)
     check("R3", "@stroma cannot act as Alice (no masquerade of people)", s == 403, (s, b))
     reg = open(os.path.join(HOME, "run", "synapse", "stroma-registration.yaml"), encoding="utf-8").read()
-    check("R4", "registration written by stroma register: exclusive @stroma namespace only, no rooms or aliases",
+    check("R4", "registration written by stroma register: exclusive @%s namespace only, no rooms or aliases" % SENDER,
           "exclusive: true" in reg and "exclusive: false" not in reg and "aliases: []" in reg and "rooms: []" in reg
-          and "^@(stroma|stroma_.*):" in reg)
+          and ("^@(%s|%s_.*):" % (SENDER, SENDER)) in reg)
 
     # A: accounts
     tokens = {}

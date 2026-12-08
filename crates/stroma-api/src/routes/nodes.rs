@@ -7,7 +7,9 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use serde_json::{Value, json};
-use stroma_graph::{Hydration, Node, NodeRef};
+use stroma_graph::ids::check_ref_text;
+use stroma_graph::ports::store::resolve_text;
+use stroma_graph::{Hydration, Node};
 
 use super::{actor, error, store_error};
 use crate::ApiState;
@@ -44,13 +46,12 @@ pub async fn node(
         Ok(a) => a,
         Err(r) => return r,
     };
-    let r = match NodeRef::parse(&node) {
-        Ok(r) => r,
-        Err(e) => return error(StatusCode::BAD_REQUEST, "invalid_input", e.to_string()),
-    };
+    if let Err(e) = check_ref_text(&node) {
+        return error(StatusCode::BAD_REQUEST, "invalid_input", e.to_string());
+    }
     let result = async {
         let mut tx = state.store.begin().await?;
-        let out = match tx.resolve(&r).await? {
+        let out = match resolve_text(tx.as_mut(), &node).await? {
             None => None,
             Some(res) => match tx.node(&res.key).await? {
                 None => None,

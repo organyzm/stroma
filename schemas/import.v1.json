@@ -1,0 +1,226 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "SPDX-License-Identifier: Apache-2.0",
+  "$id": "stroma.import.v1",
+  "title": "stroma.import.v1",
+  "description": "An existing graph brought into Stroma by `stroma import` (docs/migration.md): nodes with their existing rooms, former identifiers (aliases), roles, visibility, capabilities; accounts of capabilities (sealed at import, never journaled); command rooms. Replaying a file writes nothing.",
+  "type": "object",
+  "required": [
+    "format"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "format": {
+      "const": "stroma.import.v1"
+    },
+    "source": {
+      "type": "string",
+      "description": "Where the graph comes from (journaled)."
+    },
+    "nodes": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/node"
+      }
+    },
+    "accounts": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/account"
+      }
+    },
+    "command_rooms": {
+      "type": "array",
+      "description": "Rooms where a person talks to Stroma (Stroma's account must be in them).",
+      "items": {
+        "type": "object",
+        "required": [
+          "room",
+          "user"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "room": {
+            "$ref": "#/$defs/roomId"
+          },
+          "user": {
+            "$ref": "#/$defs/userId"
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "alias": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:~-]{0,127}$",
+      "description": "A former identifier: resolves the node after its key and slug~key."
+    },
+    "userId": {
+      "type": "string",
+      "pattern": "^@[^:\\s]+:[^\\s]+$"
+    },
+    "roomId": {
+      "type": "string",
+      "pattern": "^![^\\s]+$"
+    },
+    "instance": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_-]{0,39}$",
+      "default": "default"
+    },
+    "node": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "kind"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/alias",
+          "description": "The node's identifier in the file and in the system it comes from: other nodes name it in parents; recorded as an alias."
+        },
+        "key": {
+          "type": "string",
+          "pattern": "^[0-9a-hjkmnp-tv-z]{4,16}$",
+          "description": "A fixed key; drawn when absent."
+        },
+        "slug": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "maxLength": 48
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        },
+        "kind": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+        },
+        "parents": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string"
+          },
+          "description": "Ordered, the carrier first: ids of the file, or nodes already in Stroma (key, slug~key or alias)."
+        },
+        "archived": {
+          "type": "boolean",
+          "default": false
+        },
+        "room": {
+          "$ref": "#/$defs/roomId",
+          "description": "The node's existing room: kept (ID, members, history)."
+        },
+        "origin": {
+          "enum": [
+            "created",
+            "adopted"
+          ],
+          "description": "Expected, checked: created when Stroma's account sent the room's m.room.create (Stroma then rewrites its levels, join rule and links), adopted otherwise."
+        },
+        "aliases": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/alias"
+          }
+        },
+        "visibility": {
+          "enum": [
+            "private",
+            "internal",
+            "public"
+          ]
+        },
+        "roles": {
+          "type": "object",
+          "description": "Matrix user ID → a role of the model. A root needs an owner.",
+          "propertyNames": {
+            "pattern": "^@[^:\\s]+:[^\\s]+$"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,39}$"
+          }
+        },
+        "capabilities": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "capability"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "capability": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]{0,39}$"
+              },
+              "instance": {
+                "$ref": "#/$defs/instance"
+              },
+              "enabled": {
+                "type": "boolean",
+                "default": true
+              },
+              "settings": {
+                "type": "object",
+                "default": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "account": {
+      "type": "object",
+      "required": [
+        "capability",
+        "fields"
+      ],
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "required": [
+            "space"
+          ]
+        },
+        {
+          "required": [
+            "user"
+          ]
+        }
+      ],
+      "properties": {
+        "capability": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,39}$"
+        },
+        "instance": {
+          "$ref": "#/$defs/instance"
+        },
+        "space": {
+          "type": "string",
+          "description": "An id of the file or a node of Stroma: the space's account, inherited below."
+        },
+        "user": {
+          "$ref": "#/$defs/userId"
+        },
+        "fields": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": {
+            "type": "string",
+            "writeOnly": true
+          },
+          "description": "The account's fields, as the capability's manifest declares them: sealed at import, never journaled nor printed."
+        }
+      }
+    }
+  }
+}

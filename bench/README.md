@@ -42,7 +42,8 @@ Every command holds its bench's lock (one run at a time on that bench; another b
 - `bench/run.sh`: the BENCH series only; `bench/run.sh --series graph` the GRAPH series, `--series authz` the
   AUTHZ and ROOMS series, `--series requests` the REQUESTS series, `--series approval` the APPROVAL series,
   `--series capabilities` the CAPABILITIES series, `--series widgets` the WIDGETS series (needs `node` and `chromium` on the
-  operations machine), `--series sdk` the SDK series, `--series all` all of them.
+  operations machine), `--series sdk` the SDK series, `--series import` the IMPORT series (only on a bench whose Stroma account is a MAS account,
+  `oz-stroma.conf`), `--series all` all of them (IMPORT included where it applies).
 - `bench/reset.sh`: erase the bench's data (rooms, events, Stroma's inbox) and install it again;
   the accounts and passwords stay the same.
 - `bench/journal.sh [lines]`: the daemon's structured journal (one line per transaction and per
@@ -208,6 +209,29 @@ rebuild` (ancestors table and OpenFGA tuples, 0 differences). Result in `<home>/
 For people testing by hand: the same script is 20 lines of `@stroma/sdk` (sdk/README.md); `stroma` is in the daemon's
 image (`docker run --rm --network host --entrypoint stroma stroma-daemon:stroma-bench --api http://127.0.0.1:<daemon port>
 --homeserver https://matrix.<domain> …` with `STROMA_MATRIX_TOKEN`).
+
+## IMPORT series (`series/import.py`, oz-stroma-01, Organyzm-on-Stroma bench only)
+
+On the Organyzm-on-Stroma bench Stroma runs as **a MAS account**, as Organyzm's core account `@organyzm` does in
+production (`STROMA_SENDER=organyzm`, `STROMA_SENDER_MAS=1` in `oz-stroma.conf`): `install.sh` creates the account in
+MAS first (a bootstrap registration leaves its name free), then writes the registration claiming it (exclusive
+`@organyzm`, `@organyzm_*`; device `@organyzm_device`); its password is `PASSWORD_CORE` in the secrets. The series
+signs in as that account and makes rooms with its own token at the template of Organyzm 520690b (nobody at 50, the
+discussion restricted to its space), plus Alice's account room and a team space Alice makes herself; then
+`stroma import` (in the daemon's container) of 50 nodes: **X1** the account is a MAS account and the registration
+claims it; **X2** the dry run lists 50 new nodes, the rooms' origins, writes nothing; **X3** `--apply`: one
+transaction for the root and one for the people, journaled `graph.import` by the operator; **X4** replayed: nothing
+written, journaled or published; **X5** the rooms made by Stroma's account import `created`: levels rewritten (users
+from the roles, Alice 100 → 50), the discussion's join rule restricted → invite, the node state; **X6** Alice's space
+imports `adopted`, her level untouched; **X7** a former identifier (with i and u) resolves: API and `!tree`; **X8** the
+mailbox sealed, its value in no journal entry nor log; **X9** Alice's account room answers `!help` (D68); **X10** a
+cycle, a kind not allowed: refused, nothing written; **X11** three more nodes under the organisation by its alias, in
+Alice's tree; **X12** `stroma rebuild`: 0 differences. The run's organisation is archived at the end. Result in
+`<home>/state/import-last.json`; the last line is `RESUME IMPORT: n/m ok`.
+
+For people testing by hand: `examples/import/acme.json` with the bench's accounts (see `docs/migration.md`), in the
+daemon's container: `docker compose exec -T stroma stroma import --config /config/stroma.toml --file - < acme.json`
+(add `--apply`).
 
 ## Names on the shared network
 

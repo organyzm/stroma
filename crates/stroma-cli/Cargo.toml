@@ -18,6 +18,7 @@ stroma-store.workspace = true
 stroma-authz.workspace = true
 stroma-daemon.workspace = true
 stroma-capabilities.workspace = true
+stroma-matrix.workspace = true
 reqwest.workspace = true
 rustls.workspace = true
 serde_json.workspace = true

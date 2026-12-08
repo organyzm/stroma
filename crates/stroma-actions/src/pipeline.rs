@@ -262,6 +262,7 @@ impl Pipeline {
 
     /// Runs one call through the whole path. Every call is journaled.
     pub async fn call(&self, req: CallRequest) -> Result<CallOutcome, CallFailure> {
+        let req = self.canonical(req).await;
         let call_id = uuid::Uuid::now_v7().to_string();
         let now = self.clock.now_ms();
         match self.run(&req, &call_id, now).await {
@@ -338,6 +339,7 @@ impl Pipeline {
     /// The Gate is asked (without effect): a call that would be held says so,
     /// with who would be asked. Not journaled.
     pub async fn preview(&self, req: CallRequest) -> Result<Preview, CallError> {
+        let req = self.canonical(req).await;
         let desc = self.admit(&req).await?;
         let targets = self.authorize(desc, &req).await?;
         let gate = self
@@ -499,6 +501,50 @@ impl Pipeline {
             changes: out.changes,
             output: out.output,
         })
+    }
+
+    /// The input with every node field naming a node by an alias (a former
+    /// identifier given at import, D46) rewritten to its `slug~key`, so that
+    /// every entry (commands, API, CLI, widgets, devices) accepts aliases and
+    /// the schemas, the journal and the executors only see identifiers. A key
+    /// or `slug~key` that resolves is kept as given; on a store failure the
+    /// input is left as it is (the call then fails where it would have).
+    async fn canonical(&self, mut req: CallRequest) -> CallRequest {
+        let Some(desc) = self.catalog.get(&req.action) else {
+            return req;
+        };
+        let mut tx = None;
+        for t in &desc.targets {
+            let Some(text) = req.input.get(&t.field).and_then(Value::as_str) else {
+                continue;
+            };
+            if stroma_graph::ids::Alias::parse(text).is_err() {
+                continue;
+            }
+            if tx.is_none() {
+                match self.store.begin().await {
+                    Ok(t) => tx = Some(t),
+                    Err(_) => return req,
+                }
+            }
+            let Some(t2) = tx.as_mut() else {
+                return req;
+            };
+            if let Ok(r) = NodeRef::parse(text)
+                && matches!(t2.resolve(&r).await, Ok(Some(_)))
+            {
+                continue;
+            }
+            if let Ok(Some(found)) =
+                stroma_graph::ports::store::resolve_text(t2.as_mut(), text).await
+            {
+                req.input[t.field.as_str()] = Value::String(found.canonical.to_string());
+            }
+        }
+        if let Some(tx) = tx {
+            let _ = tx.rollback().await;
+        }
+        req
     }
 
     /// Catalog and input schema.

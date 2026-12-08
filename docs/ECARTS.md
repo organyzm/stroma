@@ -259,3 +259,23 @@ before any code. Each line: what changed, why, and where it is decided.
 - **The README's Acme quickstart replayed at the bench** with the bench's kinds (Dupont Bakery a folder: there is no
   `client` kind) and without `visibility: internal` (`space.set_visibility` is device-only in the bench's model): Tom then
   loses his rights on the moved Homepage (with Acme internal, he would still see it, as the README now says).
+
+## Import of an existing graph (oz-stroma-01, Organyzm on Stroma)
+
+- **An import is not an action of the catalog**: `stroma import` runs next to the daemon (an operator's command, like
+  `stroma rebuild`), checks the whole file first, writes one transaction per root, and journals each as `graph.import`
+  by the operator (Stroma's account unless `--as`). Nobody can call it through the API: it writes rooms' origins and
+  roles nobody holds yet.
+- **"Adoption as creator" is the import, not `space.adopt`**: a room whose `m.room.create` Stroma's account sent is
+  imported `created` (oz-stroma-00: in Organyzm's rooms nobody has the level 50 `space.adopt` needs).
+- **In a room Stroma created, `users` of the power levels is the model's** (D69): moderators at 50, nobody else; the
+  projection and the reconciliation rewrite it (before, they kept it as it was, so an imported room kept its people
+  at 100).
+- **Aliases** (D46): former identifiers resolve their node after its key and `slug~key`, everywhere a node is named;
+  the pipeline rewrites them into `slug~key` before the schemas (which keep the key's pattern) and the journal.
+- **A node already in Stroma is never modified by an import**: differences are reported; the structure changes through
+  `space.*` actions.
+- **Stroma's device says once why it cannot start** when its crypto store belongs to another account (a changed sender
+  or device localpart): an error at start-up, no retry loop, `!secure` gives the reason.
+- **The Organyzm-on-Stroma bench runs Stroma as a MAS account** (`@organyzm`, as in production; `STROMA_SENDER`,
+  `STROMA_SENDER_MAS` in `bench/oz-stroma.conf`); the Stroma bench keeps `@stroma`.

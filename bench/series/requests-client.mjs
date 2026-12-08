@@ -20,7 +20,7 @@ const PAGE = "https://stroma." + DOMAIN + "/_stroma/verify";
 const RUN = process.env.RUN;
 const PLAN = JSON.parse(process.env.PLAN);
 const NS = PLAN.ns;
-const DEVICE = "@stroma_device:" + DOMAIN;
+const DEVICE = process.env.DEVICE || "@stroma_device:" + DOMAIN;
 const KEYS = (process.env.STATE || "/state") + "/identities.json";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const facts = {};

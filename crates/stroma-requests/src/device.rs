@@ -35,6 +35,72 @@ pub enum DeviceError {
     Homeserver(String),
     #[error("{0}")]
     Io(String),
+    /// The crypto store belongs to another account (the sender or the
+    /// device's localpart changed on an installation that already ran):
+    /// matrix-sdk refuses it, and retrying never helps.
+    #[error(
+        "the crypto store {store} belongs to {owner}, this configuration runs Stroma's device as {user}: \
+         the sender or the device's localpart changed. Move that store away (it only holds the keys of the former \
+         device; people verify the new one again) or set [requests] store_path to an empty directory, then restart"
+    )]
+    StoreOfAnotherAccount {
+        store: String,
+        owner: String,
+        user: String,
+    },
+}
+
+/// The file, next to the crypto store, naming the account it belongs to.
+pub const STORE_OWNER_FILE: &str = "user_id";
+
+/// Checks that the crypto store at `store` belongs to `user` (the file
+/// [`STORE_OWNER_FILE`], written on the first start). A store without that
+/// file (made before it existed) is taken as it is: matrix-sdk then says
+/// itself when it does not match ([`store_mismatch`]).
+pub fn check_store_owner(store: &Path, user: &str) -> Result<(), DeviceError> {
+    let file = store.join(STORE_OWNER_FILE);
+    match std::fs::read_to_string(&file) {
+        Ok(owner) if !owner.trim().is_empty() && owner.trim() != user => {
+            Err(DeviceError::StoreOfAnotherAccount {
+                store: store.display().to_string(),
+                owner: owner.trim().to_owned(),
+                user: user.to_owned(),
+            })
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Remembers that the crypto store at `store` belongs to `user`.
+pub fn mark_store_owner(store: &Path, user: &str) -> Result<(), DeviceError> {
+    std::fs::create_dir_all(store)
+        .map_err(|e| DeviceError::Io(format!("{}: {e}", store.display())))?;
+    let file = store.join(STORE_OWNER_FILE);
+    std::fs::write(&file, user).map_err(|e| DeviceError::Io(format!("{}: {e}", file.display())))
+}
+
+/// matrix-sdk's own refusal of a store made for another account (`the account
+/// in the store doesn't match …`), as [`DeviceError::StoreOfAnotherAccount`].
+pub fn store_mismatch(store: &Path, user: &str, message: &str) -> Option<DeviceError> {
+    let m = message.to_lowercase();
+    (m.contains("doesn't match") || m.contains("does not match") || m.contains("mismatch")).then(
+        || DeviceError::StoreOfAnotherAccount {
+            store: store.display().to_string(),
+            owner: owner_in(message).unwrap_or_else(|| "another account".to_owned()),
+            user: user.to_owned(),
+        },
+    )
+}
+
+/// The account a matrix-sdk mismatch message names as the store's
+/// (`expected @x:y, got @z:y`: the store expected its own account).
+fn owner_in(message: &str) -> Option<String> {
+    let rest = message.split("expected ").nth(1)?;
+    let id: String = rest
+        .chars()
+        .take_while(|c| !c.is_whitespace() && *c != ',' && *c != ')')
+        .collect();
+    id.starts_with('@').then_some(id)
 }
 
 /// Where and as whom the device works.
@@ -294,6 +360,38 @@ async fn forward(State(s): State<ProxyState>, req: Request) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_store_of_another_account_is_said_clearly() {
+        let dir =
+            std::env::temp_dir().join(format!("stroma-owner-{}", uuid::Uuid::new_v4().simple()));
+        assert!(
+            check_store_owner(&dir, "@organyzm_device:x.example").is_ok(),
+            "no store yet"
+        );
+        mark_store_owner(&dir, "@stroma_device:x.example").unwrap();
+        assert!(check_store_owner(&dir, "@stroma_device:x.example").is_ok());
+        let e = check_store_owner(&dir, "@organyzm_device:x.example").unwrap_err();
+        let said = e.to_string();
+        assert!(
+            said.contains("belongs to @stroma_device:x.example"),
+            "{said}"
+        );
+        assert!(said.contains("store_path"), "{said}");
+        let _ = std::fs::remove_dir_all(&dir);
+        // matrix-sdk's own words, for stores made before the owner file.
+        let m = store_mismatch(
+            &dir,
+            "@organyzm_device:x.example",
+            "session: the account in the store doesn't match the account in the constructor: expected @stroma_device:x.example, got @organyzm_device:x.example",
+        )
+        .unwrap();
+        assert!(
+            m.to_string()
+                .contains("belongs to @stroma_device:x.example")
+        );
+        assert!(store_mismatch(&dir, "@a:x", "first sync: timeout").is_none());
+    }
 
     #[test]
     fn identity_assertion_is_encoded() {

@@ -4,7 +4,7 @@
 //! - `stroma register`: writes the application-service registration file.
 //! - `stroma init | nodes | search | grant | can | enable | approvals | calls | call …`: the HTTP API
 //!   (`/_stroma/v1`, `api.rs`).
-//! - `stroma install <capability.toml>`, `stroma rebuild`: next to the daemon (`ops.rs`).
+//! - `stroma install <capability.toml>`, `stroma rebuild`, `stroma import`: next to the daemon (`ops.rs`).
 //! - `stroma authz compare | model`: the authorization model (`authz.rs`).
 
 use std::{path::PathBuf, process::ExitCode};
@@ -69,6 +69,7 @@ fn main() -> ExitCode {
         Some("authz") => authz::command(&args[1..]),
         Some("install") => ops::install(&args[1..]),
         Some("rebuild") => ops::rebuild(&args[1..]),
+        Some("import") => ops::import(&args[1..]),
         Some(_) => api_command(&args),
     }
 }

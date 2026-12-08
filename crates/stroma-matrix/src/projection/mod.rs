@@ -326,6 +326,28 @@ pub(crate) async fn sync_capability_widgets(
     Ok(())
 }
 
+/// What differs between two `users` maps of power levels, e.g.
+/// `@a:x 100→50, @b:x 100→none`.
+fn users_drift(
+    have: &std::collections::BTreeMap<String, i64>,
+    want: &std::collections::BTreeMap<String, i64>,
+) -> String {
+    let mut out = Vec::new();
+    for (u, l) in have {
+        match want.get(u) {
+            Some(w) if w == l => {}
+            Some(w) => out.push(format!("{u} {l}→{w}")),
+            None => out.push(format!("{u} {l}→none")),
+        }
+    }
+    for (u, w) in want {
+        if !have.contains_key(u) {
+            out.push(format!("{u} none→{w}"));
+        }
+    }
+    out.join(", ")
+}
+
 /// Brings the room of `key` in line with the graph. Nothing to do when the
 /// node has no room. Idempotent: writes only what differs.
 pub async fn sync_node(ctx: &MatrixCtx, key: &NodeKey) -> Result<SyncReport, SyncError> {
@@ -421,10 +443,23 @@ async fn sync_room(ctx: &MatrixCtx, key: &NodeKey, members: bool) -> Result<Sync
         let pl = find(&state, "m.room.power_levels", "")
             .map(|e| e.content.clone())
             .unwrap_or(Value::Null);
-        let drift = power_levels_drift(&pl, archived);
+        let mut drift = power_levels_drift(&pl, archived);
+        let mut users = users_of(&pl);
+        users.remove(&me);
+        // D69: in a room Stroma created, `users` is the model's: its moderators at
+        // 50 and nobody else (an imported room may list people at 100). When the
+        // model cannot answer now, the list is left as it is.
+        match membership::moderators(ctx, key).await {
+            Ok(want) if want != users => {
+                drift.push(format!("users {}", users_drift(&users, &want)));
+                users = want;
+            }
+            Ok(_) => {}
+            Err(e) => {
+                tracing::warn!(room = %room_id, error = %e, "moderators unknown: users left as they are");
+            }
+        }
         if !drift.is_empty() {
-            let mut users = users_of(&pl);
-            users.remove(&me);
             let detail = drift.join(", ");
             w.put(
                 &room_id,

@@ -35,6 +35,8 @@ gen CAPABILITY_ECHO_SIGNING "$(openssl rand -hex 32)"
 gen CAPABILITY_ECHO_OAUTH "$(openssl rand -hex 24)"
 # stroma-09: the tickets capability, written with @stroma/sdk.
 gen CAPABILITY_TICKETS_SIGNING "$(openssl rand -hex 32)"
+# oz-stroma-01: the password of Stroma's account when it is a MAS account (STROMA_SENDER_MAS=1, oz-stroma.conf).
+gen PASSWORD_CORE "$(openssl rand -base64 24 | tr -dc 'A-Za-z0-9' | cut -c1-20)"
 for a in $ACCOUNTS; do
   u=${a%%:*}; gen "PASSWORD_${u^^}" "$(openssl rand -base64 24 | tr -dc 'A-Za-z0-9' | cut -c1-20)"
 done
@@ -98,11 +100,23 @@ if [ "$(docker image inspect "$IMAGE" --format '{{index .Config.Labels "stroma.s
   flock -w 7200 /tmp/stroma-image-build.lock docker build -q -f "$SRC/deploy/Dockerfile" --build-arg CARGO_BUILD_JOBS=2 --label "stroma.source=$SHA" -t "$IMAGE" "$SRC" >/dev/null
 fi
 
-# The registration file, written by `stroma register` from the image itself.
-docker run --rm --entrypoint stroma -e STROMA_AS_TOKEN -e STROMA_HS_TOKEN "$IMAGE" register \
-  --server-name "$STROMA_BENCH_DOMAIN" --url "http://$STROMA_BENCH_NAME-stroma:8009" > "$RUN/synapse/stroma-registration.yaml.tmp"
-chown 0:991 "$RUN/synapse/stroma-registration.yaml.tmp"; chmod 640 "$RUN/synapse/stroma-registration.yaml.tmp"
-mv -f "$RUN/synapse/stroma-registration.yaml.tmp" "$RUN/synapse/stroma-registration.yaml"
+# The registration file, written by `stroma register` from the image itself, for Stroma's account (STROMA_SENDER).
+register() {
+  docker run --rm --entrypoint stroma -e STROMA_AS_TOKEN -e STROMA_HS_TOKEN "$IMAGE" register \
+    --server-name "$STROMA_BENCH_DOMAIN" --url "http://$STROMA_BENCH_NAME-stroma:8009" \
+    --sender-localpart "$1" --user-prefix "${1}_" > "$RUN/synapse/stroma-registration.yaml.tmp"
+  chown 0:991 "$RUN/synapse/stroma-registration.yaml.tmp"; chmod 640 "$RUN/synapse/stroma-registration.yaml.tmp"
+  mv -f "$RUN/synapse/stroma-registration.yaml.tmp" "$RUN/synapse/stroma-registration.yaml"
+}
+# A core MAS account (STROMA_SENDER_MAS=1, as Organyzm's @organyzm in production) must exist in MAS before the
+# registration claims its name: the first install (and the first after a reset) registers a namespace that leaves it
+# free, creates the account further down, then writes the real registration.
+CORE_BOOTSTRAP=0
+if [ "${STROMA_SENDER_MAS:-}" = 1 ] && [ ! -f "$H/state/core-account" ]; then
+  CORE_BOOTSTRAP=1; register "${STROMA_SENDER}-bootstrap"
+else
+  register "$STROMA_SENDER"
+fi
 
 # OpenFGA first: the daemon's configuration names its store.
 dc up -d --remove-orphans postgres openfga
@@ -141,9 +155,24 @@ wait_url "https://auth.$STROMA_BENCH_DOMAIN/health"
 wait_url "http://127.0.0.1:$STROMA_DAEMON_LOCAL_PORT/readyz"
 wait_url "https://stroma.$STROMA_BENCH_DOMAIN/_stroma/v0/openapi.json"
 
-# The application-service account itself (@stroma), registered through the appservice API.
+# A core MAS account: created now (first install), its password set again otherwise; then the real registration.
+if [ "$CORE_BOOTSTRAP" = 1 ]; then
+  dc exec -T mas mas-cli manage register-user -c /config/config.yaml --yes --ignore-password-complexity \
+    --password "$PASSWORD_CORE" --display-name "Stroma ($STROMA_SENDER)" "$STROMA_SENDER" >/dev/null
+  register "$STROMA_SENDER"
+  dc restart synapse stroma >/dev/null
+  wait_url "https://matrix.$STROMA_BENCH_DOMAIN/_matrix/client/versions"
+  wait_url "http://127.0.0.1:$STROMA_DAEMON_LOCAL_PORT/readyz"
+  touch "$H/state/core-account"
+  echo "core MAS account @$STROMA_SENDER created, then claimed by the registration"
+elif [ "${STROMA_SENDER_MAS:-}" = 1 ]; then
+  dc exec -T mas mas-cli manage set-password -c /config/config.yaml --ignore-complexity "$STROMA_SENDER" "$PASSWORD_CORE" >/dev/null 2>&1 || true
+fi
+
+# The application-service account itself (@$STROMA_SENDER), registered through the appservice API (a MAS account
+# exists already: "user in use", nothing to do).
 curl -sS -o /dev/null -X POST -H "Authorization: Bearer $STROMA_AS_TOKEN" -H 'Content-Type: application/json' \
-  -d '{"type":"m.login.application_service","username":"stroma","inhibit_login":true}' \
+  -d "{\"type\":\"m.login.application_service\",\"username\":\"$STROMA_SENDER\",\"inhibit_login\":true}" \
   "https://matrix.$STROMA_BENCH_DOMAIN/_matrix/client/v3/register" || true
 
 # Test accounts (MAS): created once, password set again on every run.
@@ -160,8 +189,9 @@ done
 {
   echo "Stroma test bench ($(date -u +%F), source $SHA)"
   echo "Element: https://element.$STROMA_BENCH_DOMAIN  (homeserver https://matrix.$STROMA_BENCH_DOMAIN)"
-  echo "Stroma account: @stroma:$STROMA_BENCH_DOMAIN  (commands in a direct message: !help; API https://stroma.$STROMA_BENCH_DOMAIN/_stroma/v0)"
-  echo "Stroma's device: @stroma_device:$STROMA_BENCH_DOMAIN  (encrypted command rooms, !secure in the direct message)"
+  echo "Stroma account: @$STROMA_SENDER:$STROMA_BENCH_DOMAIN  (commands in a direct message: !help; API https://stroma.$STROMA_BENCH_DOMAIN/_stroma/v0)"
+  echo "Stroma's device: @${STROMA_SENDER}_device:$STROMA_BENCH_DOMAIN  (encrypted command rooms, !secure in the direct message)"
+  [ "${STROMA_SENDER_MAS:-}" = 1 ] && echo "Stroma's account is a MAS account (as Organyzm's core account): password $PASSWORD_CORE"
   echo "Verification page: https://stroma.$STROMA_BENCH_DOMAIN/_stroma/verify  user: stroma  code: $STROMA_VERIFY_CODE"
   for a in $ACCOUNTS; do
     IFS=: read -r u name role <<<"$a"; var="PASSWORD_${u^^}"

@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::actor::{Actor, UserId};
 use crate::change::Change;
-use crate::ids::{NodeKey, NodeRef, Resolved, Slug};
+use crate::ids::{Alias, NodeKey, NodeRef, Resolved, Slug, SlugMatch};
 use crate::node::{Node, RoomId};
 use crate::ports::held::{HeldCall, HeldEvent, HeldState, Solicitation};
 
@@ -153,6 +153,23 @@ pub trait GraphTx: Send + fmt::Debug {
     /// Remembers a former slug so that `old-slug~key` keeps resolving as such.
     async fn record_slug(&mut self, key: &NodeKey, old: &Slug) -> Result<(), StoreError>;
 
+    /// The node an alias names (a former identifier given at import, D46).
+    async fn alias(&mut self, alias: &Alias) -> Result<Option<NodeKey>, StoreError> {
+        let _ = alias;
+        Ok(None)
+    }
+    /// Records an alias of `key` (nothing when it already names `key`);
+    /// [`StoreError::Conflict`] when it names another node.
+    async fn add_alias(&mut self, alias: &Alias, key: &NodeKey) -> Result<(), StoreError> {
+        let _ = (alias, key);
+        Err(StoreError::Backend("this store keeps no aliases".into()))
+    }
+    /// The aliases of a node, sorted.
+    async fn aliases(&mut self, key: &NodeKey) -> Result<Vec<Alias>, StoreError> {
+        let _ = key;
+        Ok(Vec::new())
+    }
+
     /// Appends a change to the outbox; returns its sequence number. Sequence
     /// numbers follow commit order.
     async fn append_change(&mut self, change: &Change) -> Result<i64, StoreError>;
@@ -207,6 +224,32 @@ pub trait GraphTx: Send + fmt::Debug {
 
     async fn commit(self: Box<Self>) -> Result<(), StoreError>;
     async fn rollback(self: Box<Self>) -> Result<(), StoreError>;
+}
+
+/// Resolves the text a person or a program gave for a node: a key or
+/// `slug~key` first (as [`GraphTx::resolve`]), then an alias
+/// ([`SlugMatch::Alias`]). `None` when nothing matches.
+pub async fn resolve_text(
+    tx: &mut dyn GraphTx,
+    text: &str,
+) -> Result<Option<Resolved>, StoreError> {
+    let text = text.trim();
+    if let Ok(r) = NodeRef::parse(text)
+        && let Some(found) = tx.resolve(&r).await?
+    {
+        return Ok(Some(found));
+    }
+    let Ok(alias) = Alias::parse(text) else {
+        return Ok(None);
+    };
+    let Some(key) = tx.alias(&alias).await? else {
+        return Ok(None);
+    };
+    Ok(tx.node(&key).await?.map(|n| Resolved {
+        canonical: n.id(),
+        key,
+        slug: SlugMatch::Alias,
+    }))
 }
 
 /// Where a new subscriber starts reading.

@@ -42,6 +42,8 @@ pub enum IdError {
     RoomId(String),
     #[error("invalid name: {0}")]
     Name(String),
+    #[error("invalid alias {0:?}")]
+    Alias(String),
 }
 
 /// The stable, random part of an identifier.
@@ -335,6 +337,68 @@ pub enum SlugMatch {
     Former,
     /// A slug the node never had: the key still decides.
     Unknown,
+    /// An alias: a former identifier given at import (D46).
+    Alias,
+}
+
+/// Longest alias, in bytes.
+pub const ALIAS_MAX_LEN: usize = 128;
+
+/// A former identifier of a node, given when it was imported (`stroma
+/// import`, D46): it keeps resolving the node, after its key and `slug~key`
+/// (a key or an identifier of the node always wins). 1 to
+/// [`ALIAS_MAX_LEN`] characters of `A-Z a-z 0-9 . _ - : ~`, starting with a
+/// letter or a digit; unique across the graph.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct Alias(String);
+
+impl Alias {
+    pub fn parse(s: &str) -> Result<Self, IdError> {
+        let ok = !s.is_empty()
+            && s.len() <= ALIAS_MAX_LEN
+            && s.bytes().next().is_some_and(|b| b.is_ascii_alphanumeric())
+            && s.bytes().all(|b| {
+                b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b':' | b'~')
+            });
+        if ok {
+            Ok(Self(s.to_owned()))
+        } else {
+            Err(IdError::Alias(s.to_owned()))
+        }
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl TryFrom<String> for Alias {
+    type Error = IdError;
+    fn try_from(s: String) -> Result<Self, IdError> {
+        Self::parse(&s)
+    }
+}
+
+impl From<Alias> for String {
+    fn from(a: Alias) -> String {
+        a.0
+    }
+}
+
+impl fmt::Display for Alias {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+/// Checks that a text can name a node: a key, `slug~key` or an alias.
+pub fn check_ref_text(s: &str) -> Result<(), IdError> {
+    if NodeRef::parse(s).is_ok() || Alias::parse(s).is_ok() {
+        Ok(())
+    } else {
+        Err(IdError::Ref(s.to_owned()))
+    }
 }
 
 /// A resolved reference: the node's key and its canonical identifier.

@@ -1,0 +1,37 @@
+{
+  "format": "stroma.import.v1",
+  "source": "example: Acme, three nodes",
+  "nodes": [
+    {
+      "id": "acme-old-01",
+      "name": "Acme",
+      "kind": "organization",
+      "roles": {
+        "@alice:acme.example": "owner"
+      },
+      "visibility": "private"
+    },
+    {
+      "id": "web-old-02",
+      "name": "Web",
+      "kind": "team",
+      "parents": [
+        "acme-old-01"
+      ],
+      "roles": {
+        "@bob:acme.example": "member"
+      }
+    },
+    {
+      "id": "clients-old-03",
+      "name": "Clients",
+      "kind": "folder",
+      "parents": [
+        "acme-old-01"
+      ],
+      "aliases": [
+        "clients"
+      ]
+    }
+  ]
+}

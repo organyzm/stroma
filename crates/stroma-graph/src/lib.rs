@@ -20,6 +20,7 @@ pub mod actor;
 pub mod ancestors;
 pub mod change;
 pub mod ids;
+pub mod import;
 pub mod kinds;
 pub mod mem;
 pub mod node;

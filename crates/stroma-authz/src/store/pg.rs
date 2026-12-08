@@ -272,7 +272,9 @@ impl AuthzStore for PgAuthzStore {
     }
 }
 
-async fn write_in(
+/// One write of roles or visibility in a transaction of the graph store
+/// (also used by `stroma import`, which writes nodes and roles together).
+pub async fn write_in(
     tx: &mut stroma_store::PgTx,
     w: &Write,
     ctx: &WriteCtx,

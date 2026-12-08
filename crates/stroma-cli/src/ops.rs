@@ -8,6 +8,10 @@
 //! - `stroma rebuild --config <daemon.toml> [--fix]`: recomputes what Postgres derives (the ancestors
 //!   table from the edges; the OpenFGA tuples when OpenFGA is configured) and compares; `--fix` writes the
 //!   difference. Exit 0 when nothing differs (or once fixed).
+//! - `stroma import --config <daemon.toml> --file <import.json | -> [--apply] [--as <@operator:server>]`:
+//!   brings an existing graph into Stroma (`stroma.import.v1`, docs/migration.md). A dry run by default (a report,
+//!   nothing written); `--apply` writes one transaction per root, journaled `graph.import` as the operator
+//!   (Stroma's account unless `--as`). Exit 0 when the file is right (and, with --apply, written), 1 otherwise.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -17,9 +21,10 @@ use stroma_daemon::config::Config;
 use stroma_store::PgStore;
 
 pub const USAGE: &str = "       stroma install <capability.toml> --url <service url> [--secret-file <file>] [--public-url <url>]
-       stroma rebuild --config <daemon.toml> [--fix]";
+       stroma rebuild --config <daemon.toml> [--fix]
+       stroma import --config <daemon.toml> --file <import.json | -> [--apply] [--as <@operator:server>]";
 
-/// Positional arguments, `--name value` options and `--fix`.
+/// Positional arguments, `--name value` options and `--fix` (or `--apply`).
 type Parsed = (Vec<String>, std::collections::HashMap<String, String>, bool);
 
 fn opts(args: &[String]) -> Result<Parsed, String> {
@@ -29,7 +34,7 @@ fn opts(args: &[String]) -> Result<Parsed, String> {
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
-            "--fix" => fix = true,
+            "--fix" | "--apply" => fix = true,
             s if s.starts_with("--") => {
                 let v = it.next().ok_or_else(|| format!("{s} needs a value"))?;
                 named.insert(s.trim_start_matches('-').to_owned(), v.clone());
@@ -159,6 +164,102 @@ pub fn rebuild(args: &[String]) -> ExitCode {
         Ok(c) => c,
         Err(e) => {
             eprintln!("stroma rebuild: {e}\n{USAGE}");
+            ExitCode::from(2)
+        }
+    }
+}
+
+pub fn import(args: &[String]) -> ExitCode {
+    let run = || -> Result<ExitCode, String> {
+        let (_, named, apply) = opts(args)?;
+        let path = named
+            .get("config")
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("STROMA_CONFIG").map(PathBuf::from))
+            .ok_or("--config <daemon.toml> (or STROMA_CONFIG) is required")?;
+        let file_arg = named
+            .get("file")
+            .ok_or("--file <import.json | -> is required")?;
+        let text = if file_arg == "-" {
+            let mut s = String::new();
+            std::io::Read::read_to_string(&mut std::io::stdin(), &mut s)
+                .map_err(|e| format!("stdin: {e}"))?;
+            s
+        } else {
+            std::fs::read_to_string(file_arg).map_err(|e| format!("{file_arg}: {e}"))?
+        };
+        // Never echo the file: it may hold the accounts' values.
+        let file: stroma_graph::import::ImportFile = serde_json::from_str(&text).map_err(|e| {
+            format!(
+                "{file_arg}: not an import file (line {}, column {}): {}",
+                e.line(),
+                e.column(),
+                format!("{:?}", e.classify()).to_lowercase()
+            )
+        })?;
+        drop(text);
+        let config = Config::load(&path).map_err(|e| e.to_string())?;
+        let model =
+            stroma_authz::Model::from_yaml(&config.authz.model_yaml().map_err(|e| e.to_string())?)
+                .map_err(|e| e.to_string())?;
+        let kinds = match model.kinds.clone() {
+            Some(k) => k,
+            None => stroma_graph::KindSet::from_yaml(
+                &config.graph.kinds_yaml().map_err(|e| e.to_string())?,
+            )
+            .map_err(|e| e.to_string())?,
+        };
+        let registry = stroma_daemon::wiring::registry(&config.capabilities)?;
+        let sealer = match &config.capabilities.secrets_key {
+            Some(k) => {
+                Some(stroma_capabilities::Sealer::from_hex(k.expose()).map_err(|e| e.to_string())?)
+            }
+            None => None,
+        };
+        let me = stroma_graph::UserId::parse(&config.matrix.sender_user_id())
+            .map_err(|e| e.to_string())?;
+        let operator = match named.get("as") {
+            Some(u) => stroma_graph::UserId::parse(u).map_err(|e| format!("--as: {e}"))?,
+            None => me.clone(),
+        };
+        let matrix = stroma_matrix::HttpMatrix::new(
+            &config.matrix.homeserver_url,
+            config.matrix.as_token.expose(),
+            me,
+            &config.matrix.server_name,
+        )
+        .map_err(|e| e.to_string())?;
+        let runtime = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
+        runtime.block_on(async {
+            let store = PgStore::connect(config.database.url.expose())
+                .await
+                .map_err(|e| e.to_string())?;
+            store.migrate().await.map_err(|e| e.to_string())?;
+            let importer = stroma_daemon::import::Importer {
+                store: &store,
+                matrix: &matrix,
+                kinds,
+                model: &model,
+                registry: &registry,
+                sealer: sealer.as_ref(),
+                actor: stroma_graph::Actor::person(operator),
+            };
+            let report = importer.run(&file, apply).await;
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&report).unwrap_or_default()
+            );
+            Ok(if report.ok() {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::from(1)
+            })
+        })
+    };
+    match run() {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("stroma import: {e}\n{USAGE}");
             ExitCode::from(2)
         }
     }

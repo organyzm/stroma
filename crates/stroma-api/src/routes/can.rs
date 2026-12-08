@@ -11,7 +11,9 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use serde_json::json;
-use stroma_graph::{NodeRef, UserId};
+use stroma_graph::UserId;
+use stroma_graph::ids::check_ref_text;
+use stroma_graph::ports::store::resolve_text;
 
 use super::{actor, error, store_error};
 use crate::ApiState;
@@ -43,13 +45,12 @@ pub async fn can(
             Err(e) => return error(StatusCode::BAD_REQUEST, "invalid_input", e.to_string()),
         },
     };
-    let r = match NodeRef::parse(&q.node) {
-        Ok(r) => r,
-        Err(e) => return error(StatusCode::BAD_REQUEST, "invalid_input", e.to_string()),
-    };
+    if let Err(e) = check_ref_text(&q.node) {
+        return error(StatusCode::BAD_REQUEST, "invalid_input", e.to_string());
+    }
     let resolved = async {
         let mut tx = state.store.begin().await?;
-        let out = tx.resolve(&r).await?;
+        let out = resolve_text(tx.as_mut(), &q.node).await?;
         tx.rollback().await?;
         Ok::<_, stroma_graph::ports::store::StoreError>(out)
     }

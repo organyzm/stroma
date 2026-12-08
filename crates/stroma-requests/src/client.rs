@@ -119,6 +119,8 @@ impl std::fmt::Debug for DeviceClient {
 #[derive(Debug, Clone, Default)]
 pub struct DeviceHandle {
     inner: Arc<OnceLock<Arc<DeviceClient>>>,
+    /// Why the device will never start (a crypto store of another account).
+    fatal: Arc<OnceLock<String>>,
 }
 
 impl DeviceHandle {
@@ -127,9 +129,15 @@ impl DeviceHandle {
     }
 
     fn get(&self) -> Result<&Arc<DeviceClient>, String> {
-        self.inner
-            .get()
-            .ok_or_else(|| "Stroma's device is not ready yet".to_owned())
+        self.inner.get().ok_or_else(|| match self.fatal.get() {
+            Some(why) => format!("Stroma's device cannot start: {why}"),
+            None => "Stroma's device is not ready yet".to_owned(),
+        })
+    }
+
+    /// Why the device cannot start, when it never will.
+    pub fn fatal(&self) -> Option<&str> {
+        self.fatal.get().map(String::as_str)
     }
 
     pub fn is_ready(&self) -> bool {
@@ -189,14 +197,37 @@ pub async fn run(
     processor: Arc<Processor>,
     store: Arc<dyn RequestStore>,
 ) {
+    // A crypto store made for another account (the sender or the device's
+    // localpart changed): said once, clearly, at start-up; never retried.
+    let give_up = |e: crate::device::DeviceError| {
+        tracing::error!(error = %e, store = %settings.store_path.display(), "Stroma's device cannot start");
+        let _ = handle.fatal.set(e.to_string());
+    };
+    if let Err(e) = crate::device::check_store_owner(&settings.store_path, &settings.user_id) {
+        give_up(e);
+        return;
+    }
     let mut delay = Duration::from_secs(2);
     loop {
         match start(&settings, &handle, processor.clone(), store.clone()).await {
             Ok(dc) => {
+                if let Err(e) =
+                    crate::device::mark_store_owner(&settings.store_path, &settings.user_id)
+                {
+                    tracing::warn!(error = %e, "the crypto store's owner not written");
+                }
                 tracing::info!(user = %dc.me, "Stroma's device is running");
                 dc.sync_forever().await;
             }
-            Err(e) => tracing::warn!(error = %e, "Stroma's device cannot start yet"),
+            Err(e) => {
+                if let Some(m) =
+                    crate::device::store_mismatch(&settings.store_path, &settings.user_id, &e)
+                {
+                    give_up(m);
+                    return;
+                }
+                tracing::warn!(error = %e, "Stroma's device cannot start yet");
+            }
         }
         tokio::time::sleep(delay).await;
         delay = (delay * 2).min(Duration::from_secs(60));

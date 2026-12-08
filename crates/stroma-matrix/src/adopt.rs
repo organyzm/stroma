@@ -13,13 +13,78 @@
 //! created one (a replacement room) is an administrator's decision, never
 //! automatic, and not part of v0.
 
+use serde::Serialize;
 use serde_json::{Value, json};
 use stroma_actions::{CallOutcome, CallRequest, Pipeline};
 use stroma_graph::actions::SPACE_ADOPT;
-use stroma_graph::{Actor, KindName, KindSet, NodeId, NodeRef, RoomId, RoomType};
+use stroma_graph::{Actor, KindName, KindSet, NodeId, NodeRef, RoomId, RoomOrigin, RoomType};
 
 use crate::events::is_live_link;
+use crate::transport::client::MatrixApi;
 use crate::{MatrixCtx, describe_failure};
+
+/// What an import needs to know of an existing room (oz-stroma-01): who
+/// created it, whether it is a space, its name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RoomFacts {
+    pub room: RoomId,
+    /// `created` when Stroma's account created it (`m.room.create` sent by
+    /// it, or one of the `additional_creators` of a room v12): Stroma then
+    /// holds the creator's power and the import takes it as its own
+    /// ("adoption as creator", D43); `adopted` otherwise.
+    pub origin: RoomOrigin,
+    pub creator: String,
+    pub space: bool,
+    pub name: Option<String>,
+}
+
+/// Reads who created `room` (and what it is) as Stroma's account. With
+/// `join`, Stroma joins it first (it must have been invited, or be its
+/// creator); without, a room Stroma is not in cannot be read (`Err`).
+pub async fn room_facts(
+    matrix: &dyn MatrixApi,
+    room: &RoomId,
+    join: bool,
+) -> Result<RoomFacts, String> {
+    if join {
+        matrix
+            .join(room.as_str())
+            .await
+            .map_err(|e| format!("{} cannot join {room}: invite it first ({e})", matrix.me()))?;
+    }
+    let state = matrix
+        .room_state(room)
+        .await
+        .map_err(|e| format!("{} cannot read {room} ({e})", matrix.me()))?;
+    let create = state
+        .iter()
+        .find(|e| e.event_type == "m.room.create" && e.state_key.is_empty())
+        .ok_or_else(|| format!("{room} has no m.room.create"))?;
+    let me = matrix.me().as_str();
+    let extra = create
+        .content
+        .get("additional_creators")
+        .and_then(Value::as_array)
+        .is_some_and(|a| a.iter().any(|u| u.as_str() == Some(me)));
+    let origin = if create.sender == me || extra {
+        RoomOrigin::Created
+    } else {
+        RoomOrigin::Adopted
+    };
+    let name = state
+        .iter()
+        .find(|e| e.event_type == "m.room.name" && e.state_key.is_empty())
+        .and_then(|e| e.content.get("name"))
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    Ok(RoomFacts {
+        room: room.clone(),
+        origin,
+        creator: create.sender.clone(),
+        space: create.content.get("type").and_then(Value::as_str) == Some("m.space"),
+        name,
+    })
+}
 
 /// Most rooms one adoption brings in.
 pub const MAX_ROOMS: usize = 200;

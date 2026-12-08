@@ -8,11 +8,11 @@ Stroma is a Matrix **application service** (account `@stroma`, exclusive namespa
 ```
 crates/
   stroma-graph/    pure domain: ns.rs (EVENT_NS), ids.rs, actor.rs, node.rs, kinds.rs,
-                   change.rs, ancestors.rs, preview.rs, rules/{cycles,kinds,archive}.rs,
+                   change.rs, ancestors.rs, preview.rs, rules/{cycles,kinds,archive}.rs, import.rs (stroma.import.v1),
                    actions.rs (space.* actions + built-in executor), ports/{store,impacts,kinds}.rs
   stroma-store/    Postgres: migrations 0001_nodes 0002_edges 0003_ancestors 0004_slug_history
                    0005_kindsets 0006_outbox 0007_calls 0008_appservice_inbox 0009_matrix 0010_authz
-                   0011_requests 0012_held_calls 0013_capabilities 0014_calls_by_actor; pg_store.rs, ancestors.rs,
+                   0011_requests 0012_held_calls 0013_capabilities 0014_calls_by_actor 0015_node_aliases; pg_store.rs, ancestors.rs,
                    locks.rs (advisory lock per root), outbox.rs (cursor per subscriber), rebuild.rs (stroma rebuild)
   stroma-actions/  catalog.rs, descriptor.rs, pipeline.rs, executor.rs (builtin),
                    held.rs (held calls: decisions, resume, expiry), journal.rs, ports/{authorizer,gate,access,widgets}.rs
@@ -26,7 +26,8 @@ crates/
   stroma-api/      routes/{nodes,tree,search,actions,preview,kinds,can,approvals,calls}.rs, auth/openid.rs,
                    openapi.rs (OpenAPI 3.1, = docs/openapi-v1.json), widgets.rs (Tree, SDK), cors.rs (the widgets'
                    origins); /_stroma/v1, /_stroma/v0 an alias (versioned())
-  stroma-daemon/   main.rs, config.rs, wiring.rs (chooses implementations), workers.rs, health.rs
+  stroma-daemon/   main.rs, config.rs, wiring.rs (chooses implementations), workers.rs, health.rs,
+                   import.rs (`stroma import`: roles, capabilities, accounts, command rooms with the nodes)
   stroma-cli/      the `stroma` command: api.rs (/_stroma/v1), ops.rs (install, rebuild), authz.rs, register.rs
   stroma-requests/ trust.rs (rule R3), request.rs (lifecycle, names, journal lines), store.rs (rooms,
                    request_log, identities), gate.rs (device-only actions), vouch.rs (member.vouch),
@@ -64,7 +65,8 @@ Done (stroma-04): `stroma-authz`, the model and its two outputs (OpenFGA tuples,
 on the outside world served by signed HTTP endpoints, with their accounts, see `capabilities.md`. Done (stroma-08):
 `widgets/sdk` (`@stroma/widget-sdk`), the widgets of capabilities in the rooms, the Tree widget on the SDK, see
 `widgets.md`. Done (stroma-09): the stable API `/_stroma/v1` (`api.md`, `openapi-v1.json`), `sdk/` (`@stroma/sdk`) and
-the `stroma` command line. Crates marked with a number are created by that chantier, not before. See also `events.md` and
+the `stroma` command line. Done (oz-stroma-01): `stroma import`, an existing graph brought in at once, with aliases
+(former identifiers), see `migration.md`. Crates marked with a number are created by that chantier, not before. See also `events.md` and
 `api.md`.
 
 ## Dependency direction
@@ -120,7 +122,8 @@ a Gate answering Hold; a flow orchestrates, it never makes a decision.
 
 - **Identifiers**: `slug~key`. The key (6 characters of `0-9a-z` without `i l o u`, 30 random
   bits; parsing accepts 4 to 16 so it can grow) never changes and alone resolves a node; the slug
-  follows renames and former slugs keep resolving (`slug_history`).
+  follows renames and former slugs keep resolving (`slug_history`). An imported node may have **aliases** (its former
+  identifiers, `node_aliases`), resolved after the key and `slug~key` (`resolve_text`).
 - **Several parents**: ordered; the first is the carrier. A move replaces one parent by another at
   the same position (`from` is required when there are several).
 - **Ancestors table** with path counts: for every node and ancestor, the number of distinct paths.

@@ -3,6 +3,8 @@
 SRC=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 B=$SRC/bench
 set -a; . "$B/bench.conf"; set +a
+# Stroma's account (sender_localpart): @stroma unless the conf says otherwise (oz-stroma.conf: @organyzm, a MAS account).
+export STROMA_SENDER=${STROMA_SENDER:-stroma}
 H=$STROMA_BENCH_HOME
 RUN=$H/run
 SEC=$H/secrets
