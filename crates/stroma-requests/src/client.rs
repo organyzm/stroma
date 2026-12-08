@@ -102,6 +102,8 @@ pub struct DeviceClient {
     flows: Mutex<BTreeMap<String, Flow>>,
     pending: Mutex<Vec<Pending>>,
     open_lock: tokio::sync::Mutex<()>,
+    /// One message of the device at a time (see [`DeviceClient::send_message`]).
+    send_lock: tokio::sync::Mutex<()>,
     last_retry: Mutex<Option<Instant>>,
 }
 
@@ -156,11 +158,11 @@ impl DeviceHandle {
             .client
             .get_room(&rid)
             .ok_or_else(|| format!("Stroma's device does not know the room {room_id} yet"))?;
-        let sent = room
-            .send_raw("m.room.message", content)
+        let event_id = dc
+            .send_message(&room, content)
             .await
             .map_err(|e| format!("send to {user}: {e}"))?;
-        Ok((room_id, sent.response.event_id.to_string()))
+        Ok((room_id, event_id.to_string()))
     }
 }
 
@@ -287,6 +289,7 @@ async fn start(
         flows: Mutex::new(BTreeMap::new()),
         pending: Mutex::new(Vec::new()),
         open_lock: tokio::sync::Mutex::new(()),
+        send_lock: tokio::sync::Mutex::new(()),
         last_retry: Mutex::new(None),
     });
     dc.add_handlers();
@@ -310,6 +313,26 @@ async fn start(
 }
 
 impl DeviceClient {
+    /// Sends an `m.room.message` from Stroma's device, one message at a time.
+    ///
+    /// The command rooms rotate their Megolm session at every message
+    /// (`rotation_period_msgs = 1`, see `open_for`), and matrix-sdk sends in two
+    /// steps (share the room key, then encrypt): two messages sent at once in
+    /// the same room (an answer to a request and an approval flow's message)
+    /// let the second encrypt with the session the first just used up, and
+    /// matrix-sdk-crypto then panics ("Session expired"), which ended the task
+    /// that was sending (the approval flows stopped for good). Every message
+    /// of the device goes through here.
+    async fn send_message(
+        &self,
+        room: &Room,
+        content: Value,
+    ) -> Result<OwnedEventId, matrix_sdk::Error> {
+        let _one = self.send_lock.lock().await;
+        let sent = room.send_raw("m.room.message", content).await?;
+        Ok(sent.response.event_id)
+    }
+
     fn add_handlers(self: &Arc<Self>) {
         let me = self.clone();
         self.client.add_event_handler(
@@ -419,7 +442,7 @@ impl DeviceClient {
              help lists the actions."
         );
         let content = json!({ "msgtype": "m.notice", "body": body });
-        if let Err(e) = room.send_raw("m.room.message", content).await {
+        if let Err(e) = self.send_message(room, content).await {
             tracing::warn!(room = %room.room_id(), error = %e, "cannot send the welcome");
         }
     }
@@ -515,7 +538,7 @@ impl DeviceClient {
             content,
         };
         if let Some(answer) = self.processor.handle(&incoming, &evidence).await
-            && let Err(e) = room.send_raw("m.room.message", answer.content()).await
+            && let Err(e) = self.send_message(room, answer.content()).await
         {
             tracing::warn!(room = %room.room_id(), error = %e, "cannot send an answer");
         }
@@ -599,7 +622,7 @@ impl DeviceClient {
                         content: json!({ "msgtype": "m.text", "body": "(undecryptable request)" }),
                     };
                     if let Some(answer) = self.processor.handle(&incoming, &evidence).await {
-                        let _ = room.send_raw("m.room.message", answer.content()).await;
+                        let _ = self.send_message(&room, answer.content()).await;
                     }
                 }
                 None => keep.push(p),

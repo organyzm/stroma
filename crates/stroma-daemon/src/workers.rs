@@ -38,6 +38,24 @@ pub fn secs_until_hour(now: u64, hour: u32) -> u64 {
     if wait == 0 { day } else { wait }
 }
 
+/// One pass of a periodic worker, run as its own task: a panic in it (an
+/// assertion of a library: matrix-sdk-crypto's "Session expired" stopped the
+/// approval flows for good) is logged, and the worker goes on with its next
+/// pass instead of ending without a word.
+pub async fn pass<T, F>(worker: &'static str, work: F) -> Option<T>
+where
+    F: std::future::Future<Output = T> + Send + 'static,
+    T: Send + 'static,
+{
+    match tokio::spawn(work).await {
+        Ok(v) => Some(v),
+        Err(e) => {
+            tracing::error!(worker, error = %e, "a pass of the worker panicked; the next pass runs as usual");
+            None
+        }
+    }
+}
+
 /// How often the periodic workers run.
 #[derive(Debug, Clone, Copy)]
 pub struct Every {
@@ -178,7 +196,10 @@ pub fn spawn(
     let approval_task = tokio::spawn(async move {
         tokio::time::sleep(Duration::from_secs(5)).await;
         loop {
-            let r = runner.tick().await;
+            let one = runner.clone();
+            let r = pass("approval", async move { one.tick().await })
+                .await
+                .unwrap_or_default();
             if r != stroma_approval::Report::default() {
                 tracing::info!(
                     sent = r.sent,
@@ -238,7 +259,10 @@ pub fn spawn(
     if let Some(relay) = a.relay.clone() {
         tasks.push(tokio::spawn(async move {
             loop {
-                let n = relay.tick().await;
+                let one = relay.clone();
+                let n = pass("capabilities relay", async move { one.tick().await })
+                    .await
+                    .unwrap_or_default();
                 if n > 0 {
                     tracing::info!(webhooks = n, "capabilities: changes relayed");
                 }
@@ -252,6 +276,14 @@ pub fn spawn(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_pass_that_panics_leaves_the_worker_running() {
+        assert_eq!(pass("test", async { 3 }).await, Some(3));
+        let failed: Option<u32> = pass("test", async { panic!("Session expired") }).await;
+        assert_eq!(failed, None);
+        assert_eq!(pass("test", async { 4 }).await, Some(4));
+    }
 
     #[test]
     fn next_hour() {

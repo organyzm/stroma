@@ -5,6 +5,11 @@ may change formats, always with a migration and a note here.
 
 ## Unreleased
 
+- **Fixed**: Stroma's device sends one message at a time. Command rooms rotate their Megolm session at every message;
+  two messages sent at once in the same room (an answer to a request and an approval flow's message) made
+  matrix-sdk-crypto panic ("Session expired"), which ended the approval worker: no solicitation, reminder, expiry nor
+  outcome message after that until the daemon restarted. A pass of the approval worker or of the capabilities relay
+  that panics is now logged and the next pass runs.
 - **Bench**: a developer's model, tests and settings on the bench without copying it (`bench/run.sh --overlay`), and the
   MODEL series that plays a model's tests on the live daemon (Postgres through `GET /can`, OpenFGA asked directly,
   actions through the write path); `--deploy --reset` install once.
