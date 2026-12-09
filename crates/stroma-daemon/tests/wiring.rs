@@ -236,6 +236,61 @@ async fn the_api_reads_previews_and_refuses() {
         b["reason"].as_str().unwrap().contains("member on Acme"),
         "{b}"
     );
+    // The grouped check (D121): Bob's own answers, in order; a space he does not see is not_found.
+    let (s, b) = send(
+        &a.api,
+        "POST",
+        "/_stroma/v1/can",
+        Some(&tb),
+        json!({"checks": [
+            {"permission": "contribute", "node": acme},
+            {"permission": "manage", "node": acme},
+            {"permission": "view", "node": "nowhere"},
+            {"permission": "contribute", "node": acme},
+        ]}),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    assert_eq!(b["user"], "@bob:example.org", "{b}");
+    let res = b["results"].as_array().unwrap();
+    assert_eq!(res.len(), 4, "{b}");
+    assert_eq!(res[0]["allowed"], true, "{b}");
+    assert_eq!(res[0]["permission"], "contribute", "{b}");
+    assert_eq!(res[1]["allowed"], false, "{b}");
+    assert_eq!(res[2]["allowed"], false, "{b}");
+    assert_eq!(res[2]["code"], "not_found", "{b}");
+    assert_eq!(res[3], res[0], "{b}");
+    // For the signed-in person only; bounded.
+    let (s, b) = send(
+        &a.api,
+        "POST",
+        "/_stroma/v1/can",
+        Some(&tb),
+        json!({"checks": [{"permission": "manage", "node": acme, "user": "@alice:example.org"}]}),
+    )
+    .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{b}");
+    let many: Vec<Value> = (0..101)
+        .map(|_| json!({"permission": "view", "node": acme}))
+        .collect();
+    let (s, b) = send(
+        &a.api,
+        "POST",
+        "/_stroma/v1/can",
+        Some(&tb),
+        json!({ "checks": many }),
+    )
+    .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{b}");
+    let (s, _) = send(
+        &a.api,
+        "POST",
+        "/_stroma/v1/can",
+        None,
+        json!({"checks": []}),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
     // Bob may not give a role he does not hold.
     let (s, b) = send(
         &a.api,

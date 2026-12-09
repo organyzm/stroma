@@ -27,6 +27,9 @@ provider, a call back to the graph with a bounded token, webhooks of changes). A
       same token refused (out of scope)
   C17 webhook: the archive of that space reaches echo, signed (node.archived), none refused
   C18 secrets nowhere: not in action_calls, held_calls, the daemon's logs, Synapse's events; sealed in Postgres
+  C19 the device proof of a call (D123): Bob, owner of a folder, sends echo.hide from his verified device: the
+      capability's space.set_visibility (device-only on the bench) runs at once, journaled as carried by that call;
+      the same through the API: held for his own device; from his device on Dupont (no manage): refused (no elevation)
 
 Prints one line per check, then RESUME; exit 0 only when every check passes. Result in
 <STROMA_BENCH_HOME>/state/capabilities-last.json.
@@ -46,6 +49,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bench as b  # noqa: E402
 import graph as g  # noqa: E402
 import requests as rq  # noqa: E402
+import devices  # noqa: E402  (a person's verified device: structured requests)
 
 RUN = b.RUN_ID
 results = rq.results
@@ -278,6 +282,28 @@ def main():
               "no webhook refused", s == 200 and len(ev) >= 1 and (ev[0].get("id") or "").startswith("change-")
               and not [r for r in rej.get("rejected", []) if r.get("path") == "/events"], {"archive": (s, out), "events": ev,
                                                                                           "rejected": rej})
+
+        # C19: the device proof of a call carried to its sub-calls (D123).
+        hide = g.create(alice, "Hide %s" % RUN, "folder", clients)
+        sg, og = alice.call("role.grant", {"node": hide, "user": bob.id, "role": "owner"})
+        s_api, by_api = bob.call("echo.hide", {"node": hide, "visibility": "internal"})
+        api_out = by_api.get("output") or {}
+        answers = devices.send(bob, [{"action": "echo.hide", "input": {"node": hide, "visibility": "internal"}},
+                                     {"action": "echo.hide", "input": {"node": dupont, "visibility": "private"}}])
+        mine, other = (answers + [{}, {}])[:2]
+        mine_out, other_out = (mine or {}).get("output") or {}, (other or {}).get("output") or {}
+        proof = b.sql("SELECT coalesce(actor_proof->>'via', '-') || ',' || coalesce(actor_proof->>'call', '-') || ',' || "
+                      "actor || ',' || status FROM action_calls WHERE call_id = %s"
+                      % b.q(mine_out.get("visibility_call") or "-"))
+        vis = b.sql("SELECT visibility FROM node_visibility WHERE node = %s" % b.q(hide.split("~")[-1]))
+        check("C19", "the device proof of a call: Bob's echo.hide from his device makes his folder internal at once (the "
+              "sub-call journaled as carried by that call); through the API held for his device; on Dupont (no manage) "
+              "refused from his device too",
+              sg == 200 and s_api == 200 and api_out.get("visibility_status") == 202
+              and (mine or {}).get("status") == "done" and mine_out.get("visibility_status") == 200
+              and proof == "carried,%s,%s,done" % ((mine or {}).get("call_id"), bob.id) and vis == "internal"
+              and (other or {}).get("status") == "done" and other_out.get("visibility_status") == 403,
+              {"grant": (sg, og), "api": (s_api, by_api), "device": answers, "proof": proof, "visibility": vis})
 
         # C18: secrets nowhere.
         def count(q):

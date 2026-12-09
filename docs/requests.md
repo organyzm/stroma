@@ -87,7 +87,9 @@ then requires a verified identity (not `tofu`), a person (accounts of `[agents] 
 
 Commands in the direct message with `@stroma` keep working; the homeserver vouches for their sender
 (`proof` absent). The model's `device:` list names the actions that only run from a checked device; a Gate of
-this crate denies them to other callers, the Authorizer is unchanged. `stroma/default`: `device: [member.vouch]`.
+this crate denies them to other callers, the Authorizer is unchanged (a sub-call a capability makes with the bounded
+token of a call sent from the device counts as checked, D123: `Proof::Carried`, never for `approval.decide` nor
+`member.vouch`). `stroma/default`: `device: [member.vouch]`.
 Recommended once every client sends requests from a device (the SDK, 09): `[role.*, space.set_visibility, member.*]`.
 
 ## Federation (designed for, not tested)

@@ -5,6 +5,8 @@
   POST /actions/echo.whoami  who asked, the account's field names, sha256(access_token)[:16], whether an API token came
   POST /actions/echo.child   creates a child space through Stroma's API with the bounded token (space.create), then
                              tries space.archive with it (out of the token's scope: refused)
+  POST /actions/echo.hide    sets the space's visibility through Stroma's API with the bounded token
+                             (space.set_visibility, device-only on the bench): says the status Stroma answered
   POST /events               signed webhooks of changes; GET /received lists them (loopback port, for the series)
   GET  /oauth/authorize      fake provider: redirects at once to redirect_uri?code=…&state=…
   POST /oauth/token          fake provider: a code (once) and the client secret give an access token
@@ -137,6 +139,12 @@ class Handler(BaseHTTPRequestHandler):
             s2, archived = api(call, "POST", "/actions/space.archive", {"node": node or call["node"]["id"]})
             return self.answer(200, {"output": {"create_status": s1, "node": node, "archive_status": s2,
                                                 "archive_code": (archived or {}).get("code")}})
+        if self.path == "/actions/echo.hide":
+            vis = (call.get("input") or {}).get("visibility") or "private"
+            s, out = api(call, "POST", "/actions/space.set_visibility", {"node": call["node"]["id"], "visibility": vis})
+            return self.answer(200, {"output": {"visibility_status": s, "visibility_code": (out or {}).get("code"),
+                                                "visibility_call": (out or {}).get("call_id"),
+                                                "reason": (out or {}).get("reason") or (out or {}).get("error")}})
         if self.path == "/actions/echo.move":
             return self.answer(200, {"output": {"node": call["node"], "to": (call.get("targets") or {}).get("to")}})
         if self.path == "/actions/echo.peek":

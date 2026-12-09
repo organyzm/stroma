@@ -6,7 +6,9 @@ The tests are bench/config/model.tests.yaml (laid there by a developer's overlay
 form as models/default.tests.yaml (tree, second_parents, roles, visibility, checks) plus what a real daemon needs and
 allows: `kinds` (the kind of each node, from the deployed model), `criteria` on checks (a name to count them by) and
 `actions` (calls through the write path, with the status expected: 200 done, 202 held, 403 refused by the model,
-404 not visible, 409 refused by a kind's rule, or a list of them; `error` a part of the answer, `code` its code). People are the bench's
+404 not visible, 409 refused by a kind's rule, or a list of them; `error` a part of the answer, `code` its code; `then`:
+checks of the asker on the node the action answered, [{permission, allowed, reason?}], e.g. the creator's role on a new
+space). People are the bench's
 accounts: `@bob:acme.example` is Bob of this bench (the server part is replaced by the bench's domain). Node names
 get the run's suffix; in an action's input `$name` stands for that node.
 
@@ -220,6 +222,13 @@ def main():
         s, out = who.call(a["action"], plan.value(a.get("input", {})))
         text = json.dumps(out)
         ok = s in want and (not a.get("error") or a["error"] in text) and (not a.get("code") or out.get("code") == a["code"])
+        # then: the asker's rights on the node the action answered (GET /can, with its reason).
+        for th in a.get("then") or []:
+            node = out.get("node") if isinstance(out, dict) else None
+            got = az.can(who, who.id, th["permission"], node) if node else {"error": "no node in the answer"}
+            if got.get("allowed") is not th["allowed"] or (th.get("reason") and th["reason"] not in got.get("reason", "")):
+                ok = False
+                text += " then %s: %s" % (th, json.dumps(got)[:200])
         st = by_criterion.setdefault(crit, {"checks": 0, "pg": 0, "fga": 0, "actions": 0, "done": 0, "bad": []})
         st["actions"] += 1
         st["done"] += ok

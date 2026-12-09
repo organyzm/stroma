@@ -58,6 +58,21 @@ impl Sessions {
         self.insert("stcap_", actor, ttl, Some(scope))
     }
 
+    /// The bounded token handed to a capability with the call `call_id`
+    /// (stroma-capabilities): like [`Sessions::issue_scoped`], except that
+    /// a call the person sent from her own device carries that proof to the
+    /// sub-calls of `scope` (D123, [`Actor::for_bounded_token`]): her
+    /// rights still decide each one; an agent's call carries nothing.
+    pub fn issue_for_call(
+        &self,
+        actor: &Actor,
+        call_id: &str,
+        ttl: Duration,
+        scope: Vec<String>,
+    ) -> String {
+        self.insert("stcap_", actor.for_bounded_token(call_id), ttl, Some(scope))
+    }
+
     fn insert(
         &self,
         prefix: &str,
@@ -153,5 +168,42 @@ mod tests {
             vec!["space.create".into()],
         );
         assert_eq!(s.actor(&gone), None);
+    }
+
+    #[test]
+    fn a_call_token_carries_the_device_of_its_person_only() {
+        let s = Sessions::new(Duration::from_secs(60));
+        let bob = UserId::parse("@bob:example.org").unwrap();
+        let from_device =
+            Actor::person(bob.clone()).from_device("DEV", stroma_graph::IdentityTrust::Verified);
+        let t = s.issue_for_call(
+            &from_device,
+            "call-1",
+            Duration::from_secs(60),
+            vec!["role.*".into()],
+        );
+        let got = s.actor(&t).unwrap();
+        assert!(t.starts_with("stcap_"));
+        assert_eq!(got.proof.through(), Some("call-1"));
+        assert!(got.is_device_checked() && got.proof.identity().is_none());
+        assert!(s.allows(&t, "role.grant") && !s.allows(&t, "space.archive"));
+        let session = s.issue_for_call(
+            &Actor::person(bob.clone()),
+            "call-2",
+            Duration::from_secs(60),
+            vec!["role.*".into()],
+        );
+        assert!(s.actor(&session).unwrap().proof.is_server());
+        let eve = UserId::parse("@stroma_agent_eve:example.org").unwrap();
+        let agent = s.issue_for_call(
+            &Actor::agent(eve).from_device("EVE", stroma_graph::IdentityTrust::Verified),
+            "call-3",
+            Duration::from_secs(60),
+            vec!["role.*".into()],
+        );
+        assert!(
+            s.actor(&agent).unwrap().proof.is_server(),
+            "an agent gains nothing"
+        );
     }
 }

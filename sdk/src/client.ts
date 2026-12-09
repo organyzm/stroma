@@ -6,7 +6,7 @@ import { Session, StromaError, signIn as widgetSignIn } from "@matrix-stroma/wid
 import type { OpenIDCredentials, Space } from "@matrix-stroma/widget-sdk";
 import { API_PREFIX, OPERATIONS as OPS } from "./generated.ts";
 import type {
-  Accounts, Action, ActionInputs, ApprovalDetail, CallDetail, CallDone, CallHeld, CallsPage, Can, Delegations,
+  Accounts, Action, ActionInputs, ApprovalDetail, CallDetail, CallDone, CallHeld, CallsPage, Can, CanResults, Delegations,
   Manifest, CapabilitiesAt, CapabilityWhere, Connect, HeldCall, KindSet, Node, Operations, Preview,
   SearchHit, SearchPage, TreeEntry, TreePage, Version, Whoami,
 } from "./generated.ts";
@@ -144,6 +144,14 @@ export class Stroma extends Session {
 
   override can(permission: string, node: SpaceRef, user?: string): Promise<Can> {
     return super.can(permission, ref(node), user) as Promise<Can>;
+  }
+
+  /**
+   * Several checks for the signed-in person in one request (`POST /can`, at most 100): the answers in the same order
+   * (`allowed: false, code: "not_found"` for a space unknown or hidden). For someone else, `can(…, user)`.
+   */
+  canMany(checks: Array<{ permission: string; node: SpaceRef }>): Promise<CanResults> {
+    return this.request("POST", "/can", { checks: checks.map((c) => ({ permission: c.permission, node: ref(c.node) })) });
   }
 
   /** One call of the person's journal (`held`: its approval when it waited). */

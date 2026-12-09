@@ -317,6 +317,9 @@ impl Pipeline {
             Proof::Device { .. } => {
                 return Err("a decision must come from an identity Stroma verified (emojis on its page, or a vouch), not only pinned on first use".into());
             }
+            Proof::Carried { .. } => {
+                return Err("a decision comes from your own device itself, never through a capability's call".into());
+            }
             Proof::Server => {
                 return Err("a decision must come from your own device: reply in your encrypted command room with Stroma (the homeserver alone cannot vouch for it)".into());
             }

@@ -5,6 +5,13 @@ may change formats, always with a migration and a note here.
 
 ## Unreleased
 
+- **API**: `POST /_stroma/v1/can` `{checks: [{permission, node}]}`: several checks for the signed-in person in one
+  request (at most 100, the answers in order; a space unknown or hidden answers `code: not_found`); SDK `canMany`
+  (D121: one `GET /can` per gesture ran a small deployment's database pool dry).
+- **Capabilities**: the bounded token of a call the person sent from her own device carries that proof to the
+  sub-calls of the manifest's `calls` (`Proof::Carried`, journaled with the call, `actor.through`): device-only actions
+  a capability declared run in the same gesture. Never an agent's call, never a decision nor a vouch, never more than
+  her rights (D123).
 - **Fixed**: Stroma's device sends one message at a time. Command rooms rotate their Megolm session at every message;
   two messages sent at once in the same room (an answer to a request and an approval flow's message) made
   matrix-sdk-crypto panic ("Session expired"), which ended the approval worker: no solicitation, reminder, expiry nor

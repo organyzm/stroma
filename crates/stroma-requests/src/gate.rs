@@ -72,6 +72,15 @@ impl DeviceGate {
 #[async_trait]
 impl Gate for DeviceGate {
     async fn check(&self, request: &GateRequest) -> GateDecision {
+        // A proof carried by a capability's bounded token (D123) never stands for the device itself.
+        if request.actor.proof.is_carried() && NEVER_CONFIRMED.contains(&request.action.as_str()) {
+            return GateDecision::Deny {
+                reason: format!(
+                    "{} comes from your own device itself, never through a capability's call",
+                    request.action
+                ),
+            };
+        }
         if self.needs_device(&request.action) && !request.actor.is_device_checked() {
             let refuse = GateDecision::Deny {
                 reason: format!(
@@ -233,6 +242,52 @@ mod tests {
         assert!(matches!(
             g.check(&req("role.grant", bob)).await,
             GateDecision::Deny { .. }
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_proof_carried_by_a_capability_call_counts_for_the_device_list_only() {
+        let bob = Actor::person(UserId::parse("@bob:acme.example").unwrap());
+        let carried = bob
+            .clone()
+            .from_device("DEV", IdentityTrust::Verified)
+            .for_bounded_token("cap-call");
+        let g = DeviceGate::new(
+            Arc::new(OpenGate),
+            vec![
+                "member.vouch".into(),
+                "approval.decide".into(),
+                "role.*".into(),
+            ],
+        )
+        .confirm_with(confirm());
+        // The sub-call of a capability the person sent from her device: runs at once.
+        assert_eq!(
+            g.check(&req("role.grant", carried.clone())).await,
+            GateDecision::Allow
+        );
+        // A decision or a vouch needs the device itself: refused, never held.
+        for a in NEVER_CONFIRMED {
+            assert!(
+                matches!(
+                    g.check(&req(a, carried.clone())).await,
+                    GateDecision::Deny { .. }
+                ),
+                "{a}"
+            );
+        }
+        // One wait at a time no more: carried, a proposal waits for its approval (no elevation).
+        let g = DeviceGate::new(Arc::new(HoldAll), vec!["role.*".into()]).confirm_with(confirm());
+        assert!(matches!(
+            g.check(&req("role.grant", carried)).await,
+            GateDecision::Hold(_)
+        ));
+        // From the session (nothing carried): held for her own device, as before.
+        let g = DeviceGate::new(Arc::new(OpenGate), vec!["role.*".into()]).confirm_with(confirm());
+        assert!(matches!(
+            g.check(&req("role.grant", bob.for_bounded_token("cap-call")))
+                .await,
+            GateDecision::Hold(_)
         ));
     }
 }

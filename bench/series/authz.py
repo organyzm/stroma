@@ -11,6 +11,9 @@ AUTHZ (the model stroma/default, roles in Postgres, decisions by OpenFGA over fl
   Z5  reading the tree is filtered by view: Dan sees nothing of the run, Bob sees Web and below, not Acme
   Z6  every refusal is journaled
   Z7  rebuild and comparison (stroma authz compare in the daemon's container): 0 differences
+  Z8  the grouped check (POST /can, D121): Bob's answers in one request, in order, as GET /can gives them one by one;
+      a space he does not see answers not_found; a check for someone else and more than 100 checks refused (400);
+      five grouped requests at once all answered (no 503)
 ROOMS (membership of the rooms @stroma created, from roles; rooms stay invite):
   M1  Bob receives member on Web: invited to the rooms of Web and of Dupont below, not to Acme's
   M2  an owner moderates (level 50), a member does not
@@ -125,6 +128,35 @@ def main():
         check("Z2", "Carla, guest of Web, sees Maquettes but may not contribute: refused, with the reason",
               seen and s == 403 and out.get("code") == "refused" and "guest on Web" in msg and "needs member" in msg,
               (seen, s, out))
+
+        # Z8: the grouped check (D121).
+        asked = [("contribute", maquettes), ("manage", maquettes), ("view", acme), ("view", web), ("contribute", maquettes)]
+        s, grouped = bob.api("POST", "/can", {"checks": [{"permission": p, "node": n} for p, n in asked]})
+        res = grouped.get("results", []) if s == 200 else []
+        one = [can(bob, bob.id, p, n) for p, n in asked]
+        same = len(res) == len(asked) and all(
+            (o.get("allowed") is r_.get("allowed")) and (o.get("reason") == r_.get("reason") if "status" not in o else
+                                                         r_.get("code") == "not_found")
+            for o, r_ in zip(one, res))
+        s_other, other = bob.api("POST", "/can", {"checks": [{"permission": "manage", "node": web, "user": alice.id}]})
+        s_many, many = bob.api("POST", "/can", {"checks": [{"permission": "view", "node": web}] * 101})
+        import threading
+        burst = []
+
+        def ask():
+            burst.append(bob.api("POST", "/can", {"checks": [{"permission": p, "node": n} for p, n in asked] * 4})[0])
+        ts = [threading.Thread(target=ask) for _ in range(5)]
+        for t in ts:
+            t.start()
+        for t in ts:
+            t.join()
+        check("Z8", "the grouped check (POST /can): Bob's answers in order, as GET /can gives them; Acme (hidden from "
+              "him) not_found; for someone else and 101 checks refused (400); five at once all answered",
+              s == 200 and grouped.get("user") == bob.id and same and [x.get("allowed") for x in res] ==
+              [True, False, False, True, True] and res[2].get("code") == "not_found" and s_other == 400
+              and s_many == 400 and burst == [200] * 5,
+              {"s": s, "same": same, "allowed": [x.get("allowed") for x in res], "codes": [x.get("code") for x in res],
+               "one": [o.get("allowed", o.get("status")) for o in one], "other": s_other, "many": s_many, "burst": burst})
 
         # Z3: the only owner of a root.
         s, out = alice.call("role.revoke", {"node": acme, "user": alice.id})

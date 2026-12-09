@@ -71,6 +71,8 @@ export interface CallActor {
   /** The agent's own account, when an agent called for user (a delegation) */
   agent?: string;
   kind: "person" | "agent";
+  /** The capability's call whose bounded token made this one, sent by the person from her device (its proof carried) */
+  through?: string;
   user: string;
   via?: "server" | "device";
 }
@@ -112,6 +114,26 @@ export interface Can {
   path: string[];
   permission: string;
   reason: string;
+  user: string;
+}
+
+export interface CanChecks {
+  checks: {
+    node: string;
+    permission: string;
+  }[];
+}
+
+export interface CanResults {
+  results: {
+    allowed: boolean;
+    /** not_found: the space is unknown or hidden from the person */
+    code?: string;
+    node: string;
+    path: string[];
+    permission: string;
+    reason: string;
+  }[];
   user: string;
 }
 
@@ -546,6 +568,7 @@ export const OPERATIONS = {
   listCalls: { method: "GET", path: "/calls", auth: true },
   getCall: { method: "GET", path: "/calls/{call_id}", auth: true },
   can: { method: "GET", path: "/can", auth: true },
+  canMany: { method: "POST", path: "/can", auth: true },
   listCapabilities: { method: "GET", path: "/capabilities", auth: true },
   capabilitiesAt: { method: "GET", path: "/capabilities/at/{node}", auth: true },
   capabilityWhere: { method: "GET", path: "/capabilities/{name}/where", auth: true },
@@ -576,6 +599,7 @@ export interface Operations {
   listCalls: { params: { cursor?: string; limit?: number }; body: undefined; response: CallsPage };
   getCall: { params: { call_id: string }; body: undefined; response: CallDetail };
   can: { params: { permission: string; node: string; user?: string }; body: undefined; response: Can };
+  canMany: { params: {}; body: CanChecks; response: CanResults };
   listCapabilities: { params: {}; body: undefined; response: Capabilities };
   capabilitiesAt: { params: { node: string }; body: undefined; response: CapabilitiesAt };
   capabilityWhere: { params: { name: string }; body: undefined; response: CapabilityWhere };

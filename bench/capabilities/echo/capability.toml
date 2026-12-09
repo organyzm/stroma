@@ -5,7 +5,7 @@ name = "echo"
 summary = "Bench: tells what it received; creates a child space for you; records the changes it is sent."
 account = "user"
 subscribe = ["node.archived", "node.renamed"]
-calls = ["space.create"]
+calls = ["space.create", "space.set_visibility"]
 
 [oauth]
 scopes = ["profile"]
@@ -21,6 +21,14 @@ requires = "contribute"
 [actions.child.input]
 name = "string"
 kind = "string"
+
+# oz-stroma-correctifs-1 (CAPABILITIES C19, D123): a device-only action of the bench's model (space.set_visibility)
+# through the bounded token; sent from the person's device, the token carries that proof.
+[actions.hide]
+summary = "Bench: sets this space's visibility through the API, as you (bounded token); says what Stroma answered."
+requires = "view"
+[actions.hide.input]
+visibility = "string"
 
 # oz-stroma-02b (SOCLE series): a second space named by the call (manage asked there) and a private output.
 [actions.move]

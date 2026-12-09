@@ -44,6 +44,7 @@ other servers with their own server's token (`signInWithMatrix`).
 | `GET /tree?root=&cursor=&limit=` | depth-first list, children by name, `depth` and `parent` per entry; pages of `limit` (500, at most 2000), `next_cursor` |
 | `GET /search?q=&root=&kind=&archived=&limit=` | spaces the person sees whose name or slug holds every word of `q` (or the key), with `path` (the names above); archived ones only with `archived=true`; `{nodes, total}`, at most `limit` (50, at most 500) |
 | `GET /can?user=&permission=&node=` | `{user, permission, node, allowed, reason, path[]}` |
+| `POST /can` | several checks for the signed-in person: body `{checks: [{permission, node}]}` (at most 100), answer `{user, results[]}` in the same order (below) |
 | `GET /approvals` | the held calls the person may decide (pending; never for an agent), those waiting for herself included (`by: self`: her own device-only call asked with a session, her agent's call; `actor.agent` names the agent) |
 | `GET /approvals/{call_id}` | one held call with its `history` and `may_decide`, for who asked it or may decide it (else 404) |
 | `GET /calls?cursor=&limit=` | the person's own journal, newest first; pages of `limit` (50, at most 500), `next_cursor` |
@@ -86,6 +87,12 @@ what to decide; the decision goes through the device (the SDK's `withDevice` and
   `POST /actions/space.set_visibility` `{node, visibility}`: through the same write path. 409 `conflict` when
   the last owner of a root would go.
 - `GET /can?user=<@id or localpart>&permission=<p>&node=<ref>`: `{user, permission, node, allowed, reason, path[]}`.
+- `POST /can` `{checks: [{permission, node}, …]}`: the questions a page asks at once (a client showing a space's
+  gestures), in one request rather than one `GET /can` each (D121: several at once ran a small deployment's database
+  pool dry, `503`). For the signed-in person only (a check naming `user` is refused, `400`), at most 100 checks
+  (`400` beyond). Answer `{user, results: [{permission, node, allowed, reason, path[], code?}]}` in the order asked;
+  the spaces are resolved together and their visibility asked once; a space unknown or hidden answers `allowed: false,
+  code: "not_found"` alike, the request itself still `200`. SDK: `canMany([{permission, node}])`.
 
 ## Capabilities (stroma-capabilities)
 
@@ -103,6 +110,8 @@ See `capabilities.md`. A capability's actions are in `GET /actions` and run with
 - `GET /capabilities` gives each manifest's `widget` with the URL browsers reach (stroma-08).
 - A **bounded token** (`stcap_…`, handed to a capability with a call, its `api.url` on `/_stroma/v1`) reads like any
   session but calls only the actions its capability declared (`calls`): any other answers `403 {code: "out_of_scope"}`.
+  When the person sent the call from her own device, the token carries that proof to these sub-calls (D123,
+  [capabilities.md](capabilities.md)); journaled with `actor.via: device` and `actor.through: <the capability's call>`.
 
 ## Widgets (stroma-08)
 

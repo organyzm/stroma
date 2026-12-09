@@ -34,6 +34,10 @@ pub fn view(e: &JournalEntry) -> Value {
     if let Some(a) = &e.actor.agent {
         actor["agent"] = json!(a.as_str());
     }
+    if let Some(call) = e.actor.proof.through() {
+        // Sent by a capability with the bounded token of that call, which the person sent from her device (D123).
+        actor["through"] = json!(call);
+    }
     json!({
         "call_id": e.call_id,
         "action": e.action,

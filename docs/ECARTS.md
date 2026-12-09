@@ -195,8 +195,11 @@ before any code. Each line: what changed, why, and where it is decided.
 - **Per-user accounts by OAuth** use the authorization-code flow behind a trait (`OAuthProvider`); without `[oauth]`, a
   person sets their own with `account.connect` (an API key). Tokens are not refreshed yet (the provider's refresh token
   is kept sealed).
-- **The bounded token** of a call back is an API session of the person (never their device proof), limited to the
-  manifest's `calls` and `token_ttl_secs`; device-only actions stay out of reach.
+- **The bounded token** of a call back is an API session of the person, limited to the manifest's `calls` and
+  `token_ttl_secs`. It first never carried the device proof (device-only actions out of reach); since D123
+  (oz-stroma-correctifs-1, Julien 2026-12-09) a call the person sent from her own device carries that proof to its
+  sub-calls (`Proof::Carried`): Organyzm's transfer gives roles (device-only there) in one gesture. Never an agent's
+  call, never for a decision or a vouch, never more than her rights.
 - **Webhooks are at least once**, per capability cursor of the change feed; a failing endpoint holds its own cursor only.
 - **The bench's OAuth provider is fake** (`bench/capabilities/echo`, the same service as the test capability), reached on the
   loopback by the series: a person testing by hand in a browser cannot complete it (D41).

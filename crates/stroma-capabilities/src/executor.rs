@@ -237,9 +237,14 @@ impl Executor for HttpExecutor {
         }
         let api = match &self.callback {
             Some(cb) if !s.manifest.calls.is_empty() => {
-                let token =
-                    cb.sessions
-                        .issue_scoped(call.actor.clone(), cb.ttl, s.manifest.calls.clone());
+                // The person's rights, those actions only; her device proof carried when she sent
+                // this call from her device (D123), never an agent's.
+                let token = cb.sessions.issue_for_call(
+                    &call.actor,
+                    &call.call_id,
+                    cb.ttl,
+                    s.manifest.calls.clone(),
+                );
                 json!({ "url": cb.api_url, "token": token, "expires_in": cb.ttl.as_secs(), "calls": s.manifest.calls })
             }
             _ => Value::Null,

@@ -112,6 +112,17 @@ subject = "string"
     let mut reg = Registry::new();
     reg.add(Service {
         manifest,
+        url: url.clone(),
+        signer: Signer::new(SIGNING),
+        oauth: None,
+    })
+    .unwrap();
+    // A capability that calls the graph back (D123): role.* with the call's bounded token.
+    reg.add(Service {
+        manifest: Manifest::from_toml(
+            "name = \"cb\"\naccount = \"none\"\ncalls = [\"role.*\"]\n[actions.go]\nrequires = \"view\"\n",
+        )
+        .unwrap(),
         url,
         signer: Signer::new(SIGNING),
         oauth: None,
@@ -129,6 +140,18 @@ subject = "string"
     stroma_capabilities::mgmt::register(&mut catalog).unwrap();
     reg.register(&mut catalog).unwrap();
     let sessions = stroma_api::Sessions::new(std::time::Duration::from_secs(60));
+    let token_sessions = sessions.clone();
+    let http = Arc::new(HttpExecutor::new(
+        reg.clone(),
+        Arc::new(caps.clone()),
+        Arc::new(graph.clone()),
+        Some(sealer.clone()),
+        Some(Callback {
+            sessions,
+            api_url: "http://stroma.invalid/_stroma/v0".into(),
+            ttl: std::time::Duration::from_secs(60),
+        }),
+    ));
     let pipeline = Pipeline::builder(catalog, Arc::new(graph.clone()), kinds.clone())
         .authorizer(Arc::new(PermitAll))
         .gate(Arc::new(CapabilityGate::new(
@@ -142,20 +165,8 @@ subject = "string"
             reg.clone(),
             Arc::new(caps.clone()),
         )))
-        .executor(
-            ExecutorRef("mail".into()),
-            Arc::new(HttpExecutor::new(
-                reg.clone(),
-                Arc::new(caps.clone()),
-                Arc::new(graph.clone()),
-                Some(sealer.clone()),
-                Some(Callback {
-                    sessions,
-                    api_url: "http://stroma.invalid/_stroma/v0".into(),
-                    ttl: std::time::Duration::from_secs(60),
-                }),
-            )),
-        )
+        .executor(ExecutorRef("mail".into()), http.clone())
+        .executor(ExecutorRef("cb".into()), http)
         .executor(
             ExecutorRef(stroma_capabilities::MGMT_EXECUTOR.into()),
             Arc::new(CapabilitiesExecutor::new(
@@ -283,6 +294,49 @@ subject = "string"
     let catalog = pipeline.catalog();
     assert!(catalog.has_secrets("capability.enable"));
     assert!(!catalog.has_secrets("mail.send"));
+
+    // D123: the bounded token of a call the person sent from her device carries that proof to the
+    // sub-calls (named by the call); from a session, or an agent's call, it carries nothing.
+    let Ok(CallOutcome::Done { .. }) = pipeline
+        .call(call(
+            "capability.enable",
+            json!({"node": node, "capability": "cb"}),
+        ))
+        .await
+    else {
+        panic!("enable cb");
+    };
+    let eve = UserId::parse("@stroma_agent_eve:acme.example").unwrap();
+    for (actor, carried) in [
+        (bob(), false),
+        (
+            bob().from_device("BOBDEV", stroma_graph::IdentityTrust::Verified),
+            true,
+        ),
+        (Actor::agent_for(bob().user, eve), false),
+    ] {
+        let before = seen.0.lock().unwrap().len();
+        let out = pipeline
+            .call(CallRequest {
+                actor,
+                action: "cb.go".into(),
+                input: json!({"node": node}),
+            })
+            .await;
+        assert!(matches!(out, Ok(CallOutcome::Done { .. })), "{out:?}");
+        let s = seen.0.lock().unwrap();
+        let body = &s[before].2;
+        assert_eq!(body["api"]["calls"], json!(["role.*"]));
+        let got = token_sessions
+            .actor(body["api"]["token"].as_str().unwrap())
+            .unwrap();
+        assert_eq!(got.user, bob().user);
+        assert_eq!(got.proof.is_carried(), carried, "{body}");
+        assert_eq!(got.is_device_checked(), carried);
+        if carried {
+            assert_eq!(got.proof.through(), body["call_id"].as_str());
+        }
+    }
 }
 
 /// A Gate that holds everything.

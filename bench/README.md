@@ -94,7 +94,10 @@ Alice builds Acme > Web (team) > Clients (folder) > Dupont (project) > Maquettes
 **Z1** Bob, member of Web, contributes in Maquettes three levels below (reason: `member on Web (3 levels above)`);
 **Z2** Carla, guest, sees it but is refused, with the reason; **Z3** the only owner of a root cannot be removed;
 **Z4** a member may not give roles; **Z5** the tree is filtered by `view` (Dan sees nothing, Bob sees Web and below);
-**Z6** refusals journaled; **Z7** `stroma authz compare` in the daemon's container: 0 differences with OpenFGA.
+**Z6** refusals journaled; **Z7** `stroma authz compare` in the daemon's container: 0 differences with OpenFGA;
+**Z8** the grouped check (`POST /can`, D121): Bob's answers in one request, in order, the same as `GET /can` one by one,
+Acme (hidden from him) `not_found`; a check for someone else and 101 checks refused (400); five grouped requests at
+once all answered.
 **M1** Bob invited to the rooms of Web and Dupont, not Acme's; **M2** owners moderate (50); **M3** Dupont moved
 under Ops: same room ID, Bob removed from it; **M4** role removed, removed from Web's room; **M5** Dan never invited
 by @stroma; **M6** Alice invites Dan by hand, @stroma withdraws it (no role). Result in
@@ -190,7 +193,10 @@ told; **C8** exactly one e-mail in Mailpit, with the call ID; **C9** replays (a 
 **C10** a changed body, an old timestamp, no signature: 401; **C11** Alice sends at once, a second instance with its own sender;
 **C12** disabled below; **C13** a secret in a message refused; **C14** Bob connects echo by OAuth; **C15** his own account in his call,
 Carla without one fails; **C16** echo creates a space through the API as Bob, `space.archive` out of its token's scope; **C17** the
-archive reaches echo as a signed webhook; **C18** the secret nowhere (journal, held calls, logs, Synapse), sealed in Postgres.
+archive reaches echo as a signed webhook; **C18** the secret nowhere (journal, held calls, logs, Synapse), sealed in Postgres; **C19** the device proof of a call
+(D123): Bob, owner of a folder, sends `echo.hide` from his verified device: the capability's `space.set_visibility`
+(device-only on the bench) runs at once, journaled `actor_proof.via = carried` with the call; through the API it waits
+for his device (202); from his device on Dupont, where he may not manage, refused (no elevation).
 Result in `<home>/state/capabilities-last.json`; the last line is `RESUME CAPABILITIES: n/m ok`.
 
 For people testing by hand: Alice enables mail on a space through the API (`capability.enable` with `account.smtp_url =
@@ -293,7 +299,8 @@ series written for this bench's model (GRAPH, AUTHZ, APPROVAL, SOCLE, …) do no
 **MODEL series** (`series/model.py`, `--series model`; part of `all` where `config/model.tests.yaml` exists): the tests
 file has the form of `models/default.tests.yaml` (tree, `second_parents`, roles, visibility, checks), plus `kinds` (the
 kind of each node), `criterion` on checks and actions, and `actions` (calls through the write path with the status
-expected: `done` 200, `held` 202, `denied` 403, `hidden` 404, `conflict` 409, or a list; `error`, `code`). People are
+expected: `done` 200, `held` 202, `denied` 403, `hidden` 404, `conflict` 409, or a list; `error`, `code`; `then`: the
+asker's rights on the node the action answered, `[{permission, allowed, reason?}]`, e.g. the role a creator gets). People are
 the bench's accounts (`@bob:acme.example` is Bob here); `$name` in an input is that node. The owners of the roots build
 the tree through the API; then **M0** the file names the model the daemon runs; **M1** the tree, roles, visibility and
 second parents written; **M2** `stroma authz compare`: 0 differences; **M3** every check from Postgres (`GET /can`);

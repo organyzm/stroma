@@ -147,6 +147,13 @@ impl IdentityTrust {
 /// request from the person's own device, checked by rule R3 (stroma-requests):
 /// the homeserver cannot forge it. The Authorizer does not look at it; a Gate
 /// may require it for some actions (the model's `device` list).
+///
+/// `Carried`: a sub-call a capability made with the bounded token of a call
+/// the person sent from her device (D123): the device-only actions the
+/// capability declared (`calls`) run without asking her device again. It
+/// counts for the model's `device` list only, never for what needs the
+/// device itself (a decision, a vouch: [`Proof::identity`] is `None`), and
+/// never for an agent (the bounded token of an agent's call carries nothing).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(tag = "via", rename_all = "snake_case")]
 pub enum Proof {
@@ -157,6 +164,13 @@ pub enum Proof {
         device: String,
         identity: IdentityTrust,
     },
+    Carried {
+        /// The device the call that handed the token was sent from.
+        device: String,
+        identity: IdentityTrust,
+        /// The call (of a capability) whose bounded token made this one.
+        call: String,
+    },
 }
 
 impl Proof {
@@ -164,11 +178,42 @@ impl Proof {
         matches!(self, Self::Server)
     }
 
-    /// The identity trust of a device-checked call.
+    /// The identity trust of a call checked from the device itself (never a
+    /// carried proof: what needs the device itself refuses it).
     pub fn identity(&self) -> Option<IdentityTrust> {
         match self {
-            Self::Server => None,
+            Self::Server | Self::Carried { .. } => None,
             Self::Device { identity, .. } => Some(*identity),
+        }
+    }
+
+    /// Whether this proof came through a capability's bounded token.
+    pub fn is_carried(&self) -> bool {
+        matches!(self, Self::Carried { .. })
+    }
+
+    /// The call whose bounded token carried this proof.
+    pub fn through(&self) -> Option<&str> {
+        match self {
+            Self::Carried { call, .. } => Some(call),
+            _ => None,
+        }
+    }
+
+    /// What the bounded token handed with the call `call_id` carries for its
+    /// sub-calls: a device proof becomes a carried one (a carried one stays
+    /// the first device's, named by the newest call); none from the server.
+    pub fn carried_by(&self, call_id: &str) -> Proof {
+        match self {
+            Self::Server => Self::Server,
+            Self::Device { device, identity }
+            | Self::Carried {
+                device, identity, ..
+            } => Self::Carried {
+                device: device.clone(),
+                identity: *identity,
+                call: call_id.to_owned(),
+            },
         }
     }
 }
@@ -245,9 +290,24 @@ impl Actor {
         self.kind == ActorKind::Agent
     }
 
-    /// Checked from a device of the person (rule R3), not only by the server.
+    /// Checked from a device of the person (rule R3), not only by the server
+    /// (directly, or carried by the bounded token of a call sent from it).
     pub fn is_device_checked(&self) -> bool {
         !self.proof.is_server()
+    }
+
+    /// The caller a capability's bounded token stands for, for its call
+    /// `call_id` (D123): the same person, rights and agent; her device proof
+    /// carried to the sub-calls only when she herself sent the call from her
+    /// device; an agent's call (for a person or for itself) carries none.
+    pub fn for_bounded_token(&self, call_id: &str) -> Actor {
+        let mut a = self.clone();
+        a.proof = if self.is_agent() || self.agent.is_some() {
+            Proof::Server
+        } else {
+            self.proof.carried_by(call_id)
+        };
+        a
     }
 }
 
@@ -318,6 +378,53 @@ mod tests {
         let p = Actor::person(bob.clone());
         assert_eq!(p.caller(), &bob);
         assert!(!serde_json::to_string(&p).unwrap().contains("agent"));
+    }
+
+    #[test]
+    fn a_bounded_token_carries_the_device_proof_of_its_person_only() {
+        let bob = UserId::parse("@bob:acme.example").unwrap();
+        let eve = UserId::parse("@stroma_agent_eve:other.example").unwrap();
+        // From the session: nothing to carry.
+        let t = Actor::person(bob.clone()).for_bounded_token("c1");
+        assert!(t.proof.is_server() && !t.is_device_checked());
+        // From her device: carried, named by the call, never a device's own proof.
+        let d = Actor::person(bob.clone()).from_device("DEV", IdentityTrust::Verified);
+        let t = d.for_bounded_token("c1");
+        assert!(t.is_device_checked() && t.proof.is_carried());
+        assert_eq!(t.proof.through(), Some("c1"));
+        assert_eq!(
+            t.proof.identity(),
+            None,
+            "a decision or a vouch never counts it"
+        );
+        assert_eq!(t.user, bob);
+        // A sub-call of a sub-call keeps the first device, names the newest call.
+        let t2 = t.for_bounded_token("c2");
+        assert_eq!(
+            t2.proof,
+            Proof::Carried {
+                device: "DEV".into(),
+                identity: IdentityTrust::Verified,
+                call: "c2".into()
+            }
+        );
+        let text = serde_json::to_string(&t2).unwrap();
+        assert!(
+            text.contains(
+                r#""proof":{"via":"carried","device":"DEV","identity":"verified","call":"c2"}"#
+            ),
+            "{text}"
+        );
+        assert_eq!(serde_json::from_str::<Actor>(&text).unwrap(), t2);
+        // An agent gains nothing: for a person, or for itself from its own device.
+        let mut a = Actor::agent_for(bob.clone(), eve.clone());
+        a.proof = Proof::Device {
+            device: "DEV".into(),
+            identity: IdentityTrust::Verified,
+        };
+        assert!(a.for_bounded_token("c3").proof.is_server());
+        let own = Actor::agent(eve).from_device("EVEDEV", IdentityTrust::Verified);
+        assert!(own.for_bounded_token("c4").proof.is_server());
     }
 
     #[test]

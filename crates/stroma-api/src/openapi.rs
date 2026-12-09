@@ -203,6 +203,20 @@ fn ops() -> Vec<Op> {
             responses: vec![("200", ok("Can")), ("404", errors())],
         },
         Op {
+            id: "canMany",
+            method: "post",
+            path: "/can",
+            auth: true,
+            summary: "Several checks for the signed-in person in one request (at most 100), answered in the same order; a space unknown or hidden answers allowed: false, code: not_found",
+            params: vec![],
+            body: Some(r("CanChecks")),
+            responses: vec![
+                ("200", ok("CanResults")),
+                ("400", errors()),
+                ("401", errors()),
+            ],
+        },
+        Op {
             id: "listApprovals",
             method: "get",
             path: "/approvals",
@@ -529,6 +543,17 @@ fn schemas() -> Value {
             "user": str_(), "permission": str_(), "node": str_(), "allowed": boolean(), "reason": str_(),
             "path": arr(str_()),
         })));
+    m.insert("CanChecks".into(), obj(&["checks"], json!({
+            "checks": json!({ "type": "array", "maxItems": 100, "items": obj(&["permission", "node"], json!({
+                "permission": str_(), "node": str_() })) }),
+        })));
+    m.insert("CanResults".into(), obj(&["user", "results"], json!({
+            "user": str_(),
+            "results": arr(obj(&["permission", "node", "allowed", "reason", "path"], json!({
+                "permission": str_(), "node": str_(), "allowed": boolean(), "reason": str_(), "path": arr(str_()),
+                "code": json!({ "type": "string", "description": "not_found: the space is unknown or hidden from the person" }),
+            }))),
+        })));
     m.insert(
         "CallActor".into(),
         obj(
@@ -537,6 +562,7 @@ fn schemas() -> Value {
                 "user": str_(), "kind": json!({ "enum": ["person", "agent"] }),
                 "via": json!({ "enum": ["server", "device"] }),
                 "agent": json!({ "type": "string", "description": "The agent's own account, when an agent called for user (a delegation)" }),
+                "through": json!({ "type": "string", "description": "The capability's call whose bounded token made this one, sent by the person from her device (its proof carried)" }),
             }),
         ),
     );

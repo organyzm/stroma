@@ -108,9 +108,18 @@ Once the pipeline lets a call through (or once it is approved), the HTTP executo
   result (the example does). The core runs an approved call once (`Pipeline::resume`).
 - **Answer**: 2xx `{ "output": … }` → done, journaled with the output; 4xx `{ "error": … }` → failed, not retried; 5xx
   or no answer → retried twice with the same call ID, then failed.
-- **Calling the graph back**: with `calls` in the manifest, `api.token` is a bounded token: the person (never their
-  device proof), only those actions, a few minutes (`token_ttl_secs`). The capability calls
-  `POST <api.url>/actions/space.create` with it like any client; anything else answers `403 out_of_scope`.
+- **Calling the graph back**: with `calls` in the manifest, `api.token` is a bounded token: the person, only those
+  actions, a few minutes (`token_ttl_secs`). The capability calls `POST <api.url>/actions/space.create` with it like
+  any client; anything else answers `403 out_of_scope`.
+- **The device proof of the call** (D123): when the person sent the call from her own device (an encrypted request,
+  rule R3), the token carries that proof to its sub-calls (`Proof::Carried`, naming the call): the device-only actions
+  the capability declared in `calls` (the model's `device:` list, e.g. roles) run without asking her device again,
+  as if she had sent them herself. Nothing more: her rights still decide each sub-call (a member's grant still waits
+  for whoever may grant, `ask: propose`); a carried proof never decides an approval nor vouches (`approval.decide`,
+  `member.vouch` need the device itself); a call asked with a session, or by an agent (for a person or for itself),
+  carries nothing, so its device-only sub-calls wait for the person's own device (`202`) or are refused (an agent).
+  The journal names the call: `actor_proof = {"via": "carried", "device", "identity", "call"}`, `actor.through` in
+  `GET /calls`.
 - **Preview** (dry run) never calls the capability: it says where the capability is enabled, what it would call, and,
   as `secrets` impacts, which account would be used (`secrets.used`, `secrets.missing`) or which spaces an account set
   would serve (`secrets.set`); field names only.

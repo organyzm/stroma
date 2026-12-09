@@ -116,6 +116,17 @@ test("spaces: created through the write path, found by search, the tree in pages
   assert.deepEqual(ids, ["a", "b", "c"]);
 });
 
+test("several checks in one request, for the signed-in person", async () => {
+  const { s, seen } = client((m, u, body) => {
+    if (m === "POST" && u.pathname === "/_stroma/v1/can") {
+      return [200, { user: "@lea:acme.example", results: body.checks.map((c: any) => ({ ...c, allowed: c.permission === "view", reason: "", path: [] })) }];
+    }
+  });
+  const r = await s.canMany([{ permission: "view", node: "acme~k3x9a2" }, { permission: "manage", node: { id: "web~kweb01" } }]);
+  assert.deepEqual(r.results.map((x) => x.allowed), [true, false]);
+  assert.deepEqual(seen.at(-1)!.body, { checks: [{ permission: "view", node: "acme~k3x9a2" }, { permission: "manage", node: "web~kweb01" }] });
+});
+
 test("refusals keep their stable code; a held call is waited for", async () => {
   let polls = 0;
   const { s } = client((m, u) => {

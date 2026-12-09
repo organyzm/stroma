@@ -250,6 +250,10 @@
               "agent"
             ]
           },
+          "through": {
+            "description": "The capability's call whose bounded token made this one, sent by the person from her device (its proof carried)",
+            "type": "string"
+          },
           "user": {
             "type": "string"
           },
@@ -410,6 +414,82 @@
           "allowed",
           "reason",
           "path"
+        ],
+        "type": "object"
+      },
+      "CanChecks": {
+        "properties": {
+          "checks": {
+            "items": {
+              "properties": {
+                "node": {
+                  "type": "string"
+                },
+                "permission": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "permission",
+                "node"
+              ],
+              "type": "object"
+            },
+            "maxItems": 100,
+            "type": "array"
+          }
+        },
+        "required": [
+          "checks"
+        ],
+        "type": "object"
+      },
+      "CanResults": {
+        "properties": {
+          "results": {
+            "items": {
+              "properties": {
+                "allowed": {
+                  "type": "boolean"
+                },
+                "code": {
+                  "description": "not_found: the space is unknown or hidden from the person",
+                  "type": "string"
+                },
+                "node": {
+                  "type": "string"
+                },
+                "path": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "permission": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "permission",
+                "node",
+                "allowed",
+                "reason",
+                "path"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "user": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "user",
+          "results"
         ],
         "type": "object"
       },
@@ -1682,6 +1762,57 @@
           }
         ],
         "summary": "Whether a person holds a permission on a space, and why"
+      },
+      "post": {
+        "operationId": "canMany",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CanChecks"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanResults"
+                }
+              }
+            },
+            "description": "ok"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "an error with a stable code"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "an error with a stable code"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Several checks for the signed-in person in one request (at most 100), answered in the same order; a space unknown or hidden answers allowed: false, code: not_found"
       }
     },
     "/_stroma/v1/capabilities": {

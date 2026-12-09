@@ -38,7 +38,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/nodes/{node}", get(nodes::node))
         .route("/tree", get(tree::tree))
         .route("/search", get(search::search))
-        .route("/can", get(can::can))
+        .route("/can", get(can::can).post(can::can_many))
         .route("/approvals", get(approvals::list))
         .route("/approvals/{call_id}", get(approvals::one))
         .route("/calls", get(calls::list))

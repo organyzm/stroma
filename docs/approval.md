@@ -49,7 +49,8 @@ write path, journaled like any call and device-only in `stroma/default` (`device
 approval.decide]`). The core (`Pipeline::decide`) accepts it only when **all** hold, whoever calls:
 
 1. the decider is a person, never an agent;
-2. the decision comes from their device, checked by rule R3, with an identity Stroma **verified**
+2. the decision comes from their device itself (never a proof carried by a capability's bounded token, D123),
+   checked by rule R3, with an identity Stroma **verified**
    (`Proof::Device { identity: verified }`: emojis on the verification page or a vouch), never the server's
    word, never a `tofu` pin, unless the deployment says `[approval] identity = "tofu"` (oz-stroma-02, D42: for
    deployments without an operator to verify every person; the identity pinned on the person's first encrypted
