@@ -8,6 +8,9 @@ may change formats, always with a migration and a note here.
 - **API**: `POST /_stroma/v1/can` `{checks: [{permission, node}]}`: several checks for the signed-in person in one
   request (at most 100, the answers in order; a space unknown or hidden answers `code: not_found`); SDK `canMany`
   (D121: one `GET /can` per gesture ran a small deployment's database pool dry).
+- **Fixed**: deciding what a person sees (`visible`: `GET /can`, `/nodes`, `/tree`, `/search`) took a second database
+  connection while holding one: a few requests at once on a small pool waited for each other until `503 pool timed
+  out`. The roles and visibilities are read first.
 - **Capabilities**: the bounded token of a call the person sent from her own device carries that proof to the
   sub-calls of the manifest's `calls` (`Proof::Carried`, journaled with the call, `actor.through`): device-only actions
   a capability declared run in the same gesture. Never an agent's call, never a decision nor a vouch, never more than

@@ -387,8 +387,16 @@ impl Engine {
         let viewers = self.model.roles_with("view");
         let opens_view = self.model.visibility.grants.iter().any(|g| g == "view");
         let mut seen: BTreeSet<NodeKey> = BTreeSet::new();
-        let mut tx = self.graph.begin().await?;
+        // Read before the transaction opens: the roles and visibilities come through the pool too, and taking a
+        // second connection while holding the first ran a small pool dry under a few requests at once (503 "pool
+        // timed out", D121).
         let mine = self.store.grants_of(user).await?;
+        let visibilities = if opens_view {
+            self.store.visibilities().await?
+        } else {
+            BTreeMap::new()
+        };
+        let mut tx = self.graph.begin().await?;
         let mut my_roots: BTreeSet<NodeKey> = BTreeSet::new();
         let mut expanded: BTreeSet<NodeKey> = BTreeSet::new();
         for g in &mine {
@@ -408,7 +416,7 @@ impl Engine {
             if default == Visibility::Public {
                 seen.extend(nodes.iter().cloned());
             }
-            for (k, v) in self.store.visibilities().await? {
+            for (k, v) in visibilities {
                 let open = match v.max(default) {
                     Visibility::Public => true,
                     Visibility::Internal => match path(tx.as_mut(), &k).await? {

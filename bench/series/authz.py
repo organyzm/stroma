@@ -135,8 +135,8 @@ def main():
         res = grouped.get("results", []) if s == 200 else []
         one = [can(bob, bob.id, p, n) for p, n in asked]
         same = len(res) == len(asked) and all(
-            (o.get("allowed") is r_.get("allowed")) and (o.get("reason") == r_.get("reason") if "status" not in o else
-                                                         r_.get("code") == "not_found")
+            r_.get("code") == "not_found" if "status" in o
+            else o.get("allowed") is r_.get("allowed") and o.get("reason") == r_.get("reason")
             for o, r_ in zip(one, res))
         s_other, other = bob.api("POST", "/can", {"checks": [{"permission": "manage", "node": web, "user": alice.id}]})
         s_many, many = bob.api("POST", "/can", {"checks": [{"permission": "view", "node": web}] * 101})
