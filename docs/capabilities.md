@@ -126,6 +126,16 @@ Once the pipeline lets a call through (or once it is approved), the HTTP executo
   as `secrets` impacts, which account would be used (`secrets.used`, `secrets.missing`) or which spaces an account set
   would serve (`secrets.set`); field names only.
 
+## A remote MCP server's tools
+
+A capability can call the tools of another service's MCP server, for the person and with her account (the other way
+round from Stroma's MCP server, [mcp.md](mcp.md), where an agent calls Stroma):
+[`examples/capabilities/mcp-client`](../examples/capabilities/mcp-client). One generic service; each server is a fiche
+(its manifest with `<name>.read`, private and never held, `<name>.write`, `approval = { by = "self", when = "agent" }`,
+and `<name>.tools`; `mcp.toml` with the server and the frozen list of its tools, name, class and fingerprint). A tool
+that is new or changed on the server is not exposed until an administrator accepts its fingerprint in the
+installation's settings (`capability.enable`, `settings.reviewed`).
+
 ## Webhooks
 
 A capability with `subscribe` is a subscriber of the change feed (`capability:<name>`, its own cursor). A change of a

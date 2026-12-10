@@ -56,6 +56,8 @@ jobs:
         run: python3 ci/check-deps.py
       - name: event namespace in one place
         run: bash ci/check-ns.sh
+      - name: the MCP client example (Python, standard library only)
+        run: python3 -m unittest discover -s examples/capabilities/mcp-client/tests -v
       - name: clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: test
