@@ -33,9 +33,8 @@ jobs:
           cp site/*.html site/style.css site/favicon.svg _site/
           cp site/img/*.webp _site/img/ && cp site/img/thumb/*.webp _site/img/thumb/
           cp site/fonts/* _site/fonts/
-          touch _site/.nojekyll
       - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v4
         with:
           path: _site
       - id: deployment
