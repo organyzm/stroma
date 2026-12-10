@@ -44,6 +44,11 @@ pub enum AuthzDecision {
     Propose {
         reason: String,
         by: String,
+        /// The target (its role in the call) `by` is held on, when it is not
+        /// the call's node (a model's `approvals.<a>.on`): a **joint** call,
+        /// whose approver's authority covers that target only; the proposer's
+        /// own rights still decide the others.
+        on: Option<String>,
     },
     Refuse {
         reason: String,

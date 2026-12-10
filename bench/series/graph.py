@@ -52,7 +52,7 @@ class Person:
         self.id = "@%s:%s" % (user, b.DOMAIN)
         s, body = b.http("POST", b.HS + "/_matrix/client/v3/login", {
             "type": "m.login.password", "identifier": {"type": "m.id.user", "user": user},
-            "password": b.SECRETS["PASSWORD_" + user.upper()], "initial_device_display_name": "stroma graph series"})
+            "password": b.password(user), "initial_device_display_name": "stroma graph series"})
         if s != 200:
             raise SystemExit("%s cannot sign in: %s %s" % (user, s, body))
         self.token = body["access_token"]

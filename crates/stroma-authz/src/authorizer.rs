@@ -26,6 +26,7 @@ use crate::Authz;
 use crate::executor::{
     MEMBER_INVITE, MEMBER_JOIN, ROLE_GRANT, ROLE_REVOKE, SPACE_JOIN, SPACE_SET_VISIBILITY,
 };
+use crate::model::ANYONE;
 use crate::store::AuthzError;
 
 /// Level needed in a room to adopt it.
@@ -35,11 +36,11 @@ impl Authz {
     /// Permitted, refused (with the reason), or only proposed (`ask`).
     pub async fn decide(&self, req: &AuthzRequest) -> Result<AuthzDecision, AuthzError> {
         let refuse = |reason: String| Ok(AuthzDecision::Refuse { reason });
-        let mut proposed: Option<(String, String)> = None;
+        let mut proposed: Option<(String, String, Option<String>)> = None;
         match self.decide_checks(req, &mut proposed).await? {
             Some(reason) => refuse(reason),
             None => Ok(match proposed {
-                Some((reason, by)) => AuthzDecision::Propose { reason, by },
+                Some((reason, by, on)) => AuthzDecision::Propose { reason, by, on },
                 None => AuthzDecision::Permit,
             }),
         }
@@ -49,7 +50,7 @@ impl Authz {
     async fn decide_checks(
         &self,
         req: &AuthzRequest,
-        proposed: &mut Option<(String, String)>,
+        proposed: &mut Option<(String, String, Option<String>)>,
     ) -> Result<Option<String>, AuthzError> {
         self.catch_up_owners().await?;
         let user = &req.actor.user;
@@ -77,9 +78,31 @@ impl Authz {
                 "the kind asks permission {p} to be created, which the model does not have"
             )));
         }
+        // A kind may ask its own permission on a node of it to give it a parent or take one away (`link:`).
+        let kind_link = if matches!(
+            req.action.as_str(),
+            "space.add_parent" | "space.remove_parent"
+        ) {
+            req.targets
+                .iter()
+                .find(|t| t.role == "node")
+                .and_then(|t| t.kind.as_ref())
+                .and_then(|k| self.engine.kind_def(k))
+                .and_then(|d| d.link)
+        } else {
+            None
+        };
+        if let Some(p) = &kind_link
+            && !self.model().permissions.contains_key(p)
+        {
+            return Ok(Some(format!(
+                "the kind asks permission {p} to be linked, which the model does not have"
+            )));
+        }
         for t in &req.targets {
-            let permission = match (&kind_create, t.role.as_str()) {
-                (Some(p), "parent") => p.clone(),
+            let permission = match (&kind_create, &kind_link, t.role.as_str()) {
+                (Some(p), _, "parent") => p.clone(),
+                (_, Some(p), "node") => p.clone(),
                 _ => self
                     .model()
                     .permission_for(&req.action, &t.role)
@@ -105,14 +128,22 @@ impl Authz {
                 if let Some(spec) = self.model().approval_for(&req.action)
                     && let Some(ask) = &spec.ask
                     && spec.ask_on() == t.role
-                    && self.engine.explain(user, ask, node).await?.allowed
+                    && (ask == ANYONE || self.engine.explain(user, ask, node).await?.allowed)
                 {
+                    let (on, there) = match spec.ask_on() {
+                        "node" => (None, String::new()),
+                        on => (Some(on.to_owned()), format!(" on its {on}")),
+                    };
                     *proposed = Some((
                         format!(
-                            "{} may propose {} ({ask}); it runs once someone who holds {} approves",
-                            user, req.action, spec.by
+                            "{} may propose {} ({}); it runs once someone who holds {}{there} approves",
+                            user,
+                            req.action,
+                            if ask == ANYONE { "anyone may" } else { ask },
+                            spec.by
                         ),
                         spec.by.clone(),
+                        on,
                     ));
                     continue;
                 }
@@ -194,6 +225,7 @@ impl Authz {
                         spec.by
                     ),
                     spec.by.clone(),
+                    None,
                 ));
             }
         }

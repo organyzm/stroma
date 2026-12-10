@@ -30,6 +30,11 @@ kinds:
                         # no account: capability.enable or account.set gives one); a node's own row wins
     share: false        # never shared (default true): on it and below, no role for anyone else, no invitation,
                         # no entry, visibility stays private (a person's own space)
+    share_below: true   # with share: false, the node alone is never shared; the spaces below it may be (default false)
+    from_parents: true  # the roles of scope: here held on any parent hold on it too, and so on down through nodes of
+                        # such kinds (default false): an action worked on by the people of each space it belongs to
+    link: contribute    # the permission asked on a node of this kind to give it a parent or take one away
+                        # (space.add_parent, space.remove_parent; default: the model's)
 ```
 
 Rules enforced by `stroma-graph` on every write: a node is created only under a parent whose kind
@@ -45,7 +50,8 @@ Authorizer (stroma-authz) on the parent of `space.create` and `space.adopt`; `cr
 `capability.enable` of the creator, output `by_kind`; caught up before each capability call), never over a row the node
 already has, and only for capabilities the daemon is configured with. `share: false` is checked by the Authorizer
 (`role.grant` to someone else, `member.invite`, `member.join`, `space.set_visibility` other than private, on the node
-or below it). A node of a kind `share: false` placed under a space that is already open stays as open as that space
+or below it; on the node only with `share_below`). `from_parents` is evaluated by stroma-authz (Postgres and OpenFGA:
+`node:N#shared_by@node:P` for each parent `P` of such a node, docs/authz.md); `link` by its Authorizer, like `create`. A node of a kind `share: false` placed under a space that is already open stays as open as that space
 (visibility is inherited): use it for roots.
 
 `encrypted` is designed for and not tested yet. The tree itself lives in state events, which are

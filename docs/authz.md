@@ -68,7 +68,8 @@ the person who accepts (journaled as theirs, `by` who invited) and the room work
 (migration `0018_invitations`). The address is in the journal of the e-mail's call (`to`) and in `member.invite`'s
 input: the fingerprint keeps it out of the invitation, not out of the journal (docs/ECARTS.md).
 
-**Spaces never shared** (`share: false` of a kind, oz-stroma-02b): on such a node or below it, the Authorizer refuses
+**Spaces never shared** (`share: false` of a kind, oz-stroma-02b; with `share_below: true`, on the node only, oz-stroma-12:
+a person's own space, root of private spaces she may share): on such a node or below it, the Authorizer refuses
 `role.grant` to anyone but oneself, `member.invite`, `member.join` and `space.set_visibility` other than `private`
 ("… is a personal (share: false): never shared …"). Its owner works there as anywhere.
 
@@ -83,6 +84,15 @@ owner when it has none (outbox subscriber `owners`, also run before each decisio
   a role it extends; the owner always holds below (every node keeps an owner). In OpenFGA such a role has no
   `from ancestor` branch (`member: member_here or owner`); a refusal says so (`member on Web (1 level above), which
   holds there only, not below`). Tests: `models/scoped.tests.yaml`, same harness as `default.tests.yaml`.
+- **Shared by its parents** (`from_parents: true` of a kind, oz-stroma-12): on a node of such a kind, a role of
+  `scope: here` held on **any of its parents** holds too, and through such nodes recursively (an action of two teams and
+  its sub-actions: every member of each team works on them; a sub-action's own extra parent adds its people there only).
+  Nothing goes up: being a parent of an action gives no role in the other parents. In OpenFGA such a role is
+  `member: member_here or member from shared_by or owner`, with a tuple `node:N#shared_by@node:P` per parent; the
+  reason says so (`member on Communication (1 level above, shared with Tracts by its parents)`). The tree a person reads
+  shows those nodes too. `link: <permission>` of such a kind (e.g. `contribute`) is what `space.add_parent` and
+  `space.remove_parent` ask on the node itself, so that whoever works on it may put it under another space (that space
+  accepting, see approval.md, `on`).
 - A permission holds when one of its roles does; `view` is also opened by **visibility**: `public` (every
   signed-in person), `internal` (the **members of the root**: anyone with a role somewhere in that root's
   tree, from any homeserver; never "accounts of our server"), `private` (default). A node is as open as the
@@ -100,6 +110,7 @@ owner when it has none (outbox subscriber `owners`, also run before each decisio
 | Tuple | When |
 |---|---|
 | `node:N#ancestor@node:A` | every ancestor `A` of `N`, at any depth |
+| `node:N#shared_by@node:P` | `P` a parent of `N`, whose kind is `from_parents` |
 | `node:N#<role>_here@user:U` | a role given on `N` |
 | `node:R#insider@user:U` | `R` a root, `U` has a role in its tree |
 | `node:N#public@user:*` | `N` is (effectively) public |

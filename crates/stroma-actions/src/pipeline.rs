@@ -39,18 +39,29 @@ pub struct CallRequest {
 /// flow of stroma-approval; an unknown name falls back to it).
 pub const PROPOSAL_FLOW: &str = "stroma/default/approval";
 
+/// Why a call may only be proposed, who holds the right to approve it, and
+/// the target it is held on when not the call's node (a joint call).
+pub(crate) type Proposal = (String, String, Option<String>);
+
 /// A proposal never runs on the proposer's authority: when the Gate lets it
-/// through, it waits for who holds `by` on its node (default flow).
+/// through, it waits for who holds `by` on its node, or on the target `on`
+/// of a joint call (default flow).
 fn self_hold(
     gate: GateDecision,
-    proposed: Option<&(String, String)>,
+    proposed: Option<&Proposal>,
     targets: &[AuthzTarget],
 ) -> GateDecision {
     match (gate, proposed) {
-        (GateDecision::Allow, Some((reason, by))) => GateDecision::Hold(Hold {
+        (GateDecision::Allow, Some((reason, by, on))) => GateDecision::Hold(Hold {
             reason: reason.clone(),
             by: Approver::Permission(by.clone()),
-            node: main_node(targets),
+            node: match on {
+                Some(on) => targets
+                    .iter()
+                    .find(|t| t.role == *on)
+                    .and_then(|t| t.node.clone()),
+                None => main_node(targets),
+            },
             expires_at_ms: 0,
             flow: PROPOSAL_FLOW.to_owned(),
         }),
@@ -526,9 +537,9 @@ impl Pipeline {
     ) -> Result<Actor, CallError> {
         let desc = self.admit(req).await?;
         let (_, proposed) = self.authorize(desc, req).await?;
-        if proposed.is_none() {
+        let Some((_, _, on)) = proposed else {
             return Ok(req.actor.clone());
-        }
+        };
         let Some(approver) = approver else {
             return Err(CallError::Refused(
                 "a proposal runs only with the authority of who approved it".into(),
@@ -539,7 +550,9 @@ impl Pipeline {
             action: req.action.clone(),
             input: req.input.clone(),
         };
-        match self.authorize(desc, &as_approver).await {
+        // A joint call: the proposer's rights decided every other target just now; the approver answers for the
+        // target `on` only.
+        match self.authorize_on(desc, &as_approver, on.as_deref()).await {
             Ok((_, None)) => Ok(approver.clone()),
             Ok((_, Some(_))) => Err(CallError::Refused(format!(
                 "{} approved it but may only propose it too: it runs with the authority of someone who holds every right it asks",
@@ -657,8 +670,21 @@ impl Pipeline {
         &self,
         desc: &ActionDescriptor,
         req: &CallRequest,
-    ) -> Result<(Vec<AuthzTarget>, Option<(String, String)>), CallError> {
-        let targets = self.resolve_targets(desc, &req.input).await?;
+    ) -> Result<(Vec<AuthzTarget>, Option<Proposal>), CallError> {
+        self.authorize_on(desc, req, None).await
+    }
+
+    /// [`Self::authorize`], over the target `on` alone when given (the approver's side of a joint call).
+    async fn authorize_on(
+        &self,
+        desc: &ActionDescriptor,
+        req: &CallRequest,
+        on: Option<&str>,
+    ) -> Result<(Vec<AuthzTarget>, Option<Proposal>), CallError> {
+        let mut targets = self.resolve_targets(desc, &req.input).await?;
+        if let Some(on) = on {
+            targets.retain(|t| t.role == on);
+        }
         if let (Some(allowed), Some(main)) =
             (&desc.kinds, targets.first().and_then(|t| t.kind.as_ref()))
             && !allowed.contains(main)
@@ -676,7 +702,7 @@ impl Pipeline {
         };
         match self.authorizer.authorize(&request).await {
             AuthzDecision::Permit => Ok((targets, None)),
-            AuthzDecision::Propose { reason, by } => Ok((targets, Some((reason, by)))),
+            AuthzDecision::Propose { reason, by, on } => Ok((targets, Some((reason, by, on)))),
             AuthzDecision::Refuse { reason } => Err(CallError::Refused(reason)),
         }
     }

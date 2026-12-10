@@ -18,6 +18,8 @@ Command line (a developer's series running elsewhere, through ssh), one JSON lin
                                                client of the developer that signs in as her on a new device
     devices.py <localpart> newcomer            {"user", "password"}: an account of the authentication service without
                                                any identity yet (a client's first sign-in), made once
+    devices.py <localpart> forget              {"forgotten": true}: a newcomer purged after its series (deactivated at the
+                                               authentication service, its password dropped)
 Runs on the server, as root, under the bench's lock (bench/run.sh). Test accounts only.
 """
 import base64
@@ -135,12 +137,42 @@ def newcomer(local):
     return {"user": "@%s:%s" % (local, b.DOMAIN), "password": known[local]}
 
 
+def forget(local):
+    """A newcomer purged after use: deactivated at the authentication service (its sessions and the homeserver's
+    account with it), its password and identity forgotten here."""
+    try:
+        b.dc("exec", "-T", "mas", "mas-cli", "manage", "lock-user", "-c", "/config/config.yaml", "--deactivate", local)
+        locked = True
+    except Exception as e:  # noqa: BLE001 - said in the answer, the rest goes on
+        locked = "not locked: %s" % str(getattr(e, "stderr", "") or e)[-200:]
+    path = os.path.join(b.HOME, "state", "newcomers.json")
+    try:
+        known = json.load(open(path))
+    except (OSError, ValueError):
+        known = {}
+    known.pop(local, None)
+    with open(path, "w") as f:
+        json.dump(known, f)
+    ids = os.path.join(rq.STATE, "identities.json")
+    try:
+        kept = json.load(open(ids))
+        kept.pop(local, None)
+        with open(ids, "w") as f:
+            json.dump(kept, f)
+    except (OSError, ValueError):
+        pass
+    return {"forgotten": True, "locked": locked}
+
+
 def main(argv):
-    if len(argv) < 2 or argv[1] not in ("decide", "send", "key", "newcomer"):
+    if len(argv) < 2 or argv[1] not in ("decide", "send", "key", "newcomer", "forget"):
         print(__doc__)
         return 2
     if argv[1] == "newcomer":
         print(json.dumps(newcomer(argv[0])))
+        return 0
+    if argv[1] == "forget":
+        print(json.dumps(forget(argv[0])))
         return 0
     person = g.Person(argv[0])
     if argv[1] == "key":

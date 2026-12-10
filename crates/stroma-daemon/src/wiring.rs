@@ -251,6 +251,7 @@ pub fn approval_policy_with(
                 },
                 flow: a.flow.clone(),
                 params: a.params.clone(),
+                on: None,
             },
         );
     }
@@ -265,6 +266,7 @@ pub fn approval_policy_with(
                 },
                 flow: spec.flow.clone(),
                 params: spec.params.clone(),
+                on: spec.on.clone(),
             },
         );
     }
