@@ -146,6 +146,10 @@ pub struct Change {
     pub call_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub actor: Option<Actor>,
+    /// Written by an import (`stroma import`): the file's roles are all that holds there, so a kind's creator role is
+    /// not given to the operator who ran it (absent: false).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub imported: bool,
     pub event: ChangeEvent,
 }
 
@@ -162,6 +166,7 @@ mod tests {
             at_ms: 1,
             call_id: Some("c1".into()),
             actor: None,
+            imported: false,
             event: ChangeEvent::NodeMoved {
                 key: key.clone(),
                 from: None,
@@ -183,5 +188,31 @@ mod tests {
         assert_eq!(back, c);
         assert_eq!(back.event.key(), &key);
         assert_eq!(back.event.type_name(), "node.moved");
+    }
+
+    #[test]
+    fn an_import_says_so() {
+        let key = NodeKey::parse("k3x9a2").unwrap();
+        let c = Change {
+            v: CHANGE_FORMAT_VERSION,
+            at_ms: 1,
+            call_id: None,
+            actor: None,
+            imported: true,
+            event: ChangeEvent::NodeArchived {
+                key,
+                subtree: vec![],
+            },
+        };
+        let v = serde_json::to_value(&c).unwrap();
+        assert_eq!(v["imported"], serde_json::json!(true));
+        let back: Change = serde_json::from_value(v).unwrap();
+        assert!(back.imported);
+        // changes written before the field: not imported
+        let old: Change = serde_json::from_value(serde_json::json!(
+            {"v": 1, "at_ms": 1, "event": {"type": "node.archived", "key": "k3x9a2", "subtree": []}}
+        ))
+        .unwrap();
+        assert!(!old.imported);
     }
 }

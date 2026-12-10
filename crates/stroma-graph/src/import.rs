@@ -1044,6 +1044,7 @@ async fn write_new(
             at_ms: ctx.now_ms,
             call_id: Some(ctx.call_id.to_owned()),
             actor: Some(ctx.actor.clone()),
+            imported: true,
             event,
         })
         .await?;

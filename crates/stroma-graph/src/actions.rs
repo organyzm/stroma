@@ -274,6 +274,7 @@ pub async fn execute(
             at_ms: ctx.now_ms,
             call_id: ctx.call_id.map(str::to_owned),
             actor: Some(ctx.actor.clone()),
+            imported: false,
             event: event.clone(),
         })
         .await?;
@@ -302,6 +303,7 @@ pub async fn attach_room(
         at_ms: now_ms,
         call_id: None,
         actor: None,
+        imported: false,
         event: ChangeEvent::RoomAttached {
             key: key.clone(),
             room_id,

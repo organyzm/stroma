@@ -10,7 +10,8 @@
 //! Also here: root owners (the person who creates a root, or moves a node to
 //! the top level, becomes its owner when it has none; subscriber `owners`),
 //! and the creator's role of a kind (`creator:`: the person who creates a node
-//! of that kind gets that role there when she holds none given there),
+//! of that kind gets that role there when she holds none given there; never
+//! for a node written by an import, whose file says all its roles),
 //! and whether OpenFGA is behind Postgres.
 
 use std::collections::BTreeSet;
@@ -44,6 +45,8 @@ impl Authz {
                     ChangeEvent::NodeCreated { node } if node.parents.is_empty() => {
                         node.key.clone()
                     }
+                    // an import writes the file's roles and nothing else: its operator is no creator
+                    ChangeEvent::NodeCreated { .. } if item.change.imported => continue,
                     ChangeEvent::NodeCreated { node } => {
                         let role = self.engine.kind_def(&node.kind).and_then(|d| d.creator);
                         if let (Some(role), Some(actor)) = (role, &item.change.actor)

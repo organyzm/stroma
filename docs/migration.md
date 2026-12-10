@@ -27,6 +27,9 @@ any action does, and the projection picks the changes up once committed.
 - Exit code 0 when the file is right (and, with `--apply`, written), 1 with the problems in the report, 2 when the
   command itself is wrong. The file is never echoed (it may hold accounts' values).
 
+An import gives the roles of its file and nothing else: a kind's `creator:` role (given to the person who creates a
+node of that kind through `space.create`) is never given to the operator who runs it.
+
 Any problem found in the file or against the store refuses the **whole** file: an unknown or malformed identifier, a
 duplicate, a cycle, a kind unknown or not allowed under its parent (or at the top level), a room for a kind that never
 gets one, a root without an owner (every root keeps one), a role the model does not have, a capability that is not

@@ -209,6 +209,7 @@ impl Executor for CapabilitiesExecutor {
                         at_ms: call.now_ms,
                         call_id: Some(call.call_id.clone()),
                         actor: Some(call.actor.clone()),
+                        imported: false,
                         event: ChangeEvent::CapabilityChanged {
                             key: node.key.clone(),
                             capability: cap.clone(),

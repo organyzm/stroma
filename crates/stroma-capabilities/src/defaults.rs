@@ -139,6 +139,7 @@ impl KindCapabilities {
                     at_ms,
                     call_id: Some(call_id.clone()),
                     actor: Some(actor.clone()),
+                    imported: false,
                     event: ChangeEvent::CapabilityChanged {
                         key: key.clone(),
                         capability: cap.clone(),

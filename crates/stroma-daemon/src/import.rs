@@ -756,6 +756,7 @@ impl Importer<'_> {
             at_ms: now,
             call_id: Some(call_id.to_owned()),
             actor: Some(self.actor.clone()),
+            imported: true,
             event: ChangeEvent::CapabilityChanged {
                 key: node.clone(),
                 capability: cap.capability.clone(),

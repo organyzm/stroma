@@ -179,6 +179,8 @@ fn a_file_is_imported_once_and_replayed_without_writing() {
             .iter()
             .all(|c| c.change.call_id.as_deref() == Some("import-1"))
     );
+    // each says it comes from an import: no kind's creator role for the operator (stroma-authz)
+    assert!(changes.iter().all(|c| c.change.imported));
 
     // Aliases resolve, after keys; keys and identifiers still do.
     block_on(async {
