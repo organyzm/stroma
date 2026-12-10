@@ -58,9 +58,13 @@ Every evening at 22:00 Europe/Paris (systemd user timer `stroma-bench-night` on 
 deploys main, resets, then runs every series one by one, holding the bench's lock for the whole pass (it waits up to
 4 h for a run to end). It runs only when main changed since the last green pass (otherwise one line "unchanged ... nothing
 run" in `bench-night-skips.log`); `STROMA_NIGHT_FORCE=1` runs it anyway. The result goes to
-`~/.local/state/stroma/bench-night.json` (`date`, `sha`, `ok`, `failed`, `minutes`, `log`, `green_sha`), which the alert
-of a red night reads. IMPORT runs only on a bench whose Stroma account is a MAS account (`oz-stroma.conf`): on this
-bench its first check cannot pass. The operations machine fetches main first and runs main's own `bench/night.sh`
+`~/.local/state/stroma/bench-night.json` (`date`, `sha`, `ok`, `failed`, `not_run`, `series`, `minutes`, `log`,
+`green_sha`), which the alert of a red night reads. A series runs only where it applies, as `--series all` knows, and one
+left out says why (a line `== series <name>: not run (<why>)` in the log, `"not_run": {"<NAME>": "<why>"}` in the JSON):
+IMPORT only on a bench whose Stroma account is a MAS account (`oz-stroma.conf`: on this bench its first check cannot
+pass), MODEL only where `config/model.tests.yaml` exists (a developer's overlay lays it; the nightly pass deploys none:
+Organyzm's nightly pass plays it with Organyzm's model). `--series model` without tests says "not run" and exits 2 (nothing
+tested is not a pass). `STROMA_NIGHT_SERIES="<name> ..."` makes a partial pass (it never sets `green_sha`). The operations machine fetches main first and runs main's own `bench/night.sh`
 (`STROMA_NIGHT_REF=origin/main`), in its own worktree, never in the main checkout. Organyzm's nightly pass on the
 second bench follows it (Organyzm's `tools/bench/night.sh`, only when Organyzm's main changed).
 

@@ -432,6 +432,10 @@ before any code. Each line: what changed, why, and where it is decided.
   every series one by one, so that the result names the series that failed; IMPORT left out on a bench whose Stroma
   account is not a MAS account, as `--series all` does (the nights of 2026-12-08 and 2026-12-09 were red on IMPORT X1
   for that reason alone, every other series green).
+- (bancs-nuit-fix-2026-12-10) MODEL is left out the same way where no `bench/config/model.tests.yaml` exists (no
+  overlay: the Stroma bench's nightly pass), and each series left out is written in the log and in `not_run` of
+  bench-night.json; the night of 2026-12-10 was red on MODEL alone, which had nothing to test there (`0/0`, exit 1)
+  while Organyzm's nightly pass played it green (19/19). `--series model` without tests now exits 2, "not run".
 
 ## stroma-13 (transfer between two Stroma, part A, 2026-12-10)
 
