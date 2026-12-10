@@ -51,6 +51,18 @@ Every command holds its bench's lock (one run at a time on that bench; another b
 - `bench/journal.sh [lines]`: the daemon's structured journal (one line per transaction and per
   event).
 
+## The nightly pass (`bench/night.sh`)
+
+Every evening at 22:00 Europe/Paris (systemd user timer `stroma-bench-night` on the operations machine), the Stroma bench
+deploys main, resets, then runs every series one by one, holding the bench's lock for the whole pass (it waits up to
+4 h for a run to end). It runs only when main changed since the last green pass (otherwise one line "inchangé, rien
+lancé" in `bench-night-skips.log`); `STROMA_NIGHT_FORCE=1` runs it anyway. The result goes to
+`~/.local/state/stroma/bench-night.json` (`date`, `sha`, `ok`, `failed`, `minutes`, `log`, `green_sha`), which the alert
+of a red night reads. IMPORT runs only on a bench whose Stroma account is a MAS account (`oz-stroma.conf`): on this
+bench its first check cannot pass. The operations machine fetches main first and runs main's own `bench/night.sh`
+(`STROMA_NIGHT_REF=origin/main`), in its own worktree, never in the main checkout. Organyzm's nightly pass on the
+second bench follows it (Organyzm's `tools/bench/night.sh`, only when Organyzm's main changed).
+
 ## Accounts
 
 Alice (owner), Bob (member), Carla (guest), Dan (no role), Eve (agent): `@alice:<domain>` …
