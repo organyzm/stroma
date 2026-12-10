@@ -44,6 +44,18 @@ def env_file(path):
 CONF = env_file(os.path.join(BENCH, "bench.conf"))
 HOME = CONF["STROMA_BENCH_HOME"]
 SECRETS = env_file(os.path.join(HOME, "secrets", "bench.env"))
+
+
+def password(user):
+    """The password of a test account: the bench's (bench.env), else a newcomer's (devices.py newcomer, kept in
+    state/newcomers.json), so that a developer's series may run a newcomer's device too."""
+    if "PASSWORD_" + user.upper() in SECRETS:
+        return SECRETS["PASSWORD_" + user.upper()]
+    try:
+        with open(os.path.join(HOME, "state", "newcomers.json"), encoding="utf-8") as fh:
+            return json.load(fh).get(user, "")
+    except (OSError, ValueError):
+        return ""
 DOMAIN = CONF["STROMA_BENCH_DOMAIN"]
 HS = "https://matrix." + DOMAIN
 DAEMON = "http://127.0.0.1:" + CONF["STROMA_DAEMON_LOCAL_PORT"]

@@ -101,7 +101,7 @@ def run_client(plan, users=("bob", "carla", "dan"), on_phase=None):
     env = {"DOMAIN": b.DOMAIN, "DEVICE": b.DEVICE, "RUN": RUN, "VERIFY_CODE": b.SECRETS["STROMA_VERIFY_CODE"], "PLAN": json.dumps(plan),
            "STATE": "/state"}
     for u in users:
-        env["PASSWORD_" + u.upper()] = b.SECRETS["PASSWORD_" + u.upper()]
+        env["PASSWORD_" + u.upper()] = b.password(u)
     args = ["docker", "run", "--rm", "--network", "host", "-v", HERE + ":/w:ro", "-v", STATE + ":/state"]
     for k in env:
         args += ["-e", k]

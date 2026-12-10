@@ -471,3 +471,20 @@ before any code. Each line: what changed, why, and where it is decided.
   and its CLI, which already hold the transfer keys and the database.
 - **Bench**: the REMOTE series runs on the two-server bench of the TRANSFER series (bench/stroma2.conf), with
   `[remote] refresh_secs = 5`, `stale_after_secs = 30`; not part of `--series all` nor of the nightly pass.
+
+## Organyzm's actions (oz-stroma-12, 2026-12-10)
+
+- **Three kind fields and a joint call, generic, for Organyzm's RACI** (Organyzm's a-trancher D, default taken):
+  `from_parents` (the roles of `scope: here` of every parent hold on a node of that kind, recursively through such
+  nodes; OpenFGA `shared_by`), `link` (the permission asked on such a node to give it a parent or take one away),
+  `share_below` (a `share: false` node whose sub-spaces may be shared: a person's My space, root of her private
+  spaces), and approvals `on` another target than `node` with `ask: "*"` (a joint call: the people of the target
+  accept, the approver answers for that target only). The brief (« tout membre d'un parent modifie l'action », « tout
+  le monde peut mettre tout le monde dans un RACI », « Mon espace racine des espaces privés ») could not be written with
+  `scope: here` roles and `share: false` as they were.
+- The preview's impacts (`access.gained`/`lost`) of a parent added to such a node still count only the roles that
+  hold below (not those shared by the parents): the effect is right, its preview says less.
+- `ask: "*"` lets a person who does not see a space propose to put a node under it, by its identifier: the space's
+  people decide; the proposer learns nothing of it but "held".
+- Bench: `bench.password(user)` reads a newcomer's password too (devices.py newcomer), so a developer's series may run
+  a newcomer's device (Organyzm's ACTIONS: Léa accepts from hers).

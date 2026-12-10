@@ -30,6 +30,12 @@ approvals:
   Authorizer checks the approver for every right the call asks (e.g. "nobody grants a role they do not hold" on the
   approver), the executor acts as the approver, and the output says `authority` and `proposed_by`; the journal keeps
   the proposer as the caller. The other rules still hold for the proposer (a member proposes no more than member).
+- **A joint call** (`on` naming another target than `node`, oz-stroma-12): the approvers hold `by` **on that target**
+  (the Gate and the pipeline hold the call there), and the approver's authority covers **that target only**; the
+  proposer's own rights still decide every other target, checked again when it runs. `ask: "*"` lets anyone signed in
+  propose it on that target. Organyzm's RACI: `space.add_parent: {by: participate, ask: "*", "on": parent}`: who works
+  on an action (`link: contribute` of its kind) puts it under a space she does not work in; someone of that space
+  accepts, and it runs with her authority on that space and the proposer's on the action.
 
 ## The core: held calls (stroma-actions)
 

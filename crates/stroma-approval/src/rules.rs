@@ -44,6 +44,9 @@ pub struct Rule {
     pub flow: Option<String>,
     /// The flow's parameters for this action (`expire_after: 3d`).
     pub params: BTreeMap<String, String>,
+    /// The target (its role in the call) whose node `by` is held on (`None`: the call's node). A model's
+    /// `approvals.<a>.on`: who may accept on the other side of a joint call (`space.add_parent` on `parent`).
+    pub on: Option<String>,
 }
 
 /// Rules by action name or `prefix.*`.
@@ -158,6 +161,7 @@ mod tests {
             when: When::Always,
             flow: None,
             params: BTreeMap::new(),
+            on: None,
         }
     }
 
