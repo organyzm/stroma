@@ -22,7 +22,7 @@ day=$(TZ=Europe/Paris date +%F); log=$STATE/bench-night-$day.log; start=$(date +
 want=$(git -C "$REPO" rev-parse --short "$REF") || { echo "night: no $REF in $REPO" >&2; exit 2; }
 green=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("green_sha",""))' "$JSON" 2>/dev/null || true)
 if [ -n "$green" ] && [ "$want" = "$green" ] && [ "${STROMA_NIGHT_FORCE:-0}" != 1 ]; then
-  echo "$(date -u +%FT%TZ) main $want inchangé depuis la dernière passe verte : rien lancé" | tee -a "$STATE/bench-night-skips.log"
+  echo "$(date -u +%FT%TZ) main $want unchanged since the last green pass: nothing run" | tee -a "$STATE/bench-night-skips.log"
   exit 0
 fi
 [ -d "$WT" ] || git -C "$REPO" worktree add -q --detach "$WT" "$REF"
@@ -33,8 +33,8 @@ set -a; . "$WT/bench/bench.conf"; set +a
 : > "$log"
 exec 9>>"$STROMA_BENCH_LOCK"
 if ! flock -n 9; then
-  echo "verrou tenu par : $(cat "$STROMA_BENCH_LOCK.owner" 2>/dev/null)" >> "$log"
-  flock -w 14400 9 || { echo "verrou : abandon après 4 h" >> "$log"; rc=75; }
+  echo "lock held by: $(cat "$STROMA_BENCH_LOCK.owner" 2>/dev/null)" >> "$log"
+  flock -w 14400 9 || { echo "lock: gave up after 4 h" >> "$log"; rc=75; }
 fi
 failed=""
 if [ "${rc:-0}" != 75 ]; then
@@ -48,7 +48,7 @@ if [ "${rc:-0}" != 75 ]; then
   if [ $rc != 0 ]; then failed="DEPLOY"
   else
     for s in $series; do
-      echo "== série $s" >> "$log"
+      echo "== series $s" >> "$log"
       bench/run.sh --series "$s" >> "$log" 2>&1 || { failed="$failed ${s^^}"; rc=1; }
     done
   fi

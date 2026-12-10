@@ -55,8 +55,8 @@ Every command holds its bench's lock (one run at a time on that bench; another b
 
 Every evening at 22:00 Europe/Paris (systemd user timer `stroma-bench-night` on the operations machine), the Stroma bench
 deploys main, resets, then runs every series one by one, holding the bench's lock for the whole pass (it waits up to
-4 h for a run to end). It runs only when main changed since the last green pass (otherwise one line "inchangé, rien
-lancé" in `bench-night-skips.log`); `STROMA_NIGHT_FORCE=1` runs it anyway. The result goes to
+4 h for a run to end). It runs only when main changed since the last green pass (otherwise one line "unchanged ... nothing
+run" in `bench-night-skips.log`); `STROMA_NIGHT_FORCE=1` runs it anyway. The result goes to
 `~/.local/state/stroma/bench-night.json` (`date`, `sha`, `ok`, `failed`, `minutes`, `log`, `green_sha`), which the alert
 of a red night reads. IMPORT runs only on a bench whose Stroma account is a MAS account (`oz-stroma.conf`): on this
 bench its first check cannot pass. The operations machine fetches main first and runs main's own `bench/night.sh`
