@@ -451,6 +451,7 @@ impl Transfers<'_> {
             at_ms: now_ms(),
             call_id: Some(call_id.to_owned()),
             actor: Some(Actor::person(by.clone())),
+            imported: false,
             event,
         })
         .await
