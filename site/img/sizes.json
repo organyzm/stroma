@@ -1,0 +1,266 @@
+{
+ "forge-emoji-element": {
+  "part": [
+   720,
+   820
+  ],
+  "full": [
+   1600,
+   1000
+  ],
+  "cropped": true
+ },
+ "forge-emoji-page": {
+  "part": [
+   1100,
+   760
+  ],
+  "full": [
+   1100,
+   760
+  ],
+  "cropped": false
+ },
+ "forge-verified": {
+  "part": [
+   1600,
+   1000
+  ],
+  "full": [
+   1600,
+   1000
+  ],
+  "cropped": false
+ },
+ "forge-device-confirm": {
+  "part": [
+   1160,
+   480
+  ],
+  "full": [
+   1600,
+   1000
+  ],
+  "cropped": true
+ },
+ "nesting-element": {
+  "part": [
+   1150,
+   600
+  ],
+  "full": [
+   1600,
+   1000
+  ],
+  "cropped": true
+ },
+ "nesting-tree-command": {
+  "part": [
+   1060,
+   670
+  ],
+  "full": [
+   1600,
+   1000
+  ],
+  "cropped": true
+ },
+ "permissions-tom": {
+  "part": [
+   1060,
+   480
+  ],
+  "full": [
+   1600,
+   1000
+  ],
+  "cropped": true
+ },
+ "permissions-dupont": {
+  "part": [
+   1060,
+   480
+  ],
+  "full": [
+   1600,
+   1000
+  ],
+  "cropped": true
+ },
+ "approval-tom-asks": {
+  "part": [
+   1060,
+   440
+  ],
+  "full": [
+   1600,
+   1000
+  ],
+  "cropped": true
+ },
+ "approval-lea-asked": {
+  "part": [
+   1060,
+   480
+  ],
+  "full": [
+   1600,
+   1000
+  ],
+  "cropped": true
+ },
+ "approval-lea-approved": {
+  "part": [
+   1060,
+   520
+  ],
+  "full": [
+   1600,
+   1000
+  ],
+  "cropped": true
+ },
+ "approval-tom-done": {
+  "part": [
+   1060,
+   440
+  ],
+  "full": [
+   1600,
+   1000
+  ],
+  "cropped": true
+ },
+ "actions-journal": {
+  "part": [
+   1060,
+   440
+  ],
+  "full": [
+   1600,
+   1000
+  ],
+  "cropped": true
+ },
+ "approval-mailpit": {
+  "part": [
+   1280,
+   760
+  ],
+  "full": [
+   1280,
+   760
+  ],
+  "cropped": false
+ },
+ "moves-command": {
+  "part": [
+   1060,
+   440
+  ],
+  "full": [
+   1600,
+   1000
+  ],
+  "cropped": true
+ },
+ "moves-after-lea": {
+  "part": [
+   1150,
+   600
+  ],
+  "full": [
+   1600,
+   1000
+  ],
+  "cropped": true
+ },
+ "moves-tree-after": {
+  "part": [
+   1060,
+   700
+  ],
+  "full": [
+   1600,
+   1000
+  ],
+  "cropped": true
+ },
+ "moves-after-tom": {
+  "part": [
+   1400,
+   600
+  ],
+  "full": [
+   1600,
+   1000
+  ],
+  "cropped": true
+ },
+ "moves-after-dupont": {
+  "part": [
+   1600,
+   1000
+  ],
+  "full": [
+   1600,
+   1000
+  ],
+  "cropped": false
+ },
+ "agents-delegate-ask": {
+  "part": [
+   1060,
+   580
+  ],
+  "full": [
+   1600,
+   1000
+  ],
+  "cropped": true
+ },
+ "agents-delegate": {
+  "part": [
+   1060,
+   580
+  ],
+  "full": [
+   1600,
+   1000
+  ],
+  "cropped": true
+ },
+ "agents-held": {
+  "part": [
+   1060,
+   480
+  ],
+  "full": [
+   1600,
+   1000
+  ],
+  "cropped": true
+ },
+ "agents-room": {
+  "part": [
+   1060,
+   480
+  ],
+  "full": [
+   1600,
+   1000
+  ],
+  "cropped": true
+ },
+ "anyclient-narrow": {
+  "part": [
+   390,
+   844
+  ],
+  "full": [
+   390,
+   844
+  ],
+  "cropped": false
+ }
+}

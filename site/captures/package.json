@@ -1,0 +1,16 @@
+{
+  "name": "stroma-site-captures",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Builds the Acme Studio scenario on the Stroma test bench and screenshots Element Web (headless Chromium).",
+  "license": "AGPL-3.0-or-later",
+  "scripts": {
+    "capture": "./run.sh",
+    "test": "for f in *.mjs; do node --check $f || exit 1; done && node ../build.mjs --check"
+  },
+  "dependencies": {
+    "@matrix-stroma/sdk": "0.1.0",
+    "playwright-core": "1.65.2"
+  }
+}

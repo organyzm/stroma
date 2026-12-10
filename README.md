@@ -20,6 +20,9 @@
 TypeScript packages [`@matrix-stroma/sdk`](sdk) and [`@matrix-stroma/widget-sdk`](widgets/sdk) on npm, the source
 `git clone --branch v0.1.0 https://github.com/organyzm/stroma.git`. What changed: [CHANGELOG](CHANGELOG.md).
 
+**See it in Element**: [organyzm.github.io/stroma](https://organyzm.github.io/stroma/) shows each feature below with real
+screenshots of Element Web on Stroma's test bench, taken by a script ([site/](site/README.md)).
+
 Matrix gives you accounts, sign-in, discussion rooms, end-to-end encryption and federation. Stroma adds what an organisation needs on top:
 
 - **Deep nesting.** Projects, deliverables and tasks are spaces too, each with its own discussion and members, thousands of them, as deep as you need.

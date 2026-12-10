@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Requests the server can't forge: Stroma</title>
+<meta name="description" content="A request reaches Stroma as an end-to-end encrypted message from the user's own device, in their command room. Stroma checks where it came from before it acts, with the keys Matrix already manages.">
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="wrap">
+<a class="mark" href="index.html"><svg viewBox="0 0 26 26" aria-hidden="true"><rect x="1" y="1" width="24" height="24" rx="9" ry="9" fill="none" stroke="currentColor" stroke-width="2"/><rect x="6" y="6" width="14" height="14" rx="5" fill="none" stroke="currentColor" stroke-width="2"/><rect x="10.5" y="10.5" width="5" height="5" rx="1.5" fill="#c94470"/></svg>Stroma</a>
+<nav aria-label="Site"><a href="index.html#features">Features</a><a href="https://github.com/organyzm/stroma#readme">README</a><a href="https://github.com/organyzm/stroma/blob/main/docs/install.md">Install</a><a href="https://github.com/organyzm/stroma">GitHub</a></nav>
+</div></header>
+<main id="main">
+<div class="wrap feature"><p class="crumb"><a href="index.html">Stroma</a> / Requests the server can't forge</p><h1>Requests the server can't forge</h1><p class="lead">A request reaches Stroma as an end-to-end encrypted message from the user's own device, in their command room. Stroma checks where it came from before it acts, with the keys Matrix already manages.</p><p>Once, each person verifies Stroma like a new device. In Element: the member Stroma of the command room, <b>Verify</b>, emojis. Stroma shows its emojis on its own verification page, served over HTTPS, not through Matrix; someone compares them and confirms there.</p>
+<div class="pair"><figure class="slide"><a class="full" href="img/forge-emoji-element.full.webp"><img src="img/forge-emoji-element.webp" alt="Element Web as Lea: the right panel shows the seven emojis of the verification with They match and They don't match." width="720" height="820"></a><figcaption><span class="who">Element Web</span>, signed in as Lea (<code>@lea:stroma.build.organyzm.me</code>), 2026-12-10.<span class="what">Lea verifies Stroma by emojis, from the member Stroma of her command room</span><span class="what">Part of the screen; <a href="img/forge-emoji-element.full.webp">the whole screen</a> (1600 × 1000).</span></figcaption></figure><figure class="slide"><a class="full" href="img/forge-emoji-page.full.webp"><img src="img/forge-emoji-page.webp" alt="Stroma's verification page, dark, showing the same seven emojis for @lea, the numbers, and They match and They don't match buttons." width="1100" height="760" loading="lazy"></a><figcaption><span class="who">Stroma's verification page (/_stroma/verify, served by Stroma over HTTPS, not Element)</span>, no Matrix account, 2026-12-10.<span class="what">the same emojis</span></figcaption></figure></div>
+<p>From then on, Stroma acts on a request only if it was encrypted by a device Lea signed, with a master key it verified, unchanged since. Something asked through the API, where only the homeserver vouches for the caller, waits for her device when the model says so: here, making Acme Studio internal.</p>
+<figure class="slide"><a class="full" href="img/forge-device-confirm.full.webp"><img src="img/forge-device-confirm.webp" alt="Element Web as Lea: her command room; Stroma asks her to confirm space.set_visibility asked from a session the homeserver alone vouches for; she replies approve and it runs." width="1160" height="480" loading="lazy"></a><figcaption><span class="who">Element Web</span>, signed in as Lea (<code>@lea:stroma.build.organyzm.me</code>), 2026-12-10.<span class="what">Lea's command room: a change asked through the API waits for her own device; she replies approve and it runs</span><span class="what">Part of the screen; <a href="img/forge-device-confirm.full.webp">the whole screen</a> (1600 × 1000).</span></figcaption></figure>
+<div class="note"><p>The verification page is Stroma's, not Element's: Element has no way to show a third party's emojis. QR verification is not offered yet. Witnesses and portable proofs (levels 2 and 3 of the README) are not built.</p></div>
+<section><h2>The configuration</h2><pre><code>[requests]       # Stroma's device in each person's encrypted command room
+enabled = true
+identity = &quot;verified&quot;                 # or &quot;tofu&quot;
+verify_code_file = &quot;/run/secrets/stroma_verify_code&quot;</code></pre><p><a href="https://github.com/organyzm/stroma/blob/main/docs/requests.md">Requests from devices</a>, <a href="https://github.com/organyzm/stroma/blob/main/docs/security.md">security and its limits</a>.</p></section><nav class="pager" aria-label="Features"><a href="approval.html"><span>Previous</span>Human approval</a><a class="next" href="any-client.html"><span>Next</span>Any Matrix client</a></nav></div>
+</main>
+<footer class="foot"><div class="wrap">
+<p>Stroma is open source: the server under AGPL-3.0-or-later, the SDKs under Apache-2.0. <a href="https://github.com/organyzm/stroma">organyzm/stroma</a>.</p>
+<p>Every screenshot is a real screen, taken by <a href="https://github.com/organyzm/stroma/tree/main/site/captures">a script</a> that builds the README's Quickstart on Stroma's test bench and drives Element Web 1.12.36 in a headless browser, on 2026-12-10. Nothing is drawn or retouched. Features: <a href="deep-nesting.html">Deep nesting</a>, <a href="permissions.html">Permissions that flow</a>, <a href="actions.html">Actions</a>, <a href="moves.html">Moves</a>, <a href="approval.html">Human approval</a>, <a href="requests.html" aria-current="page">Requests the server can't forge</a>, <a href="any-client.html">Any Matrix client</a>, <a href="agents.html">Agents</a>.</p>
+</div></footer>
+</body>
+</html>

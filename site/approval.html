@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Human approval: Stroma</title>
+<meta name="description" content="Sensitive actions wait for someone who holds the right, and that person decides from their own device.">
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="wrap">
+<a class="mark" href="index.html"><svg viewBox="0 0 26 26" aria-hidden="true"><rect x="1" y="1" width="24" height="24" rx="9" ry="9" fill="none" stroke="currentColor" stroke-width="2"/><rect x="6" y="6" width="14" height="14" rx="5" fill="none" stroke="currentColor" stroke-width="2"/><rect x="10.5" y="10.5" width="5" height="5" rx="1.5" fill="#c94470"/></svg>Stroma</a>
+<nav aria-label="Site"><a href="index.html#features">Features</a><a href="https://github.com/organyzm/stroma#readme">README</a><a href="https://github.com/organyzm/stroma/blob/main/docs/install.md">Install</a><a href="https://github.com/organyzm/stroma">GitHub</a></nav>
+</div></header>
+<main id="main">
+<div class="wrap feature"><p class="crumb"><a href="index.html">Stroma</a> / Human approval</p><h1>Human approval</h1><p class="lead">Sensitive actions wait for someone who holds the right, and that person decides from their own device.</p><p>Tom's <code>mail.send</code> is held (see <a href="actions.html">Actions</a>). Lea is an owner, so Stroma asks her, in her own command room.</p>
+<figure class="slide"><a class="full" href="img/approval-lea-asked.full.webp"><img src="img/approval-lea-asked.webp" alt="Element Web as Lea: her command room; Stroma's message Approval asked: Tom asks mail.send on Write copy, with the input, reply approve or reject." width="1060" height="480"></a><figcaption><span class="who">Element Web</span>, signed in as Lea (<code>@lea:stroma.build.organyzm.me</code>), 2026-12-10.<span class="what">Lea's command room: Stroma asks her to approve Tom's mail.send</span><span class="what">Part of the screen; <a href="img/approval-lea-asked.full.webp">the whole screen</a> (1600 × 1000).</span></figcaption></figure>
+<p>She replies <b>approve</b> to that message. A reply, never a reaction: Matrix doesn't encrypt reactions and the server could forge them. The reply comes from her verified device; Stroma checks that before it acts.</p>
+<figure class="slide"><a class="full" href="img/approval-lea-approved.full.webp"><img src="img/approval-lea-approved.webp" alt="Element Web as Lea: her reply approve quotes Stroma's request; Stroma answers approved, mail.send of Tom, done, with the call and decision IDs." width="1060" height="520" loading="lazy"></a><figcaption><span class="who">Element Web</span>, signed in as Lea (<code>@lea:stroma.build.organyzm.me</code>), 2026-12-10.<span class="what">Lea replies approve from her verified device; the e-mail leaves</span><span class="what">Part of the screen; <a href="img/approval-lea-approved.full.webp">the whole screen</a> (1600 × 1000).</span></figcaption></figure>
+<div class="pair"><figure class="slide"><a class="full" href="img/approval-tom-done.full.webp"><img src="img/approval-tom-done.webp" alt="Element Web as Tom: his command room; Stroma tells him mail.send on Write copy was approved by Lea, done." width="1060" height="440" loading="lazy"></a><figcaption><span class="who">Element Web</span>, signed in as Tom (<code>@tom:stroma.build.organyzm.me</code>), 2026-12-10.<span class="what">Tom's command room: told that it ran, approved by Lea</span><span class="what">Part of the screen; <a href="img/approval-tom-done.full.webp">the whole screen</a> (1600 × 1000).</span></figcaption></figure><figure class="slide"><a class="full" href="img/approval-mailpit.full.webp"><img src="img/approval-mailpit.webp" alt="Mailpit, the bench's mail catcher: the e-mail Your homepage from studio@ to contact@bakery.example, First draft is ready." width="1280" height="760" loading="lazy"></a><figcaption><span class="who">Mailpit, the bench's mail catcher</span>, no Matrix account, 2026-12-10.<span class="what">the e-mail that left after Lea's approval</span></figcaption></figure></div>
+<div class="note"><p>The last picture is not Element: it is Mailpit, the bench's test mailbox, where the capability's e-mail lands.</p></div>
+<section><h2>The code behind it</h2><pre><code>const req = await tom.call(&quot;mail.send&quot;, {
+  node: copy.id, to: &quot;contact@bakery.fr&quot;, subject: &quot;Your homepage&quot;, text: &quot;First draft is ready.&quot;,
+});
+<span class="c">// → { status: &quot;held&quot;, call_id: &quot;0193…&quot;, reason: &quot;waits for manage on Write copy&quot; }</span>
+await lea.approvals.list();          // what waits for Lea
+await tom.wait(req.call_id);         // → { status: &quot;done&quot;, output: { sent: true } }</code></pre><p>Approvals expire after 7 days unless the model says otherwise. <a href="https://github.com/organyzm/stroma/blob/main/docs/approval.md">Approval</a>.</p></section><nav class="pager" aria-label="Features"><a href="moves.html"><span>Previous</span>Moves</a><a class="next" href="requests.html"><span>Next</span>Requests the server can't forge</a></nav></div>
+</main>
+<footer class="foot"><div class="wrap">
+<p>Stroma is open source: the server under AGPL-3.0-or-later, the SDKs under Apache-2.0. <a href="https://github.com/organyzm/stroma">organyzm/stroma</a>.</p>
+<p>Every screenshot is a real screen, taken by <a href="https://github.com/organyzm/stroma/tree/main/site/captures">a script</a> that builds the README's Quickstart on Stroma's test bench and drives Element Web 1.12.36 in a headless browser, on 2026-12-10. Nothing is drawn or retouched. Features: <a href="deep-nesting.html">Deep nesting</a>, <a href="permissions.html">Permissions that flow</a>, <a href="actions.html">Actions</a>, <a href="moves.html">Moves</a>, <a href="approval.html" aria-current="page">Human approval</a>, <a href="requests.html">Requests the server can't forge</a>, <a href="any-client.html">Any Matrix client</a>, <a href="agents.html">Agents</a>.</p>
+</div></footer>
+</body>
+</html>

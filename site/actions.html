@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Actions: Stroma</title>
+<meta name="description" content="Everything a user can do is an action checked against the model: the built-in ones (view, create, move, write, invite…) and your capabilities, actions on the outside world served by your own HTTP endpoints.">
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="wrap">
+<a class="mark" href="index.html"><svg viewBox="0 0 26 26" aria-hidden="true"><rect x="1" y="1" width="24" height="24" rx="9" ry="9" fill="none" stroke="currentColor" stroke-width="2"/><rect x="6" y="6" width="14" height="14" rx="5" fill="none" stroke="currentColor" stroke-width="2"/><rect x="10.5" y="10.5" width="5" height="5" rx="1.5" fill="#c94470"/></svg>Stroma</a>
+<nav aria-label="Site"><a href="index.html#features">Features</a><a href="https://github.com/organyzm/stroma#readme">README</a><a href="https://github.com/organyzm/stroma/blob/main/docs/install.md">Install</a><a href="https://github.com/organyzm/stroma">GitHub</a></nav>
+</div></header>
+<main id="main">
+<div class="wrap feature"><p class="crumb"><a href="index.html">Stroma</a> / Actions</p><h1>Actions</h1><p class="lead">Everything a user can do is an action checked against the model: the built-in ones (view, create, move, write, invite…) and your capabilities, actions on the outside world served by your own HTTP endpoints.</p><p>Each person has a <b>command room</b> with Stroma, an encrypted direct conversation. Any action of the catalog can be typed there as <code>action field=value</code>; Stroma answers in the same room. Here Tom asks the <code>mail.send</code> capability to e-mail the client: the model lets a member ask, and the capability's manifest says an owner approves before it leaves.</p>
+<figure class="slide"><a class="full" href="img/approval-tom-asks.full.webp"><img src="img/approval-tom-asks.webp" alt="Element Web as Tom: his command room; he typed mail.send with the node, recipient, subject and text; Stroma answers that it is held, waiting for Lea." width="1060" height="440"></a><figcaption><span class="who">Element Web</span>, signed in as Tom (<code>@tom:stroma.build.organyzm.me</code>), 2026-12-10.<span class="what">Tom asks mail.send from his encrypted command room; it waits for an owner</span><span class="what">Part of the screen; <a href="img/approval-tom-asks.full.webp">the whole screen</a> (1600 × 1000).</span></figcaption></figure>
+<p>Every call, built-in or capability, leaves a line in the room of the space it concerns: who, which action, the outcome, from which device, and the call's ID. Never the input.</p>
+<figure class="slide"><a class="full" href="img/actions-journal.full.webp"><img src="img/actions-journal.webp" alt="Element Web as Lea: the Write copy room; Stroma's lines say mail.send by Tom, held, and approval.decide by Lea, done, with device and call IDs." width="1060" height="440" loading="lazy"></a><figcaption><span class="who">Element Web</span>, signed in as Lea (<code>@lea:stroma.build.organyzm.me</code>), 2026-12-10.<span class="what">the Write copy room: Stroma's journal lines (who, which action, the outcome, from which device)</span><span class="what">Part of the screen; <a href="img/actions-journal.full.webp">the whole screen</a> (1600 × 1000).</span></figcaption></figure>
+<section><h2>A capability</h2><p>A capability is an HTTP service you run, in any language. The bench runs the README's e-mail capability (<a href="https://github.com/organyzm/stroma/blob/main/examples/capabilities/send-email">Python</a>); in TypeScript, with the SDK:</p><pre><code><span class="c">// capabilities/mail.ts</span>
+import { capability } from &quot;@matrix-stroma/sdk&quot;;
+
+export default capability({
+  name: &quot;mail&quot;,
+  account: &quot;space&quot;,                        // one shared mailbox, set on a space, inherited
+  actions: {
+    send: {
+      requires: &quot;contribute&quot;,              // members may ask to e-mail the client...
+      approval: { by: &quot;manage&quot; },          // ...an owner approves before it leaves
+      input: { to: &quot;string&quot;, subject: &quot;string&quot;, text: &quot;string&quot; },
+      async run({ input, account }) { /* send with account.smtpUrl */ return { sent: true }; },
+    },
+  },
+});</code></pre><p>Stroma checks every call against the model, then calls your endpoint, signed. <a href="https://github.com/organyzm/stroma/blob/main/docs/capabilities.md">Capabilities</a>.</p></section><nav class="pager" aria-label="Features"><a href="permissions.html"><span>Previous</span>Permissions that flow</a><a class="next" href="moves.html"><span>Next</span>Moves</a></nav></div>
+</main>
+<footer class="foot"><div class="wrap">
+<p>Stroma is open source: the server under AGPL-3.0-or-later, the SDKs under Apache-2.0. <a href="https://github.com/organyzm/stroma">organyzm/stroma</a>.</p>
+<p>Every screenshot is a real screen, taken by <a href="https://github.com/organyzm/stroma/tree/main/site/captures">a script</a> that builds the README's Quickstart on Stroma's test bench and drives Element Web 1.12.36 in a headless browser, on 2026-12-10. Nothing is drawn or retouched. Features: <a href="deep-nesting.html">Deep nesting</a>, <a href="permissions.html">Permissions that flow</a>, <a href="actions.html" aria-current="page">Actions</a>, <a href="moves.html">Moves</a>, <a href="approval.html">Human approval</a>, <a href="requests.html">Requests the server can't forge</a>, <a href="any-client.html">Any Matrix client</a>, <a href="agents.html">Agents</a>.</p>
+</div></footer>
+</body>
+</html>

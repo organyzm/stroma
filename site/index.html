@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stroma: turn a Matrix server into an organisation</title>
+<meta name="description" content="Stroma adds nested spaces, permissions that flow, actions, moves, human approval and agents to any Matrix homeserver. Real screenshots of Element Web.">
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="wrap">
+<a class="mark" href="index.html"><svg viewBox="0 0 26 26" aria-hidden="true"><rect x="1" y="1" width="24" height="24" rx="9" ry="9" fill="none" stroke="currentColor" stroke-width="2"/><rect x="6" y="6" width="14" height="14" rx="5" fill="none" stroke="currentColor" stroke-width="2"/><rect x="10.5" y="10.5" width="5" height="5" rx="1.5" fill="#c94470"/></svg>Stroma</a>
+<nav aria-label="Site"><a href="index.html#features">Features</a><a href="https://github.com/organyzm/stroma#readme">README</a><a href="https://github.com/organyzm/stroma/blob/main/docs/install.md">Install</a><a href="https://github.com/organyzm/stroma">GitHub</a></nav>
+</div></header>
+<main id="main">
+<div class="wrap">
+<div class="hero">
+<div>
+<h1>Turn a Matrix server into an organisation.</h1>
+<p>Matrix gives you accounts, rooms, end-to-end encryption and federation. Stroma, an application service next to your homeserver, adds what an organisation needs on top: spaces nested as deep as you like, roles that flow down them, actions checked against a model, human approval, and agents that act for people.</p>
+<p>People keep their Matrix client. This site shows what they see in Element.</p>
+<div class="cta"><a class="btn primary" href="https://github.com/organyzm/stroma#readme">Read the README</a><a class="btn" href="https://github.com/organyzm/stroma/blob/main/docs/install.md">Install Stroma 0.1.0</a></div>
+</div>
+<div class="tissue" aria-label="The Quickstart's tree: Acme Studio contains Clients, which contains Dupont Bakery, Website redesign, Homepage and Write copy, nested.">
+<div class="cell"><div class="name">Acme Studio <span class="who"><b>Lea</b> owner</span></div>
+ <div class="cell folder"><div class="name">Clients <small>folder</small></div>
+  <div class="cell"><div class="name">Dupont Bakery <small>client</small></div>
+   <div class="cell"><div class="name">Website redesign <span class="who"><b>Tom</b> member</span></div>
+    <div class="cell"><div class="name">Homepage <span class="who"><b>Ms Dupont</b> guest</span></div>
+     <div class="cell core"><div class="name">Write copy <small>task</small></div></div>
+    </div>
+   </div>
+  </div>
+ </div>
+</div>
+</div>
+</div>
+</div>
+<div class="band" id="features"><div class="wrap">
+<h2>What people see once Stroma is on the server</h2>
+<p class="lead">Each page below is one feature of the README, shown with screenshots of Element Web signed in as Lea, Tom or Ms Dupont from the Quickstart, on Stroma's test bench. When Element doesn't show something, the page says so.</p>
+<ul class="features">
+<li><div><h3><a href="deep-nesting.html">Deep nesting</a></h3><p>Projects, deliverables and tasks are spaces too, each with its own discussion and members.</p></div><a href="deep-nesting.html" tabindex="-1" aria-hidden="true"><img src="img/thumb/nesting-element.webp" alt="" width="560" height="350" loading="lazy"></a></li>
+<li><div><h3><a href="permissions.html">Permissions that flow</a></h3><p>A role given on a space applies to every space below it.</p></div><a href="permissions.html" tabindex="-1" aria-hidden="true"><img src="img/thumb/permissions-dupont.webp" alt="" width="560" height="350" loading="lazy"></a></li>
+<li><div><h3><a href="actions.html">Actions</a></h3><p>Built-in actions and your capabilities, checked against the model through one path.</p></div><a href="actions.html" tabindex="-1" aria-hidden="true"><img src="img/thumb/approval-tom-asks.webp" alt="" width="560" height="350" loading="lazy"></a></li>
+<li><div><h3><a href="moves.html">Moves</a></h3><p>Reorganise freely: IDs, links and history survive, permissions follow the new place.</p></div><a href="moves.html" tabindex="-1" aria-hidden="true"><img src="img/thumb/moves-after-lea.webp" alt="" width="560" height="350" loading="lazy"></a></li>
+<li><div><h3><a href="approval.html">Human approval</a></h3><p>Sensitive actions wait for someone who holds the right.</p></div><a href="approval.html" tabindex="-1" aria-hidden="true"><img src="img/thumb/approval-lea-asked.webp" alt="" width="560" height="350" loading="lazy"></a></li>
+<li><div><h3><a href="requests.html">Requests the server can't forge</a></h3><p>A request reaches Stroma as an end-to-end encrypted message from the user's own device.</p></div><a href="requests.html" tabindex="-1" aria-hidden="true"><img src="img/thumb/forge-emoji-element.webp" alt="" width="560" height="350" loading="lazy"></a></li>
+<li><div><h3><a href="any-client.html">Any Matrix client</a></h3><p>Launch and approve actions from Element or any other client, not only your own front end.</p></div><a href="any-client.html" tabindex="-1" aria-hidden="true"><img src="img/thumb/anyclient-narrow.webp" alt="" width="560" height="350" loading="lazy"></a></li>
+<li><div><h3><a href="agents.html">Agents</a></h3><p>An AI agent acts on behalf of a Matrix user, never beyond that user's rights.</p></div><a href="agents.html" tabindex="-1" aria-hidden="true"><img src="img/thumb/agents-held.webp" alt="" width="560" height="350" loading="lazy"></a></li>
+</ul>
+</div></div>
+</main>
+<footer class="foot"><div class="wrap">
+<p>Stroma is open source: the server under AGPL-3.0-or-later, the SDKs under Apache-2.0. <a href="https://github.com/organyzm/stroma">organyzm/stroma</a>.</p>
+<p>Every screenshot is a real screen, taken by <a href="https://github.com/organyzm/stroma/tree/main/site/captures">a script</a> that builds the README's Quickstart on Stroma's test bench and drives Element Web 1.12.36 in a headless browser, on 2026-12-10. Nothing is drawn or retouched. Features: <a href="deep-nesting.html">Deep nesting</a>, <a href="permissions.html">Permissions that flow</a>, <a href="actions.html">Actions</a>, <a href="moves.html">Moves</a>, <a href="approval.html">Human approval</a>, <a href="requests.html">Requests the server can't forge</a>, <a href="any-client.html">Any Matrix client</a>, <a href="agents.html">Agents</a>.</p>
+</div></footer>
+</body>
+</html>

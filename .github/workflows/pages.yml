@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# The Stroma site (site/): static pages and the screenshots taken by site/captures/, published on GitHub Pages.
+name: site
+
+on:
+  push:
+    branches: [main]
+    paths: ["site/**", ".github/workflows/pages.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check that the pages are built from the content and the screenshots' labels
+        run: node site/build.mjs --check
+      - name: Assemble what is served (no scripts, no raw screenshots)
+        run: |
+          mkdir -p _site/img/thumb _site/fonts
+          cp site/*.html site/style.css site/favicon.svg _site/
+          cp site/img/*.webp _site/img/ && cp site/img/thumb/*.webp _site/img/thumb/
+          cp site/fonts/* _site/fonts/
+          touch _site/.nojekyll
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4

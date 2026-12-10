@@ -414,3 +414,14 @@ before any code. Each line: what changed, why, and where it is decided.
   repository; the harness of `crates/stroma-authz/tests/authz.rs` keeps `models/*.tests.yaml`. The file is a superset of
   that form (`kinds`, `criterion`, `actions`).
 - `--deploy --reset` together copy, erase and install once (before: install on the old data, then reset).
+
+## The site (stroma-14)
+
+- The site's screenshots are of **Element Web** (1.12, the bench's), not Element X as first asked: Element X runs on
+  phones and the machine that takes them has no phone or emulator; the screenshots are taken by a script driving a
+  headless browser (`site/captures/`). The site says so, and that Element X shows few widgets yet.
+- The scenario is the README's Quickstart on the bench's single model (D88): no `client` kind there (Dupont Bakery is
+  a `project`), and a `folder` has no room, so Element hangs Dupont Bakery under Acme Studio.
+- Found while capturing, said on the site and left to later work: a guest can post in a room's timeline (power levels do
+  not follow `message.write`); a text command cannot carry a list (`delegation.grant` cannot be typed in Element: asked
+  through the API, confirmed from the device).
