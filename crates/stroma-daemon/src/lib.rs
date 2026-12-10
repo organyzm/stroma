@@ -8,5 +8,6 @@ pub mod import;
 pub mod inbox;
 pub mod matrix_state;
 pub mod telemetry;
+pub mod transfer;
 pub mod wiring;
 pub mod workers;

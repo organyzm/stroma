@@ -36,6 +36,9 @@ gets one, a root without an owner (every root keeps one), a role the model does 
 loaded or an account field it does not declare, a room or an alias that already belongs to another node, a parent in
 Stroma that does not exist or is archived, a room whose creator says something else than the file's `origin`.
 
+A branch of another Stroma comes as a transfer package (`stroma.package.v1`, [transfer.md](transfer.md)): the same
+command checks its signature, then imports its file by this same path.
+
 ## Replaying
 
 Replaying a file writes nothing and journals nothing. Each node of the file is matched against Stroma by its `key`,

@@ -27,6 +27,7 @@ The documentation is plain Markdown: read it here or on any Markdown viewer. Sta
 - [Widgets](widgets.md): the Tree, capabilities' screens, `@matrix-stroma/widget-sdk`
 - [Agents and MCP](mcp.md): agent accounts, delegations, the MCP server, OAuth 2.1
 - [Matrix events](events.md): what Stroma writes in rooms
+- [Transfer](transfer.md): moving a branch to another Stroma (signed package, new rooms, tombstones, rollback, purge)
 
 ## Build on Stroma
 

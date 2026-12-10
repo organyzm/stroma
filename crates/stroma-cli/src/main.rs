@@ -13,6 +13,7 @@ mod api;
 mod authz;
 mod ops;
 mod register;
+mod transfer;
 
 use register::Registration;
 
@@ -55,7 +56,13 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         None | Some("--help" | "-h") => {
-            println!("{USAGE}\n{}\n{}\n{}", api::USAGE, ops::USAGE, authz::USAGE);
+            println!(
+                "{USAGE}\n{}\n{}\n{}\n{}",
+                api::USAGE,
+                ops::USAGE,
+                transfer::USAGE,
+                authz::USAGE
+            );
             println!("event namespace: {}", stroma_graph::ns::EVENT_NS);
             ExitCode::SUCCESS
         }
@@ -70,6 +77,8 @@ fn main() -> ExitCode {
         Some("install") => ops::install(&args[1..]),
         Some("rebuild") => ops::rebuild(&args[1..]),
         Some("import") => ops::import(&args[1..]),
+        Some("export") => transfer::export(&args[1..]),
+        Some("transfer") => transfer::command(&args[1..]),
         Some(_) => api_command(&args),
     }
 }

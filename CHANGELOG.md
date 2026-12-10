@@ -20,6 +20,15 @@ may change formats, always with a migration and a note here.
   matrix-sdk-crypto panic ("Session expired"), which ended the approval worker: no solicitation, reminder, expiry nor
   outcome message after that until the daemon restarted. A pass of the approval worker or of the capabilities relay
   that panics is now logged and the next pass runs.
+- **Transfer** (stroma-13): a branch moved to another Stroma. `stroma export` (an owner's branch, a signed package
+  `stroma.package.v1`, the branch frozen), `stroma import` of the package (signature and trusted key checked, then the
+  import path: same keys, new rooms naming their predecessor), `stroma transfer receipt|close` (tombstones in the old
+  rooms), `rollback` within `[transfer] retention_days`, `purge` after it. Capabilities carry their own data with
+  `transfer = true` (`/transfer/export`, `/transfer/import`). Migration `0019` (`transfers`, `transfer_history`,
+  `node_predecessors`); `stroma.import.v1` nodes may name a `predecessor` room. Docs: [transfer.md](docs/transfer.md).
+- **Bench**: a second server (`bench/stroma2.conf`), federated with the Stroma bench only
+  (`STROMA_FEDERATION_PEERS`), and the TRANSFER series.
+
 - **Bench**: a developer's model, tests and settings on the bench without copying it (`bench/run.sh --overlay`), and the
   MODEL series that plays a model's tests on the live daemon (Postgres through `GET /can`, OpenFGA asked directly,
   actions through the write path); `--deploy --reset` install once.

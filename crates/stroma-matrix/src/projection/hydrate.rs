@@ -51,6 +51,9 @@ pub async fn hydrate(
             parent_ids.push(pn.id().to_string());
         }
     }
+    // A transferred node (stroma.package.v1): its room on the server it came
+    // from is the new room's predecessor (clients link the two histories).
+    let predecessor = tx.predecessor(key).await?;
     tx.rollback().await?;
 
     // Moderators from the model (owners); the people are invited once the
@@ -93,8 +96,15 @@ pub async fn hydrate(
         "power_level_content_override": power_levels(&users, archived, def.redact_level()),
         "initial_state": initial,
     });
+    let mut creation = serde_json::Map::new();
     if def.room == RoomType::Space {
-        body["creation_content"] = json!({ "type": "m.space" });
+        creation.insert("type".into(), json!("m.space"));
+    }
+    if let Some(old) = &predecessor {
+        creation.insert("predecessor".into(), json!({ "room_id": old.as_str() }));
+    }
+    if !creation.is_empty() {
+        body["creation_content"] = Value::Object(creation);
     }
     let room_id = ctx.matrix.create_room(&body).await?;
     tracing::info!(node = %node.id(), room_id = %room_id, "room created");

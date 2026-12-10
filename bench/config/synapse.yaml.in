@@ -1,4 +1,5 @@
-# Synapse of the Stroma test bench (rendered by bench/scripts/install.sh). One server, federation off.
+# Synapse of the Stroma test bench (rendered by bench/scripts/install.sh). Federation off, except with the servers named
+# by STROMA_FEDERATION_PEERS in the bench's conf (stroma-13: the two-server bench of the TRANSFER series).
 # Accounts and sign-in belong to MAS; Stroma is the application service in stroma-registration.yaml.
 server_name: ${STROMA_BENCH_DOMAIN}
 public_baseurl: https://matrix.${STROMA_BENCH_DOMAIN}/
@@ -11,9 +12,9 @@ listeners:
     x_forwarded: true
     bind_addresses: ["0.0.0.0"]
     resources:
-      # openid: /_matrix/federation/v1/openid/userinfo only, so that Stroma can check OpenID tokens
-      # (the federation API itself stays off).
-      - names: [client, openid]
+      # openid: /_matrix/federation/v1/openid/userinfo, so that Stroma can check OpenID tokens; federation only
+      # with peers (install.sh: SYNAPSE_LISTENER_RESOURCES).
+      - names: [${SYNAPSE_LISTENER_RESOURCES}]
         compress: false
 database:
   name: psycopg2
@@ -29,8 +30,10 @@ media_store_path: /data/media_store
 signing_key_path: /config/signing.key
 macaroon_secret_key: ${SYNAPSE_MACAROON_SECRET}
 form_secret: ${SYNAPSE_FORM_SECRET}
-# One server for now (decision of 2026-12-07): no federation listener, no remote server allowed.
-federation_domain_whitelist: []
+# One server (decision of 2026-12-07): no remote server allowed, unless the conf names peers (stroma-13, decision of
+# Julien 2026-12-08: a two-server bench for the transfer); then those only. The well-known is served on the domain.
+federation_domain_whitelist: ${SYNAPSE_FEDERATION_WHITELIST}
+serve_server_wellknown: ${SYNAPSE_SERVE_WELLKNOWN}
 trusted_key_servers: []
 suppress_key_server_warning: true
 allow_public_rooms_over_federation: false

@@ -99,6 +99,12 @@ send = "mail.send"
 link = "https://element.${STROMA_BENCH_DOMAIN}/#/stroma/invite/{token}"
 ttl_days = 14
 
+# Transfers (stroma-13, TRANSFER series): this Stroma's key signs its packages and receipts; the other server's
+# key is given on the command line (--trust).
+[transfer]
+signing_key_file = "/config/transfer_key"
+retention_days = 30
+
 [graph]
 kinds = "organyzm"
 reconcile_interval_secs = 300

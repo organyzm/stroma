@@ -41,6 +41,10 @@ pub enum RuleViolation {
     KindFixed { kind: KindName, what: &'static str },
     #[error("{parent} already has a space of kind {kind}: there is one only")]
     UniqueKind { kind: KindName, parent: NodeKey },
+    #[error(
+        "{node} was transferred to another server (transfer {transfer}): it stays read-only here"
+    )]
+    Transferred { node: NodeKey, transfer: String },
 }
 
 impl RuleViolation {
@@ -61,6 +65,7 @@ impl RuleViolation {
             Self::RoomTaken(_) => "room_taken",
             Self::KindFixed { .. } => "kind_fixed",
             Self::UniqueKind { .. } => "unique_kind",
+            Self::Transferred { .. } => "transferred",
         }
     }
 }

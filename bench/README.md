@@ -23,6 +23,7 @@ Names, ports, the SSH target and the lock are in `bench.conf`; the domain is `st
 |---|---|---|---|---|
 | Stroma | `bench/bench.conf` (default) | `stroma.build.organyzm.me` | `/opt/stroma-bench` | `/tmp/stroma-bench.lock` |
 | Organyzm on Stroma | `bench/oz-stroma.conf` | `oz-stroma.build.organyzm.me` | `/opt/oz-stroma-bench` | `/tmp/oz-stroma-bench.lock` |
+| Stroma, second server (TRANSFER series) | `bench/stroma2.conf` | `stroma2.build.organyzm.me` | `/opt/stroma-bench2` | `/tmp/stroma-bench.lock` (the Stroma bench's) |
 
 Same tooling, another conf: `bench/run.sh --conf bench/oz-stroma.conf …` (or `STROMA_BENCH_CONF=bench/oz-stroma.conf`,
 also read by `bench/journal.sh`). `--deploy` puts the chosen conf into the deployed copy as `bench/bench.conf`, so the
@@ -338,9 +339,38 @@ Mailpit (`<STROMA_BENCH_NAME>-mailpit`), since capability-send-email joined the 
 call-back URL) and capability-send-email (`<STROMA_BENCH_NAME>-capability-send-email`), both on `traefik`, since the
 second bench has them too.
 
+## TRANSFER series (`series/transfer.py`, stroma-13): two servers
+
+The one place where the bench federates (decision of 2026-12-08: a two-server bench for the transfer). The second
+server is a copy of the Stroma bench with `bench/stroma2.conf` (same model, its own Synapse, MAS and Stroma; it takes the
+Stroma bench's image when both run the same source); `STROMA_FEDERATION_PEERS` in each conf opens federation with the
+other only (`federation_domain_whitelist`, the `federation` listener, the domain's `/.well-known/matrix/server`). Deploy
+both, then run the series on the Stroma bench:
+
+```
+bench/run.sh --deploy --no-series && bench/run.sh --conf bench/stroma2.conf --deploy --no-series
+bench/run.sh --series transfer
+```
+
+The people are the Stroma bench's; at the second server they are remote users, signed in to its Stroma with their
+server's OpenID tokens. **T1** the two servers federated, each Stroma with its transfer key; **T2** on server 1 an
+organisation (Alice owner, Carla guest), a team (Bob member) with a project, a folder, mail with its account on the
+team, echo on the project, Alice's message in the organisation's room; **T3** refused: Bob exports it (not an owner),
+nothing frozen; **T4** Alice exports it: a signed package (4 nodes, 3 old rooms, the journal, echo's data, mail's account
+by its field name only), the organisation frozen (archived, room read-only); **T5** refused at server 2: the package
+changed after signing, or a key not trusted, nothing written; **T6** dry run; **T7** `--apply` (same keys, recorded),
+replayed without writing; **T8** the same rights: every person × node × permission answered by server 2 as by server 1
+before the export; **T9** new rooms naming their predecessor, Alice joins over federation; **T10** receipt and close:
+tombstones; **T11** history readable (Alice's message in the old room, the source's journal at server 2, echo's data);
+**T12** the old branch read-only (message, new space and restore refused); **T13** rollback of a team exported from
+below its organisation (Alice's role brought onto it): writable again; **T14** purge refused within the retention, then
+`--now`: mail's account erased at the source; **T15** `stroma rebuild` at server 2: 0 differences. Result in
+`<home>/state/transfer-last.json`. Not part of `--series all` (it needs the second server).
+
 ## One server, ready for more
 
-The bench runs one homeserver and tests neither federation nor encryption. Nothing assumes it:
+Apart from the TRANSFER series (above), the bench runs one homeserver per bench and tests neither federation nor
+encryption. Nothing assumes it:
 names come from `bench.conf` (a second bench is another copy with another name, domain, home, ports and lock:
 `oz-stroma.conf`),
 the daemon gets `server_name` and `homeserver_url` separately, and `stroma register` takes the

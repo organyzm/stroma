@@ -22,7 +22,8 @@ use stroma_store::PgStore;
 
 pub const USAGE: &str = "       stroma install <capability.toml> --url <service url> [--secret-file <file>] [--public-url <url>]
        stroma rebuild --config <daemon.toml> [--fix]
-       stroma import --config <daemon.toml> --file <import.json | -> [--apply] [--as <@operator:server>]";
+       stroma import --config <daemon.toml> --file <import.json | package.json | -> [--apply] [--as <@operator:server>]
+                     [--trust <key>] [--under <ref>]   (a transfer package, docs/transfer.md)";
 
 /// Positional arguments, `--name value` options and `--fix` (or `--apply`).
 type Parsed = (Vec<String>, std::collections::HashMap<String, String>, bool);
@@ -185,6 +186,10 @@ pub fn import(args: &[String]) -> ExitCode {
         } else {
             std::fs::read_to_string(file_arg).map_err(|e| format!("{file_arg}: {e}"))?
         };
+        // A transfer package (stroma-13): checked, then imported by the same path.
+        if crate::transfer::is_package(&text) {
+            return crate::transfer::import_package(&named, apply, &text);
+        }
         // Never echo the file: it may hold the accounts' values.
         let file: stroma_graph::import::ImportFile = serde_json::from_str(&text).map_err(|e| {
             format!(
