@@ -77,8 +77,9 @@ services:
       - 'traefik.http.routers.${STROMA_BENCH_NAME:-stroma-bench}-matrix.tls.certResolver=default'
       - 'traefik.http.routers.${STROMA_BENCH_NAME:-stroma-bench}-matrix.service=${STROMA_BENCH_NAME:-stroma-bench}-matrix'
       - 'traefik.http.services.${STROMA_BENCH_NAME:-stroma-bench}-matrix.loadbalancer.server.port=8008'
-      # The server name's well-known (federation, OpenID checks by another server): 404 unless the conf names peers.
-      - 'traefik.http.routers.${STROMA_BENCH_NAME:-stroma-bench}-wellknown.rule=Host(`${STROMA_BENCH_DOMAIN}`) && PathPrefix(`/.well-known/matrix/`)'
+      # The server name itself (federation, OpenID checks by another server): its well-known (Synapse answers
+      # <server name>:443; 404 unless the conf names peers) and the federation API behind it.
+      - 'traefik.http.routers.${STROMA_BENCH_NAME:-stroma-bench}-wellknown.rule=Host(`${STROMA_BENCH_DOMAIN}`) && (PathPrefix(`/.well-known/matrix/`) || PathPrefix(`/_matrix/federation/`) || PathPrefix(`/_matrix/key/`))'
       - 'traefik.http.routers.${STROMA_BENCH_NAME:-stroma-bench}-wellknown.entrypoints=web-secure'
       - 'traefik.http.routers.${STROMA_BENCH_NAME:-stroma-bench}-wellknown.tls=true'
       - 'traefik.http.routers.${STROMA_BENCH_NAME:-stroma-bench}-wellknown.tls.certResolver=default'
