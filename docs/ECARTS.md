@@ -425,3 +425,10 @@ before any code. Each line: what changed, why, and where it is decided.
 - Found while capturing, said on the site and left to later work: a guest can post in a room's timeline (power levels do
   not follow `message.write`); a text command cannot carry a list (`delegation.grant` cannot be typed in Element: asked
   through the API, confirmed from the device).
+
+## The nightly pass (oz-stroma-11)
+
+- The Stroma bench's nightly pass is `bench/night.sh` in this repository (it was a script of the operations machine):
+  every series one by one, so that the result names the series that failed; IMPORT left out on a bench whose Stroma
+  account is not a MAS account, as `--series all` does (the nights of 2026-12-08 and 2026-12-09 were red on IMPORT X1
+  for that reason alone, every other series green).
