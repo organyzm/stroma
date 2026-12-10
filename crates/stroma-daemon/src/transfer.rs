@@ -940,9 +940,14 @@ impl Transfers<'_> {
         if !ok || !apply {
             return report;
         }
-        if let Err(e) = self.record_import(&pkg, text, importer).await {
-            report.refused = Some(format!("imported, but the transfer is not recorded: {e}"));
-            return report;
+        match self.record_import(&pkg, text, importer).await {
+            Err(e) => {
+                report.refused = Some(format!("imported, but the transfer is not recorded: {e}"));
+                return report;
+            }
+            // Replayed: the capabilities got their data the first time.
+            Ok(false) => return report,
+            Ok(true) => {}
         }
         for c in &pkg.capability_data {
             let Some(s) = self.registry.get(&c.capability) else {
@@ -969,13 +974,13 @@ impl Transfers<'_> {
     }
 
     /// The transfer recorded at the destination (once: a replay changes
-    /// nothing).
+    /// nothing); whether it is new.
     async fn record_import(
         &self,
         pkg: &Package,
         text: &str,
         importer: &Importer<'_>,
-    ) -> Result<(), String> {
+    ) -> Result<bool, String> {
         let mut tx = self.store.begin_pg().await.map_err(st)?;
         let now = now_ms();
         let inserted = sqlx::query(
@@ -1002,7 +1007,7 @@ impl Transfers<'_> {
         .rows_affected();
         if inserted == 0 {
             let _ = tx.rollback_pg().await;
-            return Ok(());
+            return Ok(false);
         }
         for (i, h) in pkg.history.iter().enumerate() {
             sqlx::query(
@@ -1023,7 +1028,8 @@ impl Transfers<'_> {
             json!({ "nodes": pkg.import.nodes.len(), "history": pkg.history.len() }),
         )
         .await?;
-        tx.commit_pg().await.map_err(st)
+        tx.commit_pg().await.map_err(st)?;
+        Ok(true)
     }
 
     /// `stroma transfer receipt` (destination): the new rooms, signed. Refused

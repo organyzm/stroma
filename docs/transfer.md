@@ -63,7 +63,8 @@ under a node of this Stroma (a kind that cannot be at the top level needs it).
 Each node that had a room at the source is asked a new one: the projection creates it with
 `creation_content.predecessor = {room_id: <old room>}`, and invites the people from their roles (over federation for
 people of other servers). With `--apply`, the transfer is recorded (`transfers`, direction `in`) with the source's
-journal (`transfer_history`, `stroma transfer history`), and each capability that carries its data gets it. The
+journal (`transfer_history`, `stroma transfer history`), and each capability that carries its data gets it (once: a
+replayed package does not call them again). The
 accounts listed in `redeposit` are set again by their owners (`capability.enable` with `account`, or the capability's
 own connection).
 
