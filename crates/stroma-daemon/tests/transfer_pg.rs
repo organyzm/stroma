@@ -279,9 +279,11 @@ async fn a_branch_moves_to_another_stroma_and_the_source_stays_read_only() {
     // Rollback within the retention: the tombstones lifted, the organisation restored.
     let back = t1.rollback(&id).await.unwrap();
     assert_eq!(back["restored"], true);
-    assert_eq!(
-        fake1.state_of(&org_room, "m.room.tombstone", "").unwrap(),
-        json!({})
+    // An empty tombstone (the fake keeps none for an empty content).
+    assert!(
+        fake1
+            .state_of(&org_room, "m.room.tombstone", "")
+            .is_none_or(|v| v.get("replacement_room").is_none())
     );
     assert_eq!(
         count(

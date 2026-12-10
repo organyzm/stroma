@@ -120,7 +120,8 @@ def main():
     # T1: two servers, federated.
     s1, wk1 = b.http("GET", "https://%s/.well-known/matrix/server" % one.domain)
     s2, wk2 = b.http("GET", "https://%s/.well-known/matrix/server" % two.domain)
-    s3, ver = b.http("GET", two.hs + "/_matrix/federation/v1/version")
+    # As another server reaches it: the server name, through its well-known (Synapse answers <server name>:443).
+    s3, ver = b.http("GET", "https://%s/_matrix/federation/v1/version" % two.domain)
     k1, k2 = one.key(), two.key()
     check("T1", "two servers: well-knowns served, server 2 answers over federation, each Stroma has its transfer key",
           s1 == 200 and s2 == 200 and s3 == 200 and len(k1) == 64 and len(k2) == 64 and k1 != k2,
