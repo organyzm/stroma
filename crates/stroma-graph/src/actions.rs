@@ -707,6 +707,13 @@ async fn restore(tx: &mut dyn GraphTx, i: &NodeInput) -> Result<Executed, Action
     tx.lock_for(std::slice::from_ref(&key)).await?;
     let mut node = load(tx, &key).await?;
     let archived_above = tx.has_archived_ancestor(&key).await?;
+    if let Some(transfer) = tx.transfer_hold(&key).await? {
+        return Err(RuleViolation::Transferred {
+            node: key,
+            transfer,
+        }
+        .into());
+    }
     match check_restore(&node, archived_above)? {
         Restore::Nothing => Ok(nothing(&node)),
         Restore::Clear => {

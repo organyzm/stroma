@@ -6,6 +6,8 @@ summary = "Bench: tells what it received; creates a child space for you; records
 account = "user"
 subscribe = ["node.archived", "node.renamed"]
 calls = ["space.create"]
+# stroma-13 (TRANSFER series): its data of a node travels with a transfer (/transfer/export, /transfer/import).
+transfer = true
 
 [oauth]
 scopes = ["profile"]

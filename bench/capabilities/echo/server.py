@@ -36,6 +36,7 @@ lock = threading.Lock()
 received = []
 rejected = []
 codes = {}
+imported = []  # stroma-13: data received with a transfer
 
 
 def verify(header, body):
@@ -88,6 +89,9 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/rejected":
             with lock:
                 return self.answer(200, {"rejected": rejected})
+        if url.path == "/transfer/imported":
+            with lock:
+                return self.answer(200, {"imported": imported})
         if url.path == "/oauth/authorize":
             if q.get("client_id") != "stroma-bench" or not q.get("redirect_uri") or not q.get("state"):
                 return self.answer(400, {"error": "invalid_request"})
@@ -115,6 +119,17 @@ class Handler(BaseHTTPRequestHandler):
                 rejected.append({"path": self.path, "why": why})
             return self.answer(401, {"error": why})
         call = json.loads(body)
+        # stroma-13: the capability's own data of a node travels with a transfer (manifest: transfer = true).
+        if self.path == "/transfer/export":
+            with lock:
+                seen = sum(1 for e in received if e.get("key") == call.get("node"))
+            return self.answer(200, {"data": {"marker": "echo:%s" % call.get("node"), "events_seen": seen,
+                                              "instance": call.get("instance")}})
+        if self.path == "/transfer/import":
+            with lock:
+                imported.append({"node": call.get("node"), "instance": call.get("instance"),
+                                 "source": call.get("source"), "package": call.get("package"), "data": call.get("data")})
+            return self.answer(200, {"ok": True})
         if self.path == "/events":
             ch = call.get("change", {})
             ev = ch.get("event", {})

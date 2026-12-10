@@ -168,6 +168,11 @@ struct RawManifest {
     subscribe: Vec<String>,
     #[serde(default)]
     calls: Vec<String>,
+    /// The capability carries its own data of a branch from one Stroma to
+    /// another (stroma-13): Stroma calls `<url>/transfer/export` at the
+    /// source and `<url>/transfer/import` at the destination.
+    #[serde(default)]
+    transfer: bool,
     #[serde(default)]
     widget: Option<RawWidget>,
     #[serde(default)]
@@ -219,6 +224,9 @@ pub struct Manifest {
     /// OAuth scopes when the account is per user and connected by OAuth.
     pub oauth_scopes: Option<Vec<String>>,
     pub actions: BTreeMap<String, ActionDecl>,
+    /// Its data of a branch travels with a transfer (`transfer = true`):
+    /// `POST <url>/transfer/export` and `POST <url>/transfer/import`.
+    pub transfer: bool,
 }
 
 fn valid_name(s: &str, max: usize, camel: bool) -> bool {
@@ -381,6 +389,7 @@ impl Manifest {
             calls: raw.calls,
             widget: raw.widget.map(|w| (w.url, w.name)),
             oauth_scopes: raw.oauth.map(|o| o.scopes),
+            transfer: raw.transfer,
             actions,
         })
     }

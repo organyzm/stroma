@@ -18,6 +18,8 @@ account = "space"                 # none | space (set on a space, inherited belo
 reads = []                        # ["messages"]: reads a space's messages (refused in encrypted rooms by default)
 subscribe = ["node.archived"]     # changes of the graph relayed to POST <url>/events, signed
 calls = ["space.create"]          # actions it may call back through the API, for the person (bounded token)
+transfer = true                   # its data of a branch travels with a transfer: POST <url>/transfer/export and
+                                  # /transfer/import, signed (docs/transfer.md)
 
 [widget]                          # optional: its screen in the rooms where it is enabled (widgets.md)
 url = "widget/index.html"         # absolute, or relative to the service's public_url

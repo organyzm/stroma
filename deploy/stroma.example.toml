@@ -150,6 +150,14 @@ allowed_origins = []
 # link = "https://app.acme.example/invite/{token}"
 # ttl_days = 14
 
+# Transfer of a branch to another Stroma (docs/transfer.md): this Stroma's Ed25519 key (64 hex characters, made by
+# stroma transfer keygen) signs its packages and receipts; the keys of the Stroma trusted here; how long a closed
+# transfer may be rolled back before the source is purged. Without a key: import only (with --trust).
+# [transfer]
+# signing_key_file = "/run/secrets/stroma_transfer_key"
+# trusted_keys = []
+# retention_days = 30
+
 [log]
 # "json" (default) or "pretty". STROMA_LOG overrides the filter.
 format = "json"

@@ -86,7 +86,43 @@ struct RawConfig {
     #[serde(default)]
     invitations: InvitationsConfig,
     #[serde(default)]
+    transfer: RawTransfer,
+    #[serde(default)]
     log: LogConfig,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawTransfer {
+    signing_key: Option<Secret>,
+    signing_key_file: Option<PathBuf>,
+    #[serde(default)]
+    trusted_keys: Vec<String>,
+    retention_days: Option<u32>,
+}
+
+/// Transfers of a branch to another Stroma (stroma-13, docs/transfer.md).
+#[derive(Debug, Clone)]
+pub struct TransferConfig {
+    /// The seed of this Stroma's Ed25519 key (64 hexadecimal characters):
+    /// signs its packages and receipts. Unset: no export, no receipt.
+    pub signing_key: Option<Secret>,
+    /// Public keys (hexadecimal) of the Stroma whose packages and receipts are
+    /// accepted, besides the ones given on the command line (`--trust`).
+    pub trusted_keys: Vec<String>,
+    /// How long a closed transfer can be rolled back, and the source kept
+    /// before it may be purged (default 30 days).
+    pub retention_days: u32,
+}
+
+impl Default for TransferConfig {
+    fn default() -> Self {
+        Self {
+            signing_key: None,
+            trusted_keys: Vec::new(),
+            retention_days: 30,
+        }
+    }
 }
 
 /// Invitations by e-mail (`member.invite`, oz-stroma-02b): the capability action that
@@ -688,6 +724,7 @@ pub struct Config {
     pub capabilities: CapabilitiesConfig,
     pub mcp: McpConfig,
     pub invitations: InvitationsConfig,
+    pub transfer: TransferConfig,
     pub log: LogConfig,
 }
 
@@ -1140,6 +1177,29 @@ impl Config {
             invitations: {
                 raw.invitations.validate()?;
                 raw.invitations
+            },
+            transfer: {
+                let t = raw.transfer;
+                for k in &t.trusted_keys {
+                    if k.len() != 64 || !k.bytes().all(|b| b.is_ascii_hexdigit()) {
+                        return err("transfer.trusted_keys: each key is 64 hexadecimal characters");
+                    }
+                }
+                TransferConfig {
+                    signing_key: secret(
+                        env,
+                        "STROMA_TRANSFER_SIGNING_KEY",
+                        "transfer.signing_key",
+                        t.signing_key,
+                        t.signing_key_file,
+                    )?,
+                    trusted_keys: t
+                        .trusted_keys
+                        .iter()
+                        .map(|k| k.to_ascii_lowercase())
+                        .collect(),
+                    retention_days: t.retention_days.unwrap_or(30),
+                }
             },
             log: raw.log,
         })

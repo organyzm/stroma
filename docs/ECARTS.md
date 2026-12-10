@@ -411,3 +411,22 @@ before any code. Each line: what changed, why, and where it is decided.
   repository; the harness of `crates/stroma-authz/tests/authz.rs` keeps `models/*.tests.yaml`. The file is a superset of
   that form (`kinds`, `criterion`, `actions`).
 - `--deploy --reset` together copy, erase and install once (before: install on the old data, then reset).
+
+
+## stroma-13 (transfer between two Stroma, part A, 2026-12-10)
+
+- **The branch is the unit, the operator drives each side** for an owner (`stroma export --as`): not yet a request from
+  the owner's device agreed by the destination's server (brief: "signed request of the owner, agreement of the
+  destination"). The package is signed by the source Stroma's key and checked against keys trusted at the destination.
+- **Accounts travel by field names only** (redeposit, the brief's default); sealing them for the destination is left for
+  later.
+- **The roles inherited from above the branch are brought onto its root** (each person's strongest): the rights stay
+  the same once the branch has no parent. A person with a direct role at the root keeps the stronger of the two.
+- **The freeze is the root's archive flag**, set by the export even for a kind that cannot be archived; restoring is
+  refused while the transfer holds (rule `transferred`).
+- **History**: the old rooms stay readable behind their tombstones and are the new rooms' predecessors; the journal of
+  the branch travels (action, actor, status, time). Messages are not copied into the package (no exported history yet).
+- **Purge** erases the branch's capability accounts and installations at the source; rooms and roles stay (the history
+  readable). Erasing a room's history is the homeserver's admin API.
+- **Bench**: a second server (`bench/stroma2.conf`) federated with the Stroma bench only, for the TRANSFER series: the
+  one exception to "no federation tested" (decision of 2026-12-08).

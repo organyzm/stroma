@@ -39,6 +39,8 @@ gen CAPABILITY_TICKETS_SIGNING "$(openssl rand -hex 32)"
 gen PASSWORD_CORE "$(openssl rand -base64 24 | tr -dc 'A-Za-z0-9' | cut -c1-20)"
 # stroma-10: Stroma's client at MAS (MCP sign-in of local accounts).
 gen STROMA_MCP_MAS_SECRET "$(openssl rand -hex 32)"
+# stroma-13: the seed of Stroma's transfer key (Ed25519: signs its packages and receipts).
+gen STROMA_TRANSFER_KEY "$(openssl rand -hex 32)"
 for a in $ACCOUNTS; do
   u=${a%%:*}; gen "PASSWORD_${u^^}" "$(openssl rand -base64 24 | tr -dc 'A-Za-z0-9' | cut -c1-20)"
 done
@@ -47,6 +49,13 @@ load_secrets
 [ -s "$RUN/synapse/signing.key" ] || echo "ed25519 a_$(openssl rand -hex 2) $(openssl rand 32 | base64 | tr -d '=\n')" > "$RUN/synapse/signing.key"
 [ -s "$RUN/mas/signing.key" ] || openssl genrsa -out "$RUN/mas/signing.key" 2048 2>/dev/null
 
+# Federation (stroma-13): off unless the conf names peers (STROMA_FEDERATION_PEERS, space-separated server names).
+if [ -n "${STROMA_FEDERATION_PEERS:-}" ]; then
+  export SYNAPSE_LISTENER_RESOURCES="client, openid, federation" SYNAPSE_SERVE_WELLKNOWN=true
+  export SYNAPSE_FEDERATION_WHITELIST="[$(printf '"%s", ' "$STROMA_BENCH_DOMAIN" $STROMA_FEDERATION_PEERS | sed 's/, $//')]"
+else
+  export SYNAPSE_LISTENER_RESOURCES="client, openid" SYNAPSE_SERVE_WELLKNOWN=false SYNAPSE_FEDERATION_WHITELIST="[]"
+fi
 R="python3 $B/scripts/render.py"
 $R "$B/config/synapse.yaml.in" "$RUN/synapse/homeserver.yaml" 640 0 991
 install -m 640 -o 0 -g 991 "$B/config/synapse-log.yaml" "$RUN/synapse/log.yaml"
@@ -91,6 +100,7 @@ secret_file capability_echo_signing "$CAPABILITY_ECHO_SIGNING"
 secret_file capability_echo_oauth "$CAPABILITY_ECHO_OAUTH"
 secret_file capability_tickets_signing "$CAPABILITY_TICKETS_SIGNING"
 secret_file mcp_mas_secret "$STROMA_MCP_MAS_SECRET"
+secret_file transfer_key "$STROMA_TRANSFER_KEY"
 # The capabilities' own copies (their containers run as root, read-only mounts).
 install -d -m 700 "$RUN/capabilities" "$RUN/capabilities/mail" "$RUN/capabilities/echo" "$RUN/capabilities/tickets" \
   "$H/data/capability-send-email" "$H/data/capability-tickets"
@@ -107,6 +117,12 @@ link_pkg "$SRC/bench/series" ../../../../sdk sdk
 
 # The daemon's image, built here from the copied repository (never on a developer machine).
 SHA=$(cat "$SRC/.source-sha" 2>/dev/null || echo unknown)
+# A bench that shares another's image (STROMA_BENCH_IMAGE_FROM, stroma2.conf: the second server of the TRANSFER series)
+# takes it when it was built from the same source: one Rust build for both.
+FROM_IMAGE=stroma-daemon:${STROMA_BENCH_IMAGE_FROM:-}
+if [ -n "${STROMA_BENCH_IMAGE_FROM:-}" ] && [ "$SHA" != unknown ]    && [ "$(docker image inspect "$FROM_IMAGE" --format '{{index .Config.Labels "stroma.source"}}' 2>/dev/null)" = "$SHA" ]; then
+  docker tag "$FROM_IMAGE" "$IMAGE"
+fi
 if [ "$(docker image inspect "$IMAGE" --format '{{index .Config.Labels "stroma.source"}}' 2>/dev/null)" != "$SHA" ] || [ "$SHA" = unknown ]; then
   echo "building $IMAGE from $SHA"
   # One image build at a time on the server (each bench builds its own image; two Rust builds at once would not fit in

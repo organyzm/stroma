@@ -151,6 +151,8 @@ Next to the daemon, without signing in:
   daemon loads it, writes a signing secret if the file does not exist (owner only) and prints the
   `[[capabilities.services]]` entry to add (the daemon loads manifests from files: restart it). Enabling the capability
   on a space is then `stroma enable`.
+- `stroma export --config <daemon.toml> --node <ref> --as <@owner> --out <package.json | ->` and `stroma transfer
+  keygen|key|list|history|receipt|close|rollback|purge`: a branch moved to another Stroma ([transfer.md](transfer.md)).
 - `stroma rebuild --config <daemon.toml> [--fix]`: recomputes what Postgres derives and compares: the ancestors table
   from the edges, and the OpenFGA tuples when OpenFGA is configured (as `stroma authz compare`); `--fix` writes the
   difference (the tables locked meanwhile). One JSON report; exit 0 when nothing differs (or once fixed).
