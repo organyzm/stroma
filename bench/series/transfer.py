@@ -142,8 +142,8 @@ def main():
                                                              "account": {"smtp_url": SECRET}})
         s_echo, out_echo = alice.call("capability.enable", {"node": project, "capability": "echo"})
         org_room, team_room, project_room = (g.room_of(alice, n) for n in (org, team, project))
-        g.accept(alice, org_room)
-        g.accept(alice, team_room)
+        for room in (org_room, team_room, project_room):
+            g.accept(alice, room)
         hello = "Before the transfer %s" % RUN
         sent = alice.send(org_room, hello)
         keys = {n: g.node(alice, n).get("key") for n in (org, team, project, folder)}
@@ -218,6 +218,7 @@ def main():
                              stdin=package)
         rep = parse(out)
         written = (rep.get("import") or {}).get("written")
+        cap_import = rep.get("capability_data")
         same = two.sql("SELECT count(*) FROM nodes WHERE key = ANY(ARRAY[%s])" % ",".join(b.q(k) for k in keys.values()))
         recorded = two.sql("SELECT state FROM transfers WHERE package_id = %s" % b.q(pkg.get("id", "")))
         rc2, out2, _ = two.cli("import", "--config", "/config/stroma.toml", "--file", "-", "--trust", k1, "--apply",
@@ -259,7 +260,7 @@ def main():
         check("T10", "receipt (server 2) and close (server 1): a tombstone in each old room pointing to its new room",
               rc == 0 and rc2 == 0 and closed.get("tombstones") == 3 and stones[org_room] == new[org_key]
               and stones[team_room] == new[keys[team]] and stones[project_room] == new[keys[project]],
-              (rc, receipt[:200], err_r[:200], rc2, out2[:300], stones))
+              (rc, rc2, closed.get("tombstones"), stones, new, err_r[:100], out2[:100]))
 
         # T11: history readable.
         s, msgs = alice.mx("GET", "/rooms/%s/messages?dir=b&limit=50" % g.enc(org_room))
@@ -272,7 +273,7 @@ def main():
               "at server 2 received the project's data",
               hello in bodies and isinstance(hist, list) and any(h.get("action") == "space.create" for h in hist)
               and len(got) == 1 and got[0].get("data", {}).get("marker") == "echo:" + keys[project],
-              (s, bodies[:5], str(hist)[:200], s_e, got))
+              (hello in bodies, len(hist) if isinstance(hist, list) else hist, s_e, got, cap_import))
 
         # T12: the old branch is read-only.
         s_msg = alice.send(team_room, "After the transfer %s" % RUN)
