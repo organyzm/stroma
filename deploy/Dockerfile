@@ -10,9 +10,13 @@ ARG CARGO_BUILD_JOBS=2
 ENV CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS} CARGO_TERM_COLOR=never CARGO_INCREMENTAL=0
 WORKDIR /src
 COPY . .
+# The target cache is shared by every build of the host (two benches, several branches): the sources of the workspace
+# are touched first, so that cargo never takes the artifacts another source left there for fresh (a git archive gives
+# every file its commit's time, older than artifacts built since from another branch).
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
-    cargo build --release --locked -p stroma-daemon -p stroma-cli \
+    find crates -type f -exec touch {} + \
+ && cargo build --release --locked -p stroma-daemon -p stroma-cli \
  && install -D -m 755 target/release/stroma-daemon /out/stroma-daemon \
  && install -D -m 755 target/release/stroma /out/stroma
 

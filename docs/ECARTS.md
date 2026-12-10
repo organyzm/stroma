@@ -488,3 +488,8 @@ before any code. Each line: what changed, why, and where it is decided.
   people decide; the proposer learns nothing of it but "held".
 - Bench: `bench.password(user)` reads a newcomer's password too (devices.py newcomer), so a developer's series may run
   a newcomer's device (Organyzm's ACTIONS: Léa accepts from hers).
+- **The image build touches the workspace's sources first** (deploy/Dockerfile): the cargo target cache of the build
+  host is shared by every branch and both benches, and a git archive dates each file at its commit; a branch committed
+  before another branch's build found that branch's artifacts fresh and failed to compile (fields `from_parents`,
+  `link` "not found": the crates of the other branch). The workspace's crates are compiled again at each build, the
+  dependencies stay cached.
