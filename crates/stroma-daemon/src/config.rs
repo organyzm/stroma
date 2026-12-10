@@ -88,6 +88,8 @@ struct RawConfig {
     #[serde(default)]
     transfer: RawTransfer,
     #[serde(default)]
+    remote: RawRemote,
+    #[serde(default)]
     log: LogConfig,
 }
 
@@ -99,6 +101,14 @@ struct RawTransfer {
     #[serde(default)]
     trusted_keys: Vec<String>,
     retention_days: Option<u32>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawRemote {
+    refresh_secs: Option<u64>,
+    stale_after_secs: Option<u64>,
+    timeout_secs: Option<u64>,
 }
 
 /// Transfers of a branch to another Stroma (stroma-13, docs/transfer.md).
@@ -725,6 +735,9 @@ pub struct Config {
     pub mcp: McpConfig,
     pub invitations: InvitationsConfig,
     pub transfer: TransferConfig,
+    /// Remote nodes (stroma-13 part B, docs/remote.md): how often a child asks
+    /// its remote parent for the roles, and when they are withdrawn.
+    pub remote: crate::remote::RemoteSettings,
     pub log: LogConfig,
 }
 
@@ -1200,6 +1213,22 @@ impl Config {
                         .collect(),
                     retention_days: t.retention_days.unwrap_or(30),
                 }
+            },
+            remote: {
+                let r = raw.remote;
+                let d = crate::remote::RemoteSettings::default();
+                let s = crate::remote::RemoteSettings {
+                    refresh_secs: r.refresh_secs.unwrap_or(d.refresh_secs),
+                    stale_after_secs: r.stale_after_secs.unwrap_or(d.stale_after_secs),
+                    timeout_secs: r.timeout_secs.unwrap_or(d.timeout_secs),
+                };
+                if s.refresh_secs == 0 || s.timeout_secs == 0 {
+                    return err("remote.refresh_secs and remote.timeout_secs are at least 1");
+                }
+                if s.stale_after_secs <= s.refresh_secs {
+                    return err("remote.stale_after_secs must be longer than remote.refresh_secs");
+                }
+                s
             },
             log: raw.log,
         })

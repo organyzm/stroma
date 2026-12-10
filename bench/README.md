@@ -367,9 +367,25 @@ below its organisation (Alice's role brought onto it): writable again; **T14** p
 `--now`: mail's account erased at the source; **T15** `stroma rebuild` at server 2: 0 differences. Result in
 `<home>/state/transfer-last.json`. Not part of `--series all` (it needs the second server).
 
+## REMOTE series (`series/remote.py`, stroma-13 part B): a parent held by the other server
+
+On the same two servers as the TRANSFER series (deploy both first), with `[remote] refresh_secs = 5` and
+`stale_after_secs = 30` (`config/stroma.toml.in`): `bench/run.sh --series remote`. **R1** the two servers and their
+keys, the bench's `[remote]` settings; **R2** the servers of an organisation: refused to Bob (member), Alice (owner)
+lists server 2, published in the organisation's room; **R3** offers refused: by Bob, to a server not listed; **R4**
+Alice's offer of a child of the team (signed by server 1), refused at server 2 when changed or not trusted; **R5**
+accepted at server 2 (a new team below the remote team), the link active on both sides; **R6** Bob (member of the team
+on server 1) contributes to the child at server 2, is invited to its room over federation and joins it, Dan has no
+right there; **R7** Dan made guest at server 1 sees the child within the delay, revoked he does not; **R8** a team of
+server 2 moved below the remote team (refused to Bob, done for Alice); **R9** server 1's Stroma stopped: an acceptance
+then is `parent_unreachable`, nothing written; Bob refused on the child past the threshold and out of its room; back
+when it restarts; **R10** the link removed at server 1 (declared on one side only): Bob refused at the next pass;
+**R11** an offer withdrawn before it is accepted: `refused_by_parent`, nothing written; **R12** `stroma rebuild` at
+server 2, `stroma remote list` on both sides. Result in `<home>/state/remote-last.json`. Not part of `--series all`.
+
 ## One server, ready for more
 
-Apart from the TRANSFER series (above), the bench runs one homeserver per bench and tests neither federation nor
+Apart from the TRANSFER and REMOTE series (above), the bench runs one homeserver per bench and tests neither federation nor
 encryption. Nothing assumes it:
 names come from `bench.conf` (a second bench is another copy with another name, domain, home, ports and lock:
 `oz-stroma.conf`),

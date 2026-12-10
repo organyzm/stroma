@@ -161,6 +161,29 @@ async fn serve(config: Config) -> std::io::Result<()> {
         .with_kinds(Arc::new(kinds.clone())),
     );
     tracing::info!(model = %authz.model().name, openfga = authz.fga().is_some(), "authorization model loaded");
+    // Remote nodes (stroma-13 part B): the routes the other Stroma calls, and the worker that asks remote parents.
+    let transfer_key = match &config.transfer.signing_key {
+        Some(s) => Some(Arc::new(
+            stroma_daemon::transfer::TransferKey::from_seed_hex(s.expose())
+                .map_err(std::io::Error::other)?,
+        )),
+        None => None,
+    };
+    let remote = Arc::new(stroma_daemon::remote::Remote {
+        store: PgStore::from_pool(db.clone()),
+        matrix: matrix.clone(),
+        model: Arc::new(authz.model().clone()),
+        kinds: (*stroma_graph::ports::kinds::KindSource::kind_set(&kinds)).clone(),
+        key: transfer_key,
+        trusted: config.transfer.trusted_keys.clone(),
+        server_name: config.matrix.server_name.clone(),
+        public_url: config.api.public_url.clone(),
+        settings: config.remote,
+        peer: Arc::new(
+            stroma_daemon::remote::HttpPeer::new(Duration::from_secs(config.remote.timeout_secs))
+                .map_err(std::io::Error::other)?,
+        ),
+    });
     let requests = config.requests.as_ref().map(|r| {
         (
             wiring::RequestsWiring {
@@ -309,14 +332,25 @@ async fn serve(config: Config) -> std::io::Result<()> {
             relay: relay_every,
         },
     );
+    let remote_task = remote
+        .key
+        .is_some()
+        .then(|| tokio::spawn(stroma_daemon::remote::run(remote.clone())));
     let listener = tokio::net::TcpListener::bind(&bind).await?;
     axum::serve(
         listener,
-        wiring::router_with(state, Some(wake), assembled.api.clone()),
+        wiring::router_with(
+            state,
+            Some(wake),
+            assembled
+                .api
+                .clone()
+                .merge(stroma_daemon::remote::router(remote)),
+        ),
     )
     .with_graceful_shutdown(shutdown_signal())
     .await?;
-    for t in tasks.into_iter().chain(device_task) {
+    for t in tasks.into_iter().chain(device_task).chain(remote_task) {
         t.abort();
     }
     tracing::info!("stopped");

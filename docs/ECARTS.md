@@ -450,3 +450,24 @@ before any code. Each line: what changed, why, and where it is decided.
   readable). Erasing a room's history is the homeserver's admin API.
 - **Bench**: a second server (`bench/stroma2.conf`) federated with the Stroma bench only, for the TRANSFER series: the
   one exception to "no federation tested" (decision of 2026-12-08).
+
+## stroma-13 (remote nodes, part B, 2026-12-10)
+
+- **The operator drives each side for a person** (`stroma remote servers|offer|accept|unlink --as`), as for the
+  transfer (D166 (a)): the list of servers is not yet written from the owner's verified device (brief: "demande signée de
+  la propriétaire + confirmation"), nor are offers actions of the write path. Each side checks the person's rights on
+  what it holds (owner of the root, of the parent, of the node moved).
+- **The roles that come down are written on the child node** (`role_grants` rows marked `remote:<link>`), not
+  evaluated across servers at each decision: the same decisions, tuples and room invitations as a local role, with a
+  delay bounded by `[remote] refresh_secs`; withdrawn past `stale_after_secs` without a valid answer, or at once when the
+  parent refuses. A role given locally on the child wins over the one that comes down (even a weaker one).
+- **Trust per server** is the transfer key of each Stroma: the parent checks the key the organisation's owner listed
+  for that server, the child the key it trusts for the parent's offers (`[transfer] trusted_keys`, `--trust`). The
+  Matrix server signing keys are not used.
+- **Not carried across**: the parent's visibility (internal/public), the space hierarchy (`m.space.child` across
+  servers), several remote parents, moving a remote child back below a local parent, a child's unlink told to the
+  parent. Organisation-wide things of the brief (AI, keys, instances, search, "en région") are out of this item.
+- **No new crate**: the fiche named `stroma-interop`; the code lives in the daemon (`remote.rs`, next to `transfer.rs`)
+  and its CLI, which already hold the transfer keys and the database.
+- **Bench**: the REMOTE series runs on the two-server bench of the TRANSFER series (bench/stroma2.conf), with
+  `[remote] refresh_secs = 5`, `stale_after_secs = 30`; not part of `--series all` nor of the nightly pass.

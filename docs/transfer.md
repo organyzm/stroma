@@ -109,4 +109,4 @@ signs receipts.
 - The accounts travel by field names only (to set again); sealing them for the destination's key is a later option.
 - A node of several parents keeps only its parents inside the branch (`parents_dropped` in the export's report).
 - Nodes linked to another Stroma (a parent kept on the source while its child moves) are not part of a transfer:
-  that is the next work item (remote nodes).
+  link them instead ([remote.md](remote.md)).

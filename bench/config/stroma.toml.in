@@ -105,6 +105,14 @@ ttl_days = 14
 signing_key_file = "/config/transfer_key"
 retention_days = 30
 
+# Remote nodes (stroma-13 part B, REMOTE series): a child asks its remote parent for the roles every 5 s; without a valid
+# answer for 30 s, the roles that came from it are withdrawn (defaults: 30 s and 300 s). The transfer key above signs
+# the offers, confirmations and requests; the other server's key is given on the command line (--trust) or listed by
+# the organisation's owner (stroma remote servers).
+[remote]
+refresh_secs = 5
+stale_after_secs = 30
+
 [graph]
 kinds = "organyzm"
 reconcile_interval_secs = 300

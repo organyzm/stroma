@@ -3778,6 +3778,7 @@ dependencies = [
  "http-body-util",
  "reqwest",
  "ring",
+ "rustls",
  "serde",
  "serde_json",
  "sqlx",

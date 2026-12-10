@@ -28,6 +28,14 @@ may change formats, always with a migration and a note here.
   `node_predecessors`); `stroma.import.v1` nodes may name a `predecessor` room. Docs: [transfer.md](docs/transfer.md).
 - **Bench**: a second server (`bench/stroma2.conf`), federated with the Stroma bench only
   (`STROMA_FEDERATION_PEERS`), and the TRANSFER series.
+- **Remote nodes** (stroma-13 part B): a node whose parent is held by another Stroma. `stroma remote servers` (the
+  servers of an organisation, by an owner of its root, published in its room), `stroma remote offer` (the parent's
+  half, by an owner of the parent, signed), `stroma remote accept` (the child's half: a new node, or one moved, written
+  once the parent confirmed; statuses `done`, `refused`, `refused_by_parent`, `parent_unreachable`, `child_failed`),
+  `list`, `unlink`, `sync`. The daemon serves `POST /_stroma/remote/v1/roles` and `/confirm` (signed requests) and asks
+  each remote parent every `[remote] refresh_secs` for the roles that come down, applied on the child, withdrawn past
+  `stale_after_secs` or when the parent refuses. Migration `0020` (`remote_servers`, `remote_links`). Docs:
+  [remote.md](docs/remote.md). Bench: the REMOTE series (two servers).
 
 - **Bench**: a developer's model, tests and settings on the bench without copying it (`bench/run.sh --overlay`), and the
   MODEL series that plays a model's tests on the live daemon (Postgres through `GET /can`, OpenFGA asked directly,
