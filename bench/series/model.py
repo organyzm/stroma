@@ -169,10 +169,6 @@ class Plan:
 
 
 def main():
-    if not os.path.exists(TESTS):
-        print("no bench/config/model.tests.yaml in the deployed copy (a developer's overlay brings it): nothing to run")
-        print("RESUME MODEL: 0/0 ok")
-        return 0
     t = yaml.safe_load(open(TESTS, encoding="utf-8"))
     model = yaml.safe_load(open(MODEL, encoding="utf-8"))
     check("M0", "the tests are those of the model the daemon runs (%s)" % model.get("name"),
@@ -254,6 +250,12 @@ def main():
 
 
 if __name__ == "__main__":
+    if not os.path.exists(TESTS):
+        # Nothing to test is not a pass: said once, exit 2 (bench/run.sh --series all and bench/night.sh leave MODEL
+        # out where no tests exist, and say so)
+        print("no bench/config/model.tests.yaml in the deployed copy (a developer's overlay brings it): nothing to run")
+        print("RESUME MODEL: not run (no tests)", flush=True)
+        sys.exit(2)
     try:
         main()
     finally:
