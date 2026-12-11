@@ -332,11 +332,12 @@ async function ensureVerified(c, roomId) {
   return { already: false, sas: await sas(c, roomId) };
 }
 // The first message of a device signed a moment ago may be refused (device_unsigned): a harmless request until one passes
-// (the tree of the run only: Alice sees every tree the series made).
+// (!help, a read every signed-in person may launch: reading a space is checked like any action since stroma-15, and an
+// agent or a guest of another run would be refused there).
 async function warm(c, roomId) {
   let last = null;
   for (let i = 0; i < 4; i++) {
-    last = (await ask(c, roomId, PLAN.root ? "tree " + PLAN.root : "tree")).answer;
+    last = (await ask(c, roomId, "help")).answer;
     if (last?.status === "read") return last;
     await sleep(2000);
   }
