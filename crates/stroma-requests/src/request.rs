@@ -377,10 +377,12 @@ impl Processor {
         }
         let answer = self.run(msg, ev, &request_id, &action, input).await;
         let f = Finished {
-            status: answer.response["status"]
-                .as_str()
-                .unwrap_or("failed")
-                .to_owned(),
+            // A read is a call that went through (request_log knows done, not read).
+            status: match answer.response["status"].as_str().unwrap_or("failed") {
+                "read" => "done",
+                s => s,
+            }
+            .to_owned(),
             code: answer.response["code"].as_str().map(str::to_owned),
             reason: answer.response["reason"].as_str().map(str::to_owned),
             call_id: answer.response["call_id"].as_str().map(str::to_owned),
