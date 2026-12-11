@@ -20,210 +20,210 @@
    "tickets_stats"
   ],
   "opened": {
-   "call_id": "01a264e1-1916-753f-aaf7-b664ecd486ae",
+   "call_id": "01a26529-6d85-722d-82a6-6ddb5ea75cc0",
    "changes": [],
-   "node": "website-redesign~xv2mt0",
+   "node": "website-redesign~30f7bw",
    "on_behalf_of": "@tom:stroma.build.organyzm.me",
    "output": {
-    "in": "website-redesign~xv2mt0",
+    "in": "website-redesign~30f7bw",
     "opened_by": "@tom:stroma.build.organyzm.me",
-    "ticket": "draft-the-homepage-copy~hdg6nr",
+    "ticket": "draft-the-homepage-copy~kmggdk",
     "title": "Draft the homepage copy"
    },
    "status": "done"
   },
   "held": {
-   "call_id": "01a264e1-1966-77ad-931e-85308561c68f",
+   "call_id": "01a26529-6dc7-72f2-a7bb-265686581318",
    "next": "held: it runs once the person approves from their own device; follow it with get_call (wait_seconds)",
    "on_behalf_of": "@tom:stroma.build.organyzm.me",
    "reason": "outside what @tom:stroma.build.organyzm.me delegated to @claude:stroma.build.organyzm.me: waiting for @tom:stroma.build.organyzm.me to approve it (asked by an agent)",
    "status": "held"
   },
   "refused": {
-   "call_id": "01a264e1-197e-74dd-8e2a-6018bba0a79e",
+   "call_id": "01a26529-6dd6-770d-8825-0b129497f72f",
    "code": "refused",
-   "error": "refused: @tom:stroma.build.organyzm.me has member on Website redesign (here); grant needs owner (node: website-redesign~xv2mt0)",
+   "error": "refused: @tom:stroma.build.organyzm.me has member on Website redesign (here); grant needs owner (node: website-redesign~30f7bw)",
    "on_behalf_of": "@tom:stroma.build.organyzm.me",
    "status": "refused"
   }
  },
  "ids": {
-  "acme": "acme-studio~st06sk",
-  "clients": "clients~tkv2h9",
-  "bakery": "dupont-bakery~pqta7z",
-  "redesign": "website-redesign~xv2mt0",
-  "homepage": "homepage~a1bbeh",
-  "copy": "write-copy~jk1xdt",
-  "shop": "online-shop~442t3d"
+  "acme": "acme-studio~3qmpna",
+  "clients": "clients~jz7xek",
+  "bakery": "dupont-bakery~df6d7p",
+  "redesign": "website-redesign~30f7bw",
+  "homepage": "homepage~a48hq5",
+  "copy": "write-copy~02jhf0",
+  "shop": "online-shop~sbyyg5"
  },
  "shots": {
   "forge-emoji-element": {
    "account": "@lea:stroma.build.organyzm.me",
    "client": "Element Web 1.12.36",
    "screen": "Element Web: Lea verifies Stroma by emojis, from the member Stroma of her command center",
-   "at": "2026-12-11T11:27:15.796Z"
+   "at": "2026-12-11T12:44:36.623Z"
   },
   "forge-emoji-page": {
    "account": null,
    "client": "Chromium, Stroma's verification page",
    "screen": "Stroma's verification page (/_stroma/verify, served by Stroma over HTTPS, not Element): the same emojis",
-   "at": "2026-12-11T11:27:17.343Z"
+   "at": "2026-12-11T12:44:38.183Z"
   },
   "forge-verified": {
    "account": "@lea:stroma.build.organyzm.me",
    "client": "Element Web 1.12.36",
    "screen": "Element Web: Lea's command center with Stroma, after the verification",
-   "at": "2026-12-11T11:28:02.110Z"
+   "at": "2026-12-11T12:45:31.769Z"
   },
   "forge-device-confirm": {
    "account": "@lea:stroma.build.organyzm.me",
    "client": "Element Web 1.12.36",
    "screen": "Element Web: Lea's Impulse room: a change asked through the API waits for her own device; she replies approve and it runs",
-   "at": "2026-12-11T11:28:09.644Z"
+   "at": "2026-12-11T12:45:39.147Z"
   },
   "center-lea": {
    "account": "@lea:stroma.build.organyzm.me",
    "client": "Element Web 1.12.36",
    "screen": "Element Web: Lea's command center, the encrypted room with Stroma: the Tree and Actions widgets pinned above her conversation with Stroma",
-   "at": "2026-12-11T11:28:35.363Z"
+   "at": "2026-12-11T12:46:11.024Z"
   },
   "form-thread": {
    "account": "@lea:stroma.build.organyzm.me",
    "client": "Element Web 1.12.36",
    "screen": "Element Web: Lea writes !create alone in her command center; Stroma asks what is missing in a thread, one question at a time, then the recap with its poll",
-   "at": "2026-12-11T11:29:00.085Z"
+   "at": "2026-12-11T12:46:46.871Z"
   },
   "form-widget": {
    "account": "@lea:stroma.build.organyzm.me",
    "client": "Element Web 1.12.36",
    "screen": "Element Web: the Actions widget of Lea's command center: the form of !rename built from the action's input (a space among hers, the new name)",
-   "at": "2026-12-11T11:29:25.928Z"
+   "at": "2026-12-11T12:47:12.880Z"
   },
   "nesting-element": {
    "account": "@lea:stroma.build.organyzm.me",
    "client": "Element Web 1.12.36",
    "screen": "Element Web: Lea's space panel, the spaces of Acme Studio nested, and the Write copy room with the Tree widget",
-   "at": "2026-12-11T11:30:12.003Z"
+   "at": "2026-12-11T12:47:58.984Z"
   },
   "nesting-tree-command": {
    "account": "@lea:stroma.build.organyzm.me",
    "client": "Element Web 1.12.36",
    "screen": "Element Web: Lea's command center, !tree: every space with its stable ID",
-   "at": "2026-12-11T11:30:28.707Z"
+   "at": "2026-12-11T12:48:20.260Z"
   },
   "permissions-tom": {
    "account": "@tom:stroma.build.organyzm.me",
    "client": "Element Web 1.12.36",
    "screen": "Element Web: Tom (member of Website redesign) in his command center: the E-mail widget lets him ask to send from the spaces he works in",
-   "at": "2026-12-11T11:30:51.974Z"
+   "at": "2026-12-11T12:48:43.618Z"
   },
   "permissions-dupont": {
    "account": "@dupont:stroma.build.organyzm.me",
    "client": "Element Web 1.12.36",
    "screen": "Element Web: Ms Dupont (guest of Homepage) in her command center: the E-mail widget is read-only for her, with Request access",
-   "at": "2026-12-11T11:31:21.630Z"
+   "at": "2026-12-11T12:49:30.069Z"
   },
   "approval-tom-asks": {
    "account": "@tom:stroma.build.organyzm.me",
    "client": "Element Web 1.12.36",
    "screen": "Element Web: Tom asks mail.send from his command center; it waits for an owner",
-   "at": "2026-12-11T11:31:36.825Z"
+   "at": "2026-12-11T12:49:45.595Z"
   },
   "impulse-lea": {
    "account": "@lea:stroma.build.organyzm.me",
    "client": "Element Web 1.12.36",
    "screen": "Element Web: Impulse, Lea's second room with Stroma: the approvals asked of her and her news (a role received), each request followed by its poll",
-   "at": "2026-12-11T11:31:43.951Z"
+   "at": "2026-12-11T12:49:57.978Z"
   },
   "approval-lea-asked": {
    "account": "@lea:stroma.build.organyzm.me",
    "client": "Element Web 1.12.36",
    "screen": "Element Web: Lea's Impulse room: Stroma asks her to approve Tom's mail.send, by a reply or by the poll that follows",
-   "at": "2026-12-11T11:31:45.544Z"
+   "at": "2026-12-11T12:50:00.194Z"
   },
   "approval-lea-approved": {
    "account": "@lea:stroma.build.organyzm.me",
    "client": "Element Web 1.12.36",
    "screen": "Element Web: Lea replies approve from her verified device; the e-mail leaves",
-   "at": "2026-12-11T11:31:52.946Z"
+   "at": "2026-12-11T12:50:20.658Z"
   },
   "approval-tom-done": {
    "account": "@tom:stroma.build.organyzm.me",
    "client": "Element Web 1.12.36",
    "screen": "Element Web: Tom's Impulse room: told that it ran, approved by Lea",
-   "at": "2026-12-11T11:31:59.578Z"
+   "at": "2026-12-11T12:50:29.035Z"
   },
   "actions-journal": {
    "account": "@lea:stroma.build.organyzm.me",
    "client": "Element Web 1.12.36",
    "screen": "Element Web: the Write copy room: Stroma's journal lines (who, which action, the outcome, from which device)",
-   "at": "2026-12-11T11:32:03.683Z"
+   "at": "2026-12-11T12:50:33.202Z"
   },
   "approval-mailpit": {
    "account": null,
    "client": "Chromium, Mailpit (bench)",
    "screen": "Mailpit, the bench's mail catcher: the e-mail that left after Lea's approval",
-   "at": "2026-12-11T11:32:13.630Z"
+   "at": "2026-12-11T12:50:49.632Z"
   },
   "moves-command": {
    "account": "@lea:stroma.build.organyzm.me",
    "client": "Element Web 1.12.36",
    "screen": "Element Web: Lea moves Homepage under Online shop from her command center",
-   "at": "2026-12-11T11:32:28.988Z"
+   "at": "2026-12-11T12:51:12.818Z"
   },
   "moves-after-lea": {
    "account": "@lea:stroma.build.organyzm.me",
    "client": "Element Web 1.12.36",
    "screen": "Element Web: Lea's space panel after the move: Homepage and Write copy now under Online shop, same rooms",
-   "at": "2026-12-11T11:32:39.099Z"
+   "at": "2026-12-11T12:51:23.036Z"
   },
   "moves-tree-after": {
    "account": "@lea:stroma.build.organyzm.me",
    "client": "Element Web 1.12.36",
    "screen": "Element Web: !tree after the move: the same stable IDs",
-   "at": "2026-12-11T11:32:54.322Z"
+   "at": "2026-12-11T12:51:44.452Z"
   },
   "moves-after-tom": {
    "account": "@tom:stroma.build.organyzm.me",
    "client": "Element Web 1.12.36",
    "screen": "Element Web: Tom after the move: his role came from Website redesign; Stroma removed him from Write copy, and Homepage left his space panel",
-   "at": "2026-12-11T11:33:06.371Z"
+   "at": "2026-12-11T12:51:56.518Z"
   },
   "moves-after-dupont": {
    "account": "@dupont:stroma.build.organyzm.me",
    "client": "Element Web 1.12.36",
    "screen": "Element Web: Ms Dupont after the move: her role was given on Homepage itself, she keeps it",
-   "at": "2026-12-11T11:33:13.937Z"
+   "at": "2026-12-11T12:52:13.420Z"
   },
   "agents-delegate-ask": {
    "account": "@tom:stroma.build.organyzm.me",
    "client": "Element Web 1.12.36",
    "screen": "Element Web: Tom's Impulse room: his delegation to Claude, asked through the API, waits for his own device",
-   "at": "2026-12-11T11:33:18.358Z"
+   "at": "2026-12-11T12:52:18.017Z"
   },
   "agents-delegate": {
    "account": "@tom:stroma.build.organyzm.me",
    "client": "Element Web 1.12.36",
    "screen": "Element Web: Tom approves from his verified device: Claude may call tickets.* and space.create on Website redesign for 8 hours",
-   "at": "2026-12-11T11:33:23.227Z"
+   "at": "2026-12-11T12:52:23.438Z"
   },
   "agents-held": {
    "account": "@tom:stroma.build.organyzm.me",
    "client": "Element Web 1.12.36",
    "screen": "Element Web: Claude asked an action Tom did not delegate (open the task's room): it waits for Tom, in his Impulse room",
-   "at": "2026-12-11T11:33:32.103Z"
+   "at": "2026-12-11T12:52:30.811Z"
   },
   "agents-room": {
    "account": "@tom:stroma.build.organyzm.me",
    "client": "Element Web 1.12.36",
    "screen": "Element Web: the task Claude opened for Tom (in the Tree widget, under Website redesign); its room exists once Tom approved",
-   "at": "2026-12-11T11:34:00.192Z"
+   "at": "2026-12-11T12:53:04.220Z"
   },
   "anyclient-narrow": {
    "account": "@tom:stroma.build.organyzm.me",
    "client": "Element Web 1.12.36",
    "screen": "Element Web in a 390 px wide window: Tom's command center",
-   "at": "2026-12-11T11:34:15.475Z"
+   "at": "2026-12-11T12:53:26.033Z"
   }
  }
 }

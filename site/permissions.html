@@ -22,7 +22,7 @@
 <section><h2>The code behind it</h2><pre><code>await s.roles.grant(redesign, &quot;@tom:acme.example&quot;, &quot;member&quot;);
 await s.roles.grant(homepage, &quot;@dupont:bakery.fr&quot;, &quot;guest&quot;);
 <span class="c">
-# stroma can @dupont:bakery.fr contribute write-copy~jk1xdt</span>
+# stroma can @dupont:bakery.fr contribute write-copy~02jhf0</span>
 no: @dupont:bakery.fr has guest on Homepage (1 level above); contribute needs member or owner</code></pre><p>The default model (<a href="https://github.com/organyzm/stroma/blob/main/models/default.yaml">models/default.yaml</a>): <code>owner</code> includes <code>member</code>, which includes <code>guest</code>; <code>view</code> for guests, <code>contribute</code> for members, <code>manage</code> and <code>approve</code> for owners. Your model <code>extends: stroma/default</code>.</p></section><nav class="pager" aria-label="Features"><a href="deep-nesting.html"><span>Previous</span>Deep nesting</a><a class="next" href="actions.html"><span>Next</span>Actions</a></nav></div>
 </main>
 <footer class="foot"><div class="wrap">
