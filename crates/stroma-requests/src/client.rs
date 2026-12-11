@@ -981,6 +981,14 @@ impl DeviceClient {
             );
         }
         tracing::info!(user, flow = %id, "verification requested");
+        // A device of the person that Stroma's device does not know yet (it signed
+        // in after their command center was made): its keys asked first, so that the
+        // encrypted events of the verification reach it.
+        let _ = self
+            .client
+            .encryption()
+            .request_user_identity(req.other_user_id())
+            .await;
         if let Err(e) = req.accept().await {
             tracing::warn!(flow = %id, error = %e, "cannot accept a verification");
             self.set_flow(&id, |f| f.view.state = "cancelled".into());

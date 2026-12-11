@@ -176,7 +176,8 @@ def prepare():
         # W6: the Actions widget is Stroma's; Bob's Impulse room.
         actions_url = actions_w.get("url", "")
         s_aw, _, page_aw = raw("GET", actions_url.split("?")[0]) if actions_url else (0, {}, "")
-        impulse = b.sql("SELECT room_id FROM request_rooms WHERE user_id = %s AND purpose = 'impulse' LIMIT 1" % b.q(bob.id))
+        impulse = b.wait_for(lambda: b.sql("SELECT room_id FROM request_rooms WHERE user_id = %s AND purpose = 'impulse' "
+                                           "LIMIT 1" % b.q(bob.id)), 60, 1)
         check("W6", "the Actions widget is served by Stroma (/_stroma/v0/widgets/action/), Bob has his Impulse room too",
               s_aw == 200 and "./app.js" in page_aw and bool(impulse), {"actions": (s_aw, actions_url), "impulse": impulse})
 

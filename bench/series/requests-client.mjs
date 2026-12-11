@@ -177,14 +177,26 @@ async function structured(c, roomId, key, body, text) {
 }
 
 // SAS started by the person (as Element does), Stroma's emojis read on the verification page.
-async function sas(c, roomId, { confirmOnPage = true, mismatchOnPage = false, waitMs = 0 } = {}) {
+async function sas(c, roomId, opts = {}) {
+  // Stroma's emojis never shown (an encrypted event of the verification this device could not read): once more.
+  for (let attempt = 1; ; attempt++) {
+    const r = await sasOnce(c, roomId, opts);
+    if (r || attempt >= 2) return r ?? { result: "no emojis from Stroma" };
+    await sleep(5000);
+  }
+}
+async function sasOnce(c, roomId, { confirmOnPage = true, mismatchOnPage = false, waitMs = 0 } = {}) {
   const crypto = c.getCrypto();
   const req = await crypto.requestVerificationDM(DEVICE, roomId);
   await until(() => req.phase === VerificationPhase.Ready, "verification ready", 60000);
   const verifier = await req.startVerification("m.sas.v1");
   const shown = new Promise((r) => verifier.once(VerifierEvent.ShowSas, r));
   const done = verifier.verify().then(() => "ok", (e) => "cancelled: " + (e?.message ?? e));
-  const s = await shown;
+  const s = await Promise.race([shown, sleep(75000).then(() => null)]);
+  if (!s) {
+    try { verifier.cancel(new Error("no emojis from Stroma")); } catch {}
+    return null;
+  }
   const mine = s.sas.emoji.map((e) => e[0]).join("");
   const flow = await until(async () => {
     const r = await page("/flows");
