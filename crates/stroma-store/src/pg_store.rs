@@ -495,6 +495,42 @@ impl GraphTx for PgTx {
         }
     }
 
+    async fn set_predecessor(&mut self, key: &NodeKey, room: &RoomId) -> Result<(), StoreError> {
+        sqlx::query(
+            "INSERT INTO node_predecessors (node, room_id) VALUES ($1, $2)
+             ON CONFLICT (node) DO UPDATE SET room_id = EXCLUDED.room_id",
+        )
+        .bind(key.as_str())
+        .bind(room.as_str())
+        .execute(self.conn())
+        .await
+        .map_err(db_err)?;
+        Ok(())
+    }
+
+    async fn predecessor(&mut self, key: &NodeKey) -> Result<Option<RoomId>, StoreError> {
+        let room: Option<String> =
+            sqlx::query_scalar("SELECT room_id FROM node_predecessors WHERE node = $1")
+                .bind(key.as_str())
+                .fetch_optional(self.conn())
+                .await
+                .map_err(db_err)?;
+        room.map(|r| RoomId::parse(&r).map_err(|e| decode_err("room_id", e)))
+            .transpose()
+    }
+
+    async fn transfer_hold(&mut self, key: &NodeKey) -> Result<Option<String>, StoreError> {
+        sqlx::query_scalar(
+            "SELECT package_id FROM transfers WHERE direction = 'out' AND state IN ('frozen', 'closed', 'purged')
+               AND (root = $1 OR root IN (SELECT ancestor FROM ancestors WHERE node = $1))
+             ORDER BY created_at_ms DESC LIMIT 1",
+        )
+        .bind(key.as_str())
+        .fetch_optional(self.conn())
+        .await
+        .map_err(db_err)
+    }
+
     async fn aliases(&mut self, key: &NodeKey) -> Result<Vec<Alias>, StoreError> {
         let rows: Vec<String> =
             sqlx::query_scalar("SELECT alias FROM node_aliases WHERE key = $1 ORDER BY alias")

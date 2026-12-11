@@ -179,6 +179,11 @@ struct RawManifest {
     subscribe: Vec<String>,
     #[serde(default)]
     calls: Vec<String>,
+    /// The capability carries its own data of a branch from one Stroma to
+    /// another (stroma-13): Stroma calls `<url>/transfer/export` at the
+    /// source and `<url>/transfer/import` at the destination.
+    #[serde(default)]
+    transfer: bool,
     #[serde(default)]
     widget: Option<RawWidget>,
     #[serde(default)]
@@ -230,6 +235,9 @@ pub struct Manifest {
     /// OAuth scopes when the account is per user and connected by OAuth.
     pub oauth_scopes: Option<Vec<String>>,
     pub actions: BTreeMap<String, ActionDecl>,
+    /// Its data of a branch travels with a transfer (`transfer = true`):
+    /// `POST <url>/transfer/export` and `POST <url>/transfer/import`.
+    pub transfer: bool,
 }
 
 fn valid_name(s: &str, max: usize, camel: bool) -> bool {
@@ -392,6 +400,7 @@ impl Manifest {
             calls: raw.calls,
             widget: raw.widget.map(|w| (w.url, w.name)),
             oauth_scopes: raw.oauth.map(|o| o.scopes),
+            transfer: raw.transfer,
             actions,
         })
     }
@@ -784,5 +793,27 @@ maxLength = 200
         assert!(req.as_array().unwrap().iter().any(|v| v == "title"));
         assert!(!req.as_array().unwrap().iter().any(|v| v == "body"));
         assert_eq!(m.actions["tickets.stats"].requires, "view");
+    }
+
+    #[test]
+    fn the_mcp_client_example_loads() {
+        // examples/capabilities/mcp-client: a remote MCP server's tools as a capability; reading private and never
+        // held, writing held for the person when her agent asks.
+        let m = Manifest::from_toml(include_str!(
+            "../../../examples/capabilities/mcp-client/example/capability.toml"
+        ))
+        .unwrap();
+        assert_eq!(m.account, AccountKind::User);
+        assert_eq!(m.oauth_scopes, Some(vec![]));
+        let read = &m.actions["wiki.read"];
+        assert!(read.private_output && read.approval.is_none());
+        let write = &m.actions["wiki.write"];
+        let approval = write.approval.as_ref().unwrap();
+        assert_eq!(
+            (approval.by.as_str(), approval.when.as_deref()),
+            ("self", Some("agent"))
+        );
+        assert!(!write.private_output);
+        assert!(m.actions.contains_key("wiki.tools"));
     }
 }

@@ -172,6 +172,27 @@ pub trait GraphTx: Send + fmt::Debug {
         Ok(Vec::new())
     }
 
+    /// Records the room a transferred node had on the server it comes from:
+    /// its new room names it as predecessor (`stroma.package.v1`).
+    async fn set_predecessor(&mut self, key: &NodeKey, room: &RoomId) -> Result<(), StoreError> {
+        let _ = (key, room);
+        Err(StoreError::Backend(
+            "this store keeps no predecessors".into(),
+        ))
+    }
+    /// The room a transferred node had on the server it comes from.
+    async fn predecessor(&mut self, key: &NodeKey) -> Result<Option<RoomId>, StoreError> {
+        let _ = key;
+        Ok(None)
+    }
+    /// The transfer that holds `key` (itself or an ancestor) on this server:
+    /// a branch exported and frozen, or closed (moved to another server).
+    /// Such a branch stays archived: restoring it is refused.
+    async fn transfer_hold(&mut self, key: &NodeKey) -> Result<Option<String>, StoreError> {
+        let _ = key;
+        Ok(None)
+    }
+
     /// Appends a change to the outbox; returns its sequence number. Sequence
     /// numbers follow commit order.
     async fn append_change(&mut self, change: &Change) -> Result<i64, StoreError>;

@@ -13,7 +13,13 @@ may change formats, always with a migration and a note here.
   add an action from a package (`POST /_stroma/v1/action-packages`; no code runs from a package), served by a capability
   or made of other actions; its widget on `[widgets] origin`. `capability.enable`/`disable` are now `action.enable`/
   `disable` (the former names still work). `capability.toml` may give its actions `command`, `aliases`, `args`,
-  `category`. Migration `0019_received_actions`. See `docs/actions.md`.
+  `category`. Migration `0021_received_actions`. See `docs/actions.md`.
+- **Example**: `examples/capabilities/mcp-client`, the tools of a remote MCP server (Streamable HTTP) as a capability:
+  one generic service (Python, standard library only), a fiche per server (manifest with `<name>.read` private and never
+  held, `<name>.write` held for the person when her agent asks, `<name>.tools`; `mcp.toml` with the frozen list of its
+  tools, class and fingerprint); a tool new or changed on the server is not exposed until an administrator accepts its
+  fingerprint in the installation's settings. Bench: an overlay's capability may connect accounts by OAuth
+  (`[capability.oauth]` of its `config/capabilities.toml`).
 - **API**: `POST /_stroma/v1/can` `{checks: [{permission, node}]}`: several checks for the signed-in person in one
   request (at most 100, the answers in order; a space unknown or hidden answers `code: not_found`); SDK `canMany`
   (D121: one `GET /can` per gesture ran a small deployment's database pool dry).
@@ -29,6 +35,23 @@ may change formats, always with a migration and a note here.
   matrix-sdk-crypto panic ("Session expired"), which ended the approval worker: no solicitation, reminder, expiry nor
   outcome message after that until the daemon restarted. A pass of the approval worker or of the capabilities relay
   that panics is now logged and the next pass runs.
+- **Transfer** (stroma-13): a branch moved to another Stroma. `stroma export` (an owner's branch, a signed package
+  `stroma.package.v1`, the branch frozen), `stroma import` of the package (signature and trusted key checked, then the
+  import path: same keys, new rooms naming their predecessor), `stroma transfer receipt|close` (tombstones in the old
+  rooms), `rollback` within `[transfer] retention_days`, `purge` after it. Capabilities carry their own data with
+  `transfer = true` (`/transfer/export`, `/transfer/import`). Migration `0019` (`transfers`, `transfer_history`,
+  `node_predecessors`); `stroma.import.v1` nodes may name a `predecessor` room. Docs: [transfer.md](docs/transfer.md).
+- **Bench**: a second server (`bench/stroma2.conf`), federated with the Stroma bench only
+  (`STROMA_FEDERATION_PEERS`), and the TRANSFER series.
+- **Remote nodes** (stroma-13 part B): a node whose parent is held by another Stroma. `stroma remote servers` (the
+  servers of an organisation, by an owner of its root, published in its room), `stroma remote offer` (the parent's
+  half, by an owner of the parent, signed), `stroma remote accept` (the child's half: a new node, or one moved, written
+  once the parent confirmed; statuses `done`, `refused`, `refused_by_parent`, `parent_unreachable`, `child_failed`),
+  `list`, `unlink`, `sync`. The daemon serves `POST /_stroma/remote/v1/roles` and `/confirm` (signed requests) and asks
+  each remote parent every `[remote] refresh_secs` for the roles that come down, applied on the child, withdrawn past
+  `stale_after_secs` or when the parent refuses. Migration `0020` (`remote_servers`, `remote_links`). Docs:
+  [remote.md](docs/remote.md). Bench: the REMOTE series (two servers).
+
 - **Bench**: a developer's model, tests and settings on the bench without copying it (`bench/run.sh --overlay`), and the
   MODEL series that plays a model's tests on the live daemon (Postgres through `GET /can`, OpenFGA asked directly,
   actions through the write path); `--deploy --reset` install once.

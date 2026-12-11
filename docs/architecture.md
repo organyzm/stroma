@@ -12,7 +12,7 @@ crates/
                    actions.rs (space.* actions + built-in executor), ports/{store,impacts,kinds}.rs
   stroma-store/    Postgres: migrations 0001_nodes 0002_edges 0003_ancestors 0004_slug_history
                    0005_kindsets 0006_outbox 0007_calls 0008_appservice_inbox 0009_matrix 0010_authz
-                   0011_requests 0012_held_calls 0013_capabilities 0014_calls_by_actor 0015_node_aliases … 0019_received_actions;
+                   0011_requests 0012_held_calls 0013_capabilities 0014_calls_by_actor 0015_node_aliases … 0021_received_actions;
                    pg_store.rs, packages.rs (received actions), ancestors.rs,
                    locks.rs (advisory lock per root), outbox.rs (cursor per subscriber), rebuild.rs (stroma rebuild)
   stroma-actions/  manifest.rs (action.toml, the socle embedded by build.rs), catalog.rs, descriptor.rs, pipeline.rs,

@@ -92,6 +92,11 @@ pub struct ImportNode {
     /// `created` when Stroma's account created it, `adopted` otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<RoomOrigin>,
+    /// The node's room on the server it comes from (a transfer,
+    /// `stroma.package.v1`): no room is kept, a new one is created here and
+    /// its `m.room.create` names that one as its predecessor.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub predecessor: Option<String>,
     /// More former identifiers.
     #[serde(default)]
     pub aliases: Vec<String>,
@@ -216,6 +221,8 @@ pub struct Checked {
     pub archived: bool,
     pub room: Option<RoomId>,
     pub origin: Option<RoomOrigin>,
+    /// The room it had on the server it comes from (a transfer).
+    pub predecessor: Option<RoomId>,
     /// `id` first, then `aliases`.
     pub aliases: Vec<Alias>,
     pub visibility: Option<String>,
@@ -394,6 +401,27 @@ pub fn check(
         if n.origin.is_some() && room.is_none() {
             bad("invalid", "origin without a room".to_owned());
         }
+        let predecessor = match n.predecessor.as_deref().map(RoomId::parse) {
+            None => None,
+            Some(Ok(r)) => {
+                if room.is_some() {
+                    bad(
+                        "invalid",
+                        "a room and a predecessor: a transferred node gets a new room".to_owned(),
+                    );
+                }
+                if let Some(k) = &kind
+                    && let Err(e) = kind_rules::check_hydratable(kinds, k)
+                {
+                    bad(e.code(), e.to_string());
+                }
+                Some(r)
+            }
+            Some(Err(e)) => {
+                bad("invalid", format!("predecessor: {e}"));
+                None
+            }
+        };
         if let Some(v) = &n.visibility
             && !VISIBILITIES.contains(&v.as_str())
         {
@@ -459,6 +487,7 @@ pub fn check(
                 archived: n.archived,
                 room,
                 origin: n.origin,
+                predecessor,
                 aliases,
                 visibility: n.visibility.clone(),
                 roles,
@@ -996,6 +1025,9 @@ async fn write_new(
                 origin,
             }
         }
+        // A transferred node that had a room gets a new one (its predecessor
+        // is recorded below, read when the room is created).
+        None if c.predecessor.is_some() => Hydration::Requested,
         None => match ctx.kinds.get(&c.kind).map(|d| d.hydrate) {
             Some(HydratePolicy::Always) => Hydration::Requested,
             _ => Hydration::Dormant,
@@ -1014,6 +1046,9 @@ async fn write_new(
     };
     tx.insert_node(&node).await?;
     w.nodes += 1;
+    if let Some(room) = &c.predecessor {
+        tx.set_predecessor(&key, room).await?;
+    }
     for parent in &c.parents {
         let pk = match parent {
             Ok(j) => w.keys.get(j).cloned().ok_or_else(|| {

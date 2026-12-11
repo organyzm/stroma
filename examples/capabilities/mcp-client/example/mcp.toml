@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: Apache-2.0
+# The wiki's MCP server and its frozen tools (mcp_client.py): name, class, fingerprint of the tool as reviewed.
+url = "https://mcp.wiki.example/mcp"
+token_field = "access_token"
+
+[[tools]]
+name = "search"
+class = "read"
+fingerprint = "sha256:9ccf426955374697bd81e0a67c939b087e1164acc2857f429d1ce295f7a48e38"
+
+[[tools]]
+name = "create_page"
+class = "write"
+fingerprint = "sha256:a01c77c635fe332db0fc57435ef53d78d4f74d0d0b6d8bea27871b3ab93435d3"

@@ -3813,6 +3813,7 @@ version = "0.1.0"
 dependencies = [
  "reqwest",
  "rustls",
+ "serde",
  "serde_json",
  "stroma-authz",
  "stroma-capabilities",
@@ -3831,7 +3832,11 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "axum",
+ "hex",
  "http-body-util",
+ "reqwest",
+ "ring",
+ "rustls",
  "serde",
  "serde_json",
  "sqlx",

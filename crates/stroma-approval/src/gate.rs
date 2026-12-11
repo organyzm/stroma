@@ -48,7 +48,15 @@ impl ApprovalGate {
     }
 }
 
-fn main_node(r: &GateRequest) -> Option<NodeKey> {
+fn main_node(r: &GateRequest, on: Option<&str>) -> Option<NodeKey> {
+    // A rule `on` another target: `by` is held there (the other side of a joint call).
+    if let Some(on) = on {
+        return r
+            .targets
+            .iter()
+            .find(|t| t.role == on)
+            .and_then(|t| t.node.clone());
+    }
     r.targets
         .iter()
         .find(|t| t.role == "node" && t.node.is_some())
@@ -80,6 +88,7 @@ impl Gate for ApprovalGate {
                     },
                     flow: a.flow,
                     params: a.params,
+                    on: a.on,
                 };
                 &declared
             }
@@ -88,7 +97,7 @@ impl Gate for ApprovalGate {
         if rule.when == When::Agent && !agent {
             return GateDecision::Allow;
         }
-        let node = main_node(r);
+        let node = main_node(r, rule.on.as_deref());
         let by = match &rule.by {
             By::Permission(p) => Approver::Permission(p.clone()),
             By::Requester => Approver::User(r.actor.user.clone()),
@@ -214,6 +223,7 @@ mod tests {
                 when: When::Always,
                 flow: None,
                 params: BTreeMap::new(),
+                on: None,
             },
         );
         rules.insert(
@@ -223,6 +233,7 @@ mod tests {
                 when: When::Agent,
                 flow: None,
                 params: BTreeMap::from([("expire_after".to_owned(), "1h".to_owned())]),
+                on: None,
             },
         );
         let policy = Policy::new(rules, Flows::with_default(), BTreeMap::new()).unwrap();

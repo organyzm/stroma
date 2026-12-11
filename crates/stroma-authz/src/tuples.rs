@@ -233,6 +233,10 @@ impl Authz {
                     dirty.extend(gained.iter().cloned());
                     dirty.extend(lost.iter().cloned());
                 }
+                // `from_parents` of the kind: its `shared_by` tuples.
+                ChangeEvent::KindChanged { key, .. } => {
+                    dirty.insert(key.clone());
+                }
                 _ => {}
             }
         }

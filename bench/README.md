@@ -23,6 +23,7 @@ Names, ports, the SSH target and the lock are in `bench.conf`; the domain is `st
 |---|---|---|---|---|
 | Stroma | `bench/bench.conf` (default) | `stroma.build.organyzm.me` | `/opt/stroma-bench` | `/tmp/stroma-bench.lock` |
 | Organyzm on Stroma | `bench/oz-stroma.conf` | `oz-stroma.build.organyzm.me` | `/opt/oz-stroma-bench` | `/tmp/oz-stroma-bench.lock` |
+| Stroma, second server (TRANSFER series) | `bench/stroma2.conf` | `stroma2.build.organyzm.me` | `/opt/stroma-bench2` | `/tmp/stroma-bench.lock` (the Stroma bench's) |
 
 Same tooling, another conf: `bench/run.sh --conf bench/oz-stroma.conf …` (or `STROMA_BENCH_CONF=bench/oz-stroma.conf`,
 also read by `bench/journal.sh`). `--deploy` puts the chosen conf into the deployed copy as `bench/bench.conf`, so the
@@ -57,9 +58,13 @@ Every evening at 22:00 Europe/Paris (systemd user timer `stroma-bench-night` on 
 deploys main, resets, then runs every series one by one, holding the bench's lock for the whole pass (it waits up to
 4 h for a run to end). It runs only when main changed since the last green pass (otherwise one line "unchanged ... nothing
 run" in `bench-night-skips.log`); `STROMA_NIGHT_FORCE=1` runs it anyway. The result goes to
-`~/.local/state/stroma/bench-night.json` (`date`, `sha`, `ok`, `failed`, `minutes`, `log`, `green_sha`), which the alert
-of a red night reads. IMPORT runs only on a bench whose Stroma account is a MAS account (`oz-stroma.conf`): on this
-bench its first check cannot pass. The operations machine fetches main first and runs main's own `bench/night.sh`
+`~/.local/state/stroma/bench-night.json` (`date`, `sha`, `ok`, `failed`, `not_run`, `series`, `minutes`, `log`,
+`green_sha`), which the alert of a red night reads. A series runs only where it applies, as `--series all` knows, and one
+left out says why (a line `== series <name>: not run (<why>)` in the log, `"not_run": {"<NAME>": "<why>"}` in the JSON):
+IMPORT only on a bench whose Stroma account is a MAS account (`oz-stroma.conf`: on this bench its first check cannot
+pass), MODEL only where `config/model.tests.yaml` exists (a developer's overlay lays it; the nightly pass deploys none:
+Organyzm's nightly pass plays it with Organyzm's model). `--series model` without tests says "not run" and exits 2 (nothing
+tested is not a pass). `STROMA_NIGHT_SERIES="<name> ..."` makes a partial pass (it never sets `green_sha`). The operations machine fetches main first and runs main's own `bench/night.sh`
 (`STROMA_NIGHT_REF=origin/main`), in its own worktree, never in the main checkout. Organyzm's nightly pass on the
 second bench follows it (Organyzm's `tools/bench/night.sh`, only when Organyzm's main changed).
 
@@ -298,7 +303,7 @@ What an overlay may hold:
 | `config/stroma.patch.toml` | settings laid over the rendered `stroma.toml`, table by table, one line per key (`${NAME}` rendered first; `scripts/toml_patch.py`) |
 | `config/import.json` | `{"kinds": {"task": "action", "folder": "project"}}`: the kinds the IMPORT series' files use, in that model's words; `"account": {"capability": "ai", "field": "api_key"}`: the space account its file carries (default the bench's mail, `smtp_url`) |
 | `compose.overlay.yaml` | services of the developer's own (their capabilities, the fakes those talk to), merged with `compose.yaml` by every `docker compose` of the bench, restarted after each deployment; their data under `<home>/data/overlay` (erased by a reset) |
-| `config/capabilities.toml` | the developer's capabilities: `[[capability]]` with `manifest` (relative to `bench/`), `url` (where the daemon calls it), `public_url` (optional); each gets a signing secret (`<home>/run/capabilities/<name>/signing_secret` for its container), its manifest and its `[[capabilities.services]]` entry; a bench capability of the same name (e.g. `mail`) gives way (`scripts/overlay_capabilities.py`) |
+| `config/capabilities.toml` | the developer's capabilities: `[[capability]]` with `manifest` (relative to `bench/`), `url` (where the daemon calls it), `public_url` (optional), `[capability.oauth]` (optional, for a manifest with `[oauth]`: `authorize_url`, `token_url`, `client_id`; its client secret generated once, `<home>/run/capabilities/<name>/oauth_client_secret` for a fake provider of the overlay); each gets a signing secret (`<home>/run/capabilities/<name>/signing_secret` for its container), its manifest and its `[[capabilities.services]]` entry; a bench capability of the same name (e.g. `mail`) gives way (`scripts/overlay_capabilities.py`) |
 | `hooks/before-up.sh`, `hooks/after-up.sh` | sourced by `install.sh` before the stack starts and once it is up (the variables and functions of `scripts/common.sh`): data directories, accounts or tokens of the developer's services |
 | `series/<name>.py` | a series of the developer's own, run with `--series <name>` (any name that is not the bench's; it may import `bench`, `graph`, `authz` like the bench's series, and drive a person's verified device with `requests.run_client({"mode": "device", "user", "rooms", "root", "ns"}, users=(user,), on_phase=…)`: each phase `step` answers `{request: {action, input}}`, `{approve: call_id}` or `{end: true}`) |
 | `site/` | a web client of the developer's (static files, e.g. Organyzm's app on Stroma), served at `https://app.<domain>` by the compose service `site` (nginx: an unknown path answers `index.html`, nothing cached); a `site/config.json.in` is rendered like the templates (`${STROMA_BENCH_DOMAIN}`…). Without it, that address says there is none. The client calls the API from that origin: the overlay's `config/stroma.patch.toml` adds it to `[api] cors_origins`. Its own series run from the developer's tree (Organyzm: `stroma/bench/run.sh --series app`) |
@@ -338,9 +343,54 @@ Mailpit (`<STROMA_BENCH_NAME>-mailpit`), since capability-send-email joined the 
 call-back URL) and capability-send-email (`<STROMA_BENCH_NAME>-capability-send-email`), both on `traefik`, since the
 second bench has them too.
 
+## TRANSFER series (`series/transfer.py`, stroma-13): two servers
+
+The one place where the bench federates (decision of 2026-12-08: a two-server bench for the transfer). The second
+server is a copy of the Stroma bench with `bench/stroma2.conf` (same model, its own Synapse, MAS and Stroma; it takes the
+Stroma bench's image when both run the same source); `STROMA_FEDERATION_PEERS` in each conf opens federation with the
+other only (`federation_domain_whitelist`, the `federation` listener, the domain's `/.well-known/matrix/server`). Deploy
+both, then run the series on the Stroma bench:
+
+```
+bench/run.sh --deploy --no-series && bench/run.sh --conf bench/stroma2.conf --deploy --no-series
+bench/run.sh --series transfer
+```
+
+The people are the Stroma bench's; at the second server they are remote users, signed in to its Stroma with their
+server's OpenID tokens. **T1** the two servers federated, each Stroma with its transfer key; **T2** on server 1 an
+organisation (Alice owner, Carla guest), a team (Bob member) with a project, a folder, mail with its account on the
+team, echo on the project, Alice's message in the organisation's room; **T3** refused: Bob exports it (not an owner),
+nothing frozen; **T4** Alice exports it: a signed package (4 nodes, 3 old rooms, the journal, echo's data, mail's account
+by its field name only), the organisation frozen (archived, room read-only); **T5** refused at server 2: the package
+changed after signing, or a key not trusted, nothing written; **T6** dry run; **T7** `--apply` (same keys, recorded),
+replayed without writing; **T8** the same rights: every person × node × permission answered by server 2 as by server 1
+before the export; **T9** new rooms naming their predecessor, Alice joins over federation; **T10** receipt and close:
+tombstones; **T11** history readable (Alice's message in the old room, the source's journal at server 2, echo's data);
+**T12** the old branch read-only (message, new space and restore refused); **T13** rollback of a team exported from
+below its organisation (Alice's role brought onto it): writable again; **T14** purge refused within the retention, then
+`--now`: mail's account erased at the source; **T15** `stroma rebuild` at server 2: 0 differences. Result in
+`<home>/state/transfer-last.json`. Not part of `--series all` (it needs the second server).
+
+## REMOTE series (`series/remote.py`, stroma-13 part B): a parent held by the other server
+
+On the same two servers as the TRANSFER series (deploy both first), with `[remote] refresh_secs = 5` and
+`stale_after_secs = 30` (`config/stroma.toml.in`): `bench/run.sh --series remote`. **R1** the two servers and their
+keys, the bench's `[remote]` settings; **R2** the servers of an organisation: refused to Bob (member), Alice (owner)
+lists server 2, published in the organisation's room; **R3** offers refused: by Bob, to a server not listed; **R4**
+Alice's offer of a child of the team (signed by server 1), refused at server 2 when changed or not trusted; **R5**
+accepted at server 2 (a new team below the remote team), the link active on both sides; **R6** Bob (member of the team
+on server 1) contributes to the child at server 2, is invited to its room over federation and joins it, Dan has no
+right there; **R7** Dan made guest at server 1 sees the child within the delay, revoked he does not; **R8** a team of
+server 2 moved below the remote team (refused to Bob, done for Alice); **R9** server 1's Stroma stopped: an acceptance
+then is `parent_unreachable`, nothing written; Bob refused on the child past the threshold and out of its room; back
+when it restarts; **R10** the link removed at server 1 (declared on one side only): Bob refused at the next pass;
+**R11** an offer withdrawn before it is accepted: `refused_by_parent`, nothing written; **R12** `stroma rebuild` at
+server 2, `stroma remote list` on both sides. Result in `<home>/state/remote-last.json`. Not part of `--series all`.
+
 ## One server, ready for more
 
-The bench runs one homeserver and tests neither federation nor encryption. Nothing assumes it:
+Apart from the TRANSFER and REMOTE series (above), the bench runs one homeserver per bench and tests neither federation nor
+encryption. Nothing assumes it:
 names come from `bench.conf` (a second bench is another copy with another name, domain, home, ports and lock:
 `oz-stroma.conf`),
 the daemon gets `server_name` and `homeserver_url` separately, and `stroma register` takes the

@@ -24,6 +24,7 @@ use stroma_graph::ports::kinds::KindSource;
 use stroma_graph::ports::store::{GraphStore, GraphTx, StoreError};
 use stroma_graph::{Node, NodeKey, UserId};
 
+use crate::compile::SHARED_BY;
 use crate::model::{Model, Visibility};
 use crate::store::{AuthzError, AuthzStore, Grant};
 use crate::tuple::{ANY_USER, Tuple, node_object, user_object};
@@ -167,11 +168,45 @@ impl Engine {
         let Some(p) = self.path(key).await? else {
             return Err(AuthzError::NotFound(format!("node {key}")));
         };
+        let here = p.node.key.clone();
         let mut chain = vec![p.node];
         chain.extend(p.above.into_iter().map(|(n, _)| n));
-        Ok(chain
-            .into_iter()
-            .find(|n| self.kind_def(&n.kind).is_some_and(|d| !d.share)))
+        // `share_below`: the node itself is never shared, the spaces below it may be.
+        Ok(chain.into_iter().find(|n| {
+            self.kind_def(&n.kind)
+                .is_some_and(|d| !d.share && (n.key == here || !d.share_below))
+        }))
+    }
+
+    /// Whether the roles of `scope: here` held on a parent hold on a node of this kind (`from_parents`).
+    pub fn from_parents(&self, kind: &stroma_graph::KindName) -> bool {
+        self.kind_def(kind).is_some_and(|d| d.from_parents)
+    }
+
+    /// The nodes above `p.node` whose roles of `scope: here` hold on it through
+    /// kinds of `from_parents`: the parents of such a node, and theirs when they
+    /// are such nodes too (an action, its parent action, the spaces of both).
+    pub fn sharers(&self, p: &Path) -> BTreeSet<NodeKey> {
+        let mut out = BTreeSet::new();
+        let mut stack = vec![&p.node];
+        while let Some(n) = stack.pop() {
+            if !self.from_parents(&n.kind) {
+                continue;
+            }
+            for parent in &n.parents {
+                if out.insert(parent.clone())
+                    && let Some((pn, _)) = p.get(parent)
+                {
+                    stack.push(pn);
+                }
+            }
+        }
+        out
+    }
+
+    /// Whether a role given on `on` (at distance `d` above `p.node`) holds on it.
+    fn holds(&self, role: &str, on: &NodeKey, d: usize, sharers: &BTreeSet<NodeKey>) -> bool {
+        self.model.reaches(role, d) || sharers.contains(on)
     }
 
     /// The effective visibility of a path.
@@ -237,6 +272,7 @@ impl Engine {
             v
         };
         let holders = self.model.roles_with(permission);
+        let sharers = self.sharers(&p);
         // The nearest role that holds it.
         let mut best: Option<(&Grant, usize)> = None;
         for g in &grants {
@@ -244,7 +280,7 @@ impl Engine {
                 continue;
             }
             if let Some((_, d)) = p.get(&g.node)
-                && self.model.reaches(&g.role, d)
+                && self.holds(&g.role, &g.node, d, &sharers)
                 && best.is_none_or(|(_, bd)| d < bd)
             {
                 best = Some((g, d));
@@ -252,9 +288,14 @@ impl Engine {
         }
         if let Some((g, d)) = best {
             let (n, _) = p.get(&g.node).unwrap_or((&p.node, 0));
+            let shared = if d > 0 && !self.model.reaches(&g.role, d) {
+                format!(", shared with {} by its parents", p.node.name)
+            } else {
+                String::new()
+            };
             return Ok(Explanation {
                 allowed: true,
-                reason: format!("{} on {} ({})", g.role, n.name, levels(d)),
+                reason: format!("{} on {} ({}{shared})", g.role, n.name, levels(d)),
                 path: ids(Some(&g.node)),
             });
         }
@@ -293,7 +334,7 @@ impl Engine {
             .filter_map(|g| p.get(&g.node).map(|(n, d)| (g, n, d)))
             .min_by_key(|(_, _, d)| *d)
         {
-            Some((g, n, d)) if !self.model.reaches(&g.role, d) => format!(
+            Some((g, n, d)) if !self.holds(&g.role, &g.node, d, &sharers) => format!(
                 "{user} has {} on {} ({}), which holds there only, not below; {permission} needs {need} here",
                 g.role,
                 n.name,
@@ -326,6 +367,7 @@ impl Engine {
         let Some(p) = self.path(key).await? else {
             return Ok(None);
         };
+        let sharers = self.sharers(&p);
         let roles: Vec<String> = self
             .store
             .grants_on(&p.keys())
@@ -334,7 +376,7 @@ impl Engine {
             .filter(|g| g.user == *user)
             .filter(|g| {
                 p.get(&g.node)
-                    .is_some_and(|(_, d)| self.model.reaches(&g.role, d))
+                    .is_some_and(|(_, d)| self.holds(&g.role, &g.node, d, &sharers))
             })
             .map(|g| g.role)
             .collect();
@@ -356,12 +398,13 @@ impl Engine {
         };
         let mut out = Audience::default();
         let here_only = self.members_policy(&p.node) == MembersPolicy::Here;
+        let sharers = self.sharers(&p);
         let mut invited = std::collections::BTreeSet::new();
         for g in self.store.grants_on(&p.keys()).await? {
             let Some((_, d)) = p.get(&g.node) else {
                 continue;
             };
-            if !self.model.reaches(&g.role, d) {
+            if !self.holds(&g.role, &g.node, d, &sharers) {
                 continue;
             }
             if self.model.role_has(&g.role, "moderate") {
@@ -405,9 +448,27 @@ impl Engine {
             }
             if viewers.contains(&g.role) {
                 seen.insert(g.node.clone());
-                // `scope: here`: the node only.
-                if self.model.scope_of(&g.role).is_below() && expanded.insert(g.node.clone()) {
-                    seen.extend(tx.descendants(&g.node).await?);
+                // `scope: here`: the node only, and the nodes of kinds `from_parents` below it, through such nodes.
+                if self.model.scope_of(&g.role).is_below() {
+                    if expanded.insert(g.node.clone()) {
+                        seen.extend(tx.descendants(&g.node).await?);
+                    }
+                } else {
+                    let mut stack = vec![g.node.clone()];
+                    let mut walked: BTreeSet<NodeKey> = BTreeSet::new();
+                    while let Some(k) = stack.pop() {
+                        if !walked.insert(k.clone()) {
+                            continue;
+                        }
+                        for c in tx.children(&k).await? {
+                            if let Some(n) = tx.node(&c).await?
+                                && self.from_parents(&n.kind)
+                            {
+                                seen.insert(c.clone());
+                                stack.push(c);
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -484,6 +545,12 @@ impl Engine {
                 }
                 if let Some(v) = vis.get(a) {
                     eff = eff.max(*v);
+                }
+            }
+            // A kind of `from_parents`: the roles of `scope: here` of each parent hold here too.
+            if self.from_parents(&node.kind) {
+                for p in &node.parents {
+                    out.insert(Tuple::new(object.clone(), SHARED_BY, node_object(p)));
                 }
             }
             for g in grants.get(key).into_iter().flatten() {

@@ -465,3 +465,69 @@ before any code. Each line: what changed, why, and where it is decided.
   host; placing them in rooms, the socle's own widgets and the generic form are stroma-16.
 - **Composed actions**: a step that waits for an approval stops the sequence (the composed call fails, saying which
   step waits); no rollback of the steps already done; no preview of a composed action.
+
+- (bancs-nuit-fix-2026-12-10) MODEL is left out the same way where no `bench/config/model.tests.yaml` exists (no
+  overlay: the Stroma bench's nightly pass), and each series left out is written in the log and in `not_run` of
+  bench-night.json; the night of 2026-12-10 was red on MODEL alone, which had nothing to test there (`0/0`, exit 1)
+  while Organyzm's nightly pass played it green (19/19). `--series model` without tests now exits 2, "not run".
+
+## stroma-13 (transfer between two Stroma, part A, 2026-12-10)
+
+- **The branch is the unit, the operator drives each side** for an owner (`stroma export --as`): not yet a request from
+  the owner's device agreed by the destination's server (brief: "signed request of the owner, agreement of the
+  destination"). The package is signed by the source Stroma's key and checked against keys trusted at the destination.
+- **Accounts travel by field names only** (redeposit, the brief's default); sealing them for the destination is left for
+  later.
+- **The roles inherited from above the branch are brought onto its root** (each person's strongest): the rights stay
+  the same once the branch has no parent. A person with a direct role at the root keeps the stronger of the two.
+- **The freeze is the root's archive flag**, set by the export even for a kind that cannot be archived; restoring is
+  refused while the transfer holds (rule `transferred`).
+- **History**: the old rooms stay readable behind their tombstones and are the new rooms' predecessors; the journal of
+  the branch travels (action, actor, status, time). Messages are not copied into the package (no exported history yet).
+- **Purge** erases the branch's capability accounts and installations at the source; rooms and roles stay (the history
+  readable). Erasing a room's history is the homeserver's admin API.
+- **Bench**: a second server (`bench/stroma2.conf`) federated with the Stroma bench only, for the TRANSFER series: the
+  one exception to "no federation tested" (decision of 2026-12-08).
+
+## stroma-13 (remote nodes, part B, 2026-12-10)
+
+- **The operator drives each side for a person** (`stroma remote servers|offer|accept|unlink --as`), as for the
+  transfer (D166 (a)): the list of servers is not yet written from the owner's verified device (brief: "demande signée de
+  la propriétaire + confirmation"), nor are offers actions of the write path. Each side checks the person's rights on
+  what it holds (owner of the root, of the parent, of the node moved).
+- **The roles that come down are written on the child node** (`role_grants` rows marked `remote:<link>`), not
+  evaluated across servers at each decision: the same decisions, tuples and room invitations as a local role, with a
+  delay bounded by `[remote] refresh_secs`; withdrawn past `stale_after_secs` without a valid answer, or at once when the
+  parent refuses. A role given locally on the child wins over the one that comes down (even a weaker one).
+- **Trust per server** is the transfer key of each Stroma: the parent checks the key the organisation's owner listed
+  for that server, the child the key it trusts for the parent's offers (`[transfer] trusted_keys`, `--trust`). The
+  Matrix server signing keys are not used.
+- **Not carried across**: the parent's visibility (internal/public), the space hierarchy (`m.space.child` across
+  servers), several remote parents, moving a remote child back below a local parent, a child's unlink told to the
+  parent. Organisation-wide things of the brief (AI, keys, instances, search, "en région") are out of this item.
+- **No new crate**: the fiche named `stroma-interop`; the code lives in the daemon (`remote.rs`, next to `transfer.rs`)
+  and its CLI, which already hold the transfer keys and the database.
+- **Bench**: the REMOTE series runs on the two-server bench of the TRANSFER series (bench/stroma2.conf), with
+  `[remote] refresh_secs = 5`, `stale_after_secs = 30`; not part of `--series all` nor of the nightly pass.
+
+## Organyzm's actions (oz-stroma-12, 2026-12-10)
+
+- **Three kind fields and a joint call, generic, for Organyzm's RACI** (Organyzm's a-trancher D, default taken):
+  `from_parents` (the roles of `scope: here` of every parent hold on a node of that kind, recursively through such
+  nodes; OpenFGA `shared_by`), `link` (the permission asked on such a node to give it a parent or take one away),
+  `share_below` (a `share: false` node whose sub-spaces may be shared: a person's My space, root of her private
+  spaces), and approvals `on` another target than `node` with `ask: "*"` (a joint call: the people of the target
+  accept, the approver answers for that target only). The brief (« tout membre d'un parent modifie l'action », « tout
+  le monde peut mettre tout le monde dans un RACI », « Mon espace racine des espaces privés ») could not be written with
+  `scope: here` roles and `share: false` as they were.
+- The preview's impacts (`access.gained`/`lost`) of a parent added to such a node still count only the roles that
+  hold below (not those shared by the parents): the effect is right, its preview says less.
+- `ask: "*"` lets a person who does not see a space propose to put a node under it, by its identifier: the space's
+  people decide; the proposer learns nothing of it but "held".
+- Bench: `bench.password(user)` reads a newcomer's password too (devices.py newcomer), so a developer's series may run
+  a newcomer's device (Organyzm's ACTIONS: Léa accepts from hers).
+- **The image build touches the workspace's sources first** (deploy/Dockerfile): the cargo target cache of the build
+  host is shared by every branch and both benches, and a git archive dates each file at its commit; a branch committed
+  before another branch's build found that branch's artifacts fresh and failed to compile (fields `from_parents`,
+  `link` "not found": the crates of the other branch). The workspace's crates are compiled again at each build, the
+  dependencies stay cached.

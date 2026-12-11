@@ -71,5 +71,10 @@ migration: until then, treat state events as internal ([events](events.md)).
   the daemon's secrets, restart both.
 - **Agents' accounts** (`@stroma_agent_*`): created by the operator with the `as_token` ([tutorial 5](tutorials/05-mcp-agent.md)).
 - **Bringing an existing tree in**: `stroma import` ([migration](migration.md)).
+- **Moving a branch to another Stroma**: `stroma export`, `stroma import` of the package, `stroma transfer
+  receipt|close|rollback|purge` ([transfer](transfer.md)).
+- **A node below a parent held by another Stroma**: `stroma remote servers` (the organisation's owner lists the server),
+  `stroma remote offer` (parent), `stroma remote accept` (child); `stroma remote list` shows each link's last answer and
+  error; `[remote] refresh_secs` / `stale_after_secs` bound the delay and the threshold ([remote](remote.md)).
 - **A person's identity reset** (new master key): their requests are refused until they verify Stroma again or an owner
   vouches for them ([requests](requests.md)).

@@ -104,6 +104,9 @@ pub struct ApprovalSpec {
     pub flow: Option<String>,
     #[serde(default)]
     pub params: BTreeMap<String, String>,
+    /// The target (its role in the call) whose node `by` is held on (default: the call's node).
+    #[serde(default)]
+    pub on: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

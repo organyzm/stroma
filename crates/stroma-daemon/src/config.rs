@@ -88,6 +88,10 @@ struct RawConfig {
     #[serde(default)]
     widgets: WidgetsConfig,
     #[serde(default)]
+    transfer: RawTransfer,
+    #[serde(default)]
+    remote: RawRemote,
+    #[serde(default)]
     log: LogConfig,
 }
 
@@ -100,6 +104,48 @@ pub struct WidgetsConfig {
     /// live). Unset: they are not served.
     #[serde(default)]
     pub origin: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawTransfer {
+    signing_key: Option<Secret>,
+    signing_key_file: Option<PathBuf>,
+    #[serde(default)]
+    trusted_keys: Vec<String>,
+    retention_days: Option<u32>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawRemote {
+    refresh_secs: Option<u64>,
+    stale_after_secs: Option<u64>,
+    timeout_secs: Option<u64>,
+}
+
+/// Transfers of a branch to another Stroma (stroma-13, docs/transfer.md).
+#[derive(Debug, Clone)]
+pub struct TransferConfig {
+    /// The seed of this Stroma's Ed25519 key (64 hexadecimal characters):
+    /// signs its packages and receipts. Unset: no export, no receipt.
+    pub signing_key: Option<Secret>,
+    /// Public keys (hexadecimal) of the Stroma whose packages and receipts are
+    /// accepted, besides the ones given on the command line (`--trust`).
+    pub trusted_keys: Vec<String>,
+    /// How long a closed transfer can be rolled back, and the source kept
+    /// before it may be purged (default 30 days).
+    pub retention_days: u32,
+}
+
+impl Default for TransferConfig {
+    fn default() -> Self {
+        Self {
+            signing_key: None,
+            trusted_keys: Vec::new(),
+            retention_days: 30,
+        }
+    }
 }
 
 /// Invitations by e-mail (`member.invite`, oz-stroma-02b): the capability action that
@@ -702,6 +748,10 @@ pub struct Config {
     pub mcp: McpConfig,
     pub invitations: InvitationsConfig,
     pub widgets: WidgetsConfig,
+    pub transfer: TransferConfig,
+    /// Remote nodes (stroma-13 part B, docs/remote.md): how often a child asks
+    /// its remote parent for the roles, and when they are withdrawn.
+    pub remote: crate::remote::RemoteSettings,
     pub log: LogConfig,
 }
 
@@ -1171,6 +1221,45 @@ impl Config {
                 raw.invitations
             },
             widgets,
+            transfer: {
+                let t = raw.transfer;
+                for k in &t.trusted_keys {
+                    if k.len() != 64 || !k.bytes().all(|b| b.is_ascii_hexdigit()) {
+                        return err("transfer.trusted_keys: each key is 64 hexadecimal characters");
+                    }
+                }
+                TransferConfig {
+                    signing_key: secret(
+                        env,
+                        "STROMA_TRANSFER_SIGNING_KEY",
+                        "transfer.signing_key",
+                        t.signing_key,
+                        t.signing_key_file,
+                    )?,
+                    trusted_keys: t
+                        .trusted_keys
+                        .iter()
+                        .map(|k| k.to_ascii_lowercase())
+                        .collect(),
+                    retention_days: t.retention_days.unwrap_or(30),
+                }
+            },
+            remote: {
+                let r = raw.remote;
+                let d = crate::remote::RemoteSettings::default();
+                let s = crate::remote::RemoteSettings {
+                    refresh_secs: r.refresh_secs.unwrap_or(d.refresh_secs),
+                    stale_after_secs: r.stale_after_secs.unwrap_or(d.stale_after_secs),
+                    timeout_secs: r.timeout_secs.unwrap_or(d.timeout_secs),
+                };
+                if s.refresh_secs == 0 || s.timeout_secs == 0 {
+                    return err("remote.refresh_secs and remote.timeout_secs are at least 1");
+                }
+                if s.stale_after_secs <= s.refresh_secs {
+                    return err("remote.stale_after_secs must be longer than remote.refresh_secs");
+                }
+                s
+            },
             log: raw.log,
         })
     }

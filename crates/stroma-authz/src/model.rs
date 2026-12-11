@@ -17,10 +17,14 @@ pub const DEFAULT_MODEL: &str = "stroma/default";
 
 /// The role every root always has.
 pub const OWNER: &str = "owner";
+
+/// `ask: "*"` of an approval: anyone signed in may propose it on that target (e.g. put a space they do not see
+/// in a RACI: its own people accept).
+pub const ANYONE: &str = "*";
 /// Permissions the core relies on; every model has them.
 pub const CORE_PERMISSIONS: [&str; 5] = ["view", "contribute", "grant", "manage", "moderate"];
 /// Relation names the compiled OpenFGA model uses for itself.
-pub const RESERVED: [&str; 4] = ["ancestor", "insider", "public", "internal_in"];
+pub const RESERVED: [&str; 5] = ["ancestor", "insider", "public", "internal_in", "shared_by"];
 
 /// private < internal < public.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -472,7 +476,7 @@ impl Model {
                 ));
             }
             if let Some(ask) = &spec.ask {
-                if !self.permissions.contains_key(ask) {
+                if ask != ANYONE && !self.permissions.contains_key(ask) {
                     return err(format!(
                         "approvals: {a}: ask names unknown permission {ask}"
                     ));

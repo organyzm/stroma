@@ -105,6 +105,21 @@ pub struct KindDef {
     /// or let in on a node of this kind or below it, and it stays private.
     #[serde(default = "yes", skip_serializing_if = "is_true")]
     pub share: bool,
+    /// With `share: false`: the spaces below it may be shared (default false:
+    /// `share: false` holds below too). The node itself is still never shared
+    /// (e.g. a person's own space, root of her private spaces that she may share).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub share_below: bool,
+    /// The roles of `scope: here` held on a parent hold on a node of this kind
+    /// too (default false): every member of each of its parents works on it,
+    /// and so on down through nodes of such kinds (an action shared by the
+    /// spaces it belongs to, and its sub-actions).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub from_parents: bool,
+    /// The permission asked on a node of this kind to give it a parent or take
+    /// one away (`space.add_parent`, `space.remove_parent`; default: the model's).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<String>,
 }
 
 /// Level needed to redact in a room Stroma created, unless the kind says otherwise.
@@ -182,6 +197,14 @@ impl KindSet {
             return Err(KindsError::Invalid("no kind may be a root".into()));
         }
         for (name, def) in &self.kinds {
+            if def.share_below && def.share {
+                return Err(KindsError::Invalid(format!(
+                    "kind {name}: share_below goes with share: false"
+                )));
+            }
+            if def.link.as_deref().is_some_and(|l| l.trim().is_empty()) {
+                return Err(KindsError::Invalid(format!("kind {name}: empty link")));
+            }
             if let Some(r) = def.redact
                 && !(0..=REDACT_DEFAULT).contains(&r)
             {
@@ -308,6 +331,26 @@ mod tests {
         assert!(v["kinds"]["a"].get("share").is_none());
         assert_eq!(v["kinds"]["b"]["share"], false);
         assert_eq!(KindSet::from_json(v).unwrap(), set);
+    }
+
+    #[test]
+    fn from_parents_link_and_share_below() {
+        let s = KindSet::from_yaml(
+            "name: t\nversion: 1\nkinds:\n  me: {room: room, hydrate: always, root: true, children: [act], share: false, share_below: true}\n  act: {room: room, hydrate: on_demand, root: true, children: [act], from_parents: true, link: contribute}\n",
+        )
+        .unwrap();
+        let me = s.get(&k("me")).unwrap();
+        let act = s.get(&k("act")).unwrap();
+        assert!(!me.share && me.share_below && !me.from_parents && me.link.is_none());
+        assert!(act.from_parents && act.share && act.link.as_deref() == Some("contribute"));
+        let v = serde_json::to_value(&s).unwrap();
+        assert!(v["kinds"]["act"].get("share_below").is_none());
+        assert_eq!(v["kinds"]["act"]["from_parents"], true);
+        assert_eq!(KindSet::from_json(v).unwrap(), s);
+        assert!(
+            KindSet::from_yaml("name: t\nversion: 1\nkinds:\n  a: {room: room, hydrate: always, root: true, share_below: true}\n")
+                .is_err()
+        );
     }
 
     #[test]
