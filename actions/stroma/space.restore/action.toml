@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: Apache-2.0
+id = "space.restore"
+version = 1
+command = "restore"
+aliases = ["restaurer"]
+category = "main"
+summary = "Restore an archived space (refused while a space above it is archived)."
+executor = "builtin"
+mutates = true
+input = "input.schema.json"
+args = ["node"]
+
+# The permission asked on each input field naming a space (the model may set another one).
+[targets]
+node = "manage"

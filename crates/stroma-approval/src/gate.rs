@@ -18,13 +18,15 @@ use stroma_actions::{Access, Clock, Gate, GateDecision, GateRequest, Hold};
 use stroma_graph::NodeKey;
 use stroma_graph::ports::held::Approver;
 
-use crate::rules::{By, Policy, When};
+use crate::rules::{By, Policy, Rule, When};
 
 #[derive(Debug, Clone)]
 pub struct ApprovalGate {
     policy: Arc<Policy>,
     access: Arc<dyn Access>,
     clock: Arc<dyn Clock>,
+    /// The catalog: an action's own `approval` (its manifest) when the policy has no rule for it.
+    catalog: Option<Arc<stroma_actions::Catalog>>,
 }
 
 impl ApprovalGate {
@@ -33,7 +35,16 @@ impl ApprovalGate {
             policy,
             access,
             clock,
+            catalog: None,
         }
+    }
+
+    /// Also the approvals the actions' manifests declare (`approval = { by, when, flow }` in
+    /// `action.toml`, received actions included): the policy's own rules (the model, the
+    /// configuration) win.
+    pub fn with_catalog(mut self, catalog: Arc<stroma_actions::Catalog>) -> Self {
+        self.catalog = Some(catalog);
+        self
     }
 }
 
@@ -56,8 +67,31 @@ fn main_node(r: &GateRequest, on: Option<&str>) -> Option<NodeKey> {
 #[async_trait]
 impl Gate for ApprovalGate {
     async fn check(&self, r: &GateRequest) -> GateDecision {
-        let Some(rule) = self.policy.rules.find(&r.action) else {
-            return GateDecision::Allow;
+        let declared;
+        let rule = match self.policy.rules.find(&r.action) {
+            Some(rule) => rule,
+            None => {
+                let Some(a) = self
+                    .catalog
+                    .as_ref()
+                    .and_then(|c| c.get(&r.action))
+                    .and_then(|d| d.approval.clone())
+                else {
+                    return GateDecision::Allow;
+                };
+                declared = Rule {
+                    by: By::parse(&a.by),
+                    when: if a.when.as_deref() == Some("agent") {
+                        When::Agent
+                    } else {
+                        When::Always
+                    },
+                    flow: a.flow,
+                    params: a.params,
+                    on: a.on,
+                };
+                &declared
+            }
         };
         let agent = r.actor.is_agent();
         if rule.when == When::Agent && !agent {

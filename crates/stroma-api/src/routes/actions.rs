@@ -19,14 +19,22 @@ use crate::ApiState;
 /// The JSON view of an action of the catalog.
 pub fn describe(d: &ActionDescriptor) -> Value {
     json!({ "name": d.name, "version": d.version, "summary": d.summary,
-            "mutates": d.mutates, "input_schema": d.input_schema })
+            "mutates": d.mutates, "input_schema": d.input_schema,
+            "command": d.command, "aliases": d.aliases, "former_names": d.former_ids,
+            "category": d.category.as_str(), "journal": d.journal, "executor": d.kind.as_str(),
+            "socle": d.socle, "depends_on": d.depends_on, "args": d.args })
 }
 
 pub async fn list(State(state): State<ApiState>, headers: HeaderMap) -> Response {
     if let Err(r) = actor(&state, &headers) {
         return r;
     }
-    let actions: Vec<Value> = state.pipeline.catalog().list().map(describe).collect();
+    let actions: Vec<Value> = state
+        .pipeline
+        .catalog()
+        .list()
+        .map(|d| describe(&d))
+        .collect();
     Json(json!({ "actions": actions })).into_response()
 }
 
@@ -39,7 +47,7 @@ pub async fn one(
         return r;
     }
     match state.pipeline.catalog().get(&name) {
-        Some(d) => Json(describe(d)).into_response(),
+        Some(d) => Json(describe(&d)).into_response(),
         None => error(
             StatusCode::NOT_FOUND,
             "unknown_action",

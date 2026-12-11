@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: Apache-2.0
+id = "access.request"
+version = 1
+command = "ask"
+aliases = ["demander"]
+category = "main"
+summary = "Ask the people who may give roles on a space for a right there (a widget in read-only shows it as \"Request access\"). Stroma tells them in their command rooms; it grants nothing by itself."
+executor = "builtin"
+mutates = false
+input = "input.schema.json"
+args = ["node", "permission", "reason..."]
+
+# The permission asked on each input field naming a space (the model may set another one).
+[targets]
+node = "view"

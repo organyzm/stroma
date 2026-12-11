@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Capabilities of a kind (`capabilities:` in the kind set, oz-stroma-02b):
 //! enabled on a node when it is created with that kind or takes it
-//! (`space.set_kind`), as if its creator had called `capability.enable` (default
-//! instance, no settings, no account: `capability.enable` or `account.set` gives
+//! (`space.set_kind`), as if its creator had called `action.enable` (default
+//! instance, no settings, no account: `action.enable` or `account.set` gives
 //! one). A subscriber of the change feed (`kind-capabilities`); the capability
 //! Gate catches up before each decision, so a call right after the creation
 //! finds the capability enabled.
@@ -11,7 +11,7 @@
 //! or when the node has a row of its own for it (someone enabled or disabled it
 //! on purpose); an unknown capability (not in the daemon's configuration) is
 //! skipped with a warning. Each installation is journaled as a
-//! `capability.enable` of the change's actor, output `by_kind`.
+//! `action.enable` of the change's actor, output `by_kind`.
 
 use std::sync::Arc;
 
@@ -160,6 +160,7 @@ impl KindCapabilities {
                     "enabled": true, "by_kind": kind.as_str(),
                 })),
                 at_ms,
+                parent_call: None,
             };
             match self.store.write(&w, &entry).await {
                 Ok(()) => {

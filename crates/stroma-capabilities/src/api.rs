@@ -11,7 +11,7 @@
 //! - `GET /accounts/callback?state&code`: the provider's redirect; the account is stored through the write
 //!   path (`account.connect`, journaled without its values).
 //!
-//! Enabling, disabling and setting accounts are actions (`POST /actions/capability.enable`…).
+//! Enabling, disabling and setting accounts are actions (`POST /actions/action.enable`, formerly `capability.enable`…).
 
 use std::sync::Arc;
 

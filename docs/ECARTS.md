@@ -432,6 +432,40 @@ before any code. Each line: what changed, why, and where it is decided.
   every series one by one, so that the result names the series that failed; IMPORT left out on a bench whose Stroma
   account is not a MAS account, as `--series all` does (the nights of 2026-12-08 and 2026-12-09 were red on IMPORT X1
   for that reason alone, every other series green).
+
+
+## Everything is an action: the catalog (stroma-15)
+
+- **Folders**: every action is `actions/<namespace>/<id>/` (`action.toml` + `input.schema.json`); Stroma's own are in
+  `actions/stroma/`, embedded by `stroma-actions/build.rs`. `schemas/actions/*.json` moved there (git history follows);
+  their `x-stroma` moved into `action.toml`; the catalog's JSON form (API, SDK, MCP) is unchanged plus new members.
+  The manifest's `executor = "builtin"` covers every Rust executor of the crates (authz, invitations, requests…): the
+  crate that runs an action still registers it (`Catalog::register_socle`).
+- **Commands from the catalog**: the hard-coded table of `dm_commands.rs` is gone; every action has its `command`
+  (`!create` canonical; `new`, `nouveau`, French words and the former words kept as `aliases`), and the positional
+  syntax comes from `args`/`keywords` of the manifest. A duplicate word is refused when the catalog is loaded (the
+  daemon does not start). `!adopt` (it walks a room and its children) and `!secure` stay commands, not actions.
+- **Renamed**: `capability.enable`/`capability.disable` are `action.enable`/`action.disable` (`former_ids`). Both names
+  are accepted everywhere (API, commands, held calls, models' `actions:`/`approvals:`, delegations, bounded tokens:
+  `stroma_actions::RENAMED`); the journal records the new name. Bench series updated (C1, C18, S14, M5).
+  The input field stays `capability` (what is enabled is a capability, a service with several actions).
+- **Reading**: `space.view`, `space.list`, `space.tree` and `action.list` (`!help`) are actions; a read that goes
+  through is not journaled (decision 18), a read refused is (rule 4: every request that does not go through). The
+  API's `GET /tree`, `/nodes`, `/search` stay as they were (filtered by `view`, not through the pipeline): unchanged v1.
+- `member.remove` was declared in the default model but never implemented: removed (`role.revoke` removes a role).
+- `graph.import` (named in the fiche's list) is not an action: `stroma import` is the administrator's command (start-up,
+  outside actions, as answered on 2026-12-11).
+- **Received actions** (`action.create`/`update`/`revoke`): the package is sent first (`POST /action-packages`,
+  multipart or raw zip) and the call names its `upload` (a held call keeps a small input). Only on an organisation (a
+  top-level space, `manage`); an agent waits for the owner (`approval = { by = "manage", when = "agent" }`). Executor
+  `http` only on a capability this Stroma already serves (`service`; the operator keeps the endpoints and their signing
+  secrets); `actions` otherwise. A manifest's `approval` applies through the approval Gate (`with_catalog`), after the
+  policy's rules (the model wins). A received action that depends on a revoked one is unavailable (`409 unavailable`).
+- **Widgets of received actions**: served by the daemon on `[widgets] origin` only (Host checked), never on the API's
+  host; placing them in rooms, the socle's own widgets and the generic form are stroma-16.
+- **Composed actions**: a step that waits for an approval stops the sequence (the composed call fails, saying which
+  step waits); no rollback of the steps already done; no preview of a composed action.
+
 - (bancs-nuit-fix-2026-12-10) MODEL is left out the same way where no `bench/config/model.tests.yaml` exists (no
   overlay: the Stroma bench's nightly pass), and each series left out is written in the log and in `not_run` of
   bench-night.json; the night of 2026-12-10 was red on MODEL alone, which had nothing to test there (`0/0`, exit 1)

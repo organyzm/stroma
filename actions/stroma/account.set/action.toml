@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: Apache-2.0
+id = "account.set"
+version = 1
+command = "account"
+aliases = ["compte"]
+category = "expert"
+summary = "Set the account a capability uses on a space and below (a shared mailbox, an API key). Write-only: never readable back."
+executor = "builtin"
+mutates = true
+input = "input.schema.json"
+args = ["node", "capability"]
+
+# The permission asked on each input field naming a space (the model may set another one).
+[targets]
+node = "manage"

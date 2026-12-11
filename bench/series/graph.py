@@ -14,16 +14,22 @@
   G9  Bob (no role) is refused, with the reason, in his command room and through the API
   G10 commands: @stroma joins by itself, !tree answers with matrix.to links, the Tree widget is in the rooms
   G11 daemon cut, then back: commands sent meanwhile run once, the projection resumes at its cursor
+  G12 everything is an action (stroma-15): !help (main) and !help expert from the catalog, !create, reading (!view)
+      not journaled when it goes through, the catalog's commands and categories in GET /actions, a package (zip) added
+      with action.create and launched by its !command; a package with code refused; capability.enable still accepted
 
 Prints one line per check and a summary; exit 0 only when every check passes. Result in
 <STROMA_BENCH_HOME>/state/graph-last.json.
 """
+import io
 import json
 import os
 import sys
 import threading
 import time
 import urllib.parse
+import urllib.request
+import zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bench as b  # noqa: E402  (helpers: http, dc, sql, q, wait_for, constants)
@@ -294,6 +300,66 @@ def main():
                         % b.q(bob.id))
         check("G9b", "through the API too (403 refused), and both refusals are journaled",
               s == 403 and out.get("code") == "refused" and int(journal or 0) >= 2, (s, out, journal))
+
+        # G12: everything is an action (stroma-15)
+        hm = (ask(alice, dm_alice, "!help", "!create") or {}).get("body", "") if dm_alice else ""
+        he = (ask(alice, dm_alice, "!help expert", "!kind") or {}).get("body", "") if dm_alice else ""
+        check("G12a", "!help lists the main actions by their command (!create, !tree, !help), !help expert adds !kind",
+              "!create" in hm and "!tree" in hm and "!kind " not in hm and "!kind " in he, (hm[:300], he[:200]))
+        made = ask(alice, dm_alice, "!create project \"Cmd %s\" under %s" % (RUN, acme), "space.create") if dm_alice else None
+        viewed = ask(alice, dm_alice, "!view %s" % acme, "Acme %s" % RUN) if dm_alice else None
+        reads = b.sql("SELECT count(*) FROM action_calls WHERE action IN ('space.view', 'space.list', 'space.tree', "
+                      "'action.list') AND status = 'done'")
+        check("G12b", "!create runs space.create; !view answers the space; reads that go through are not journaled",
+              "✅" in (made or {}).get("body", "") and viewed and reads == "0", (made, viewed, reads))
+        s, cat = alice.api("GET", "/actions")
+        acts = {a["name"]: a for a in cat.get("actions", [])}
+        check("G12c", "GET /actions: each action's command and category (create/main, kind/expert, accept/internal), "
+              "action.enable formerly capability.enable",
+              acts.get("space.create", {}).get("command") == "create" and acts["space.create"].get("category") == "main"
+              and acts.get("space.set_kind", {}).get("category") == "expert"
+              and acts.get("member.accept", {}).get("category") == "internal"
+              and "capability.enable" in acts.get("action.enable", {}).get("former_names", []),
+              {k: acts.get(k, {}).get("category") for k in ("space.create", "space.set_kind", "member.accept")})
+
+        def package(files):
+            buf = io.BytesIO()
+            with zipfile.ZipFile(buf, "w") as z:
+                for name, text in files.items():
+                    z.writestr(name, text)
+            return buf.getvalue()
+
+        def upload(person, data):
+            req = urllib.request.Request(API + "/action-packages", data=data, method="POST",
+                                         headers={"Content-Type": "application/zip", "Authorization": "Bearer " + person.session})
+            try:
+                with urllib.request.urlopen(req, timeout=30) as res:
+                    return res.status, json.loads(res.read())
+            except urllib.error.HTTPError as err:
+                return err.code, json.loads(err.read() or b"{}")
+
+        manifest = ("id = \"bench.kickoff_%s\"\ncommand = \"kickoff-%s\"\ncategory = \"main\"\n"
+                    "summary = \"A kick-off item.\"\nexecutor = \"actions\"\nargs = [\"node\"]\ndepends_on = [\"space.create\"]\n"
+                    "[input]\nnode = \"node:contribute\"\n[[steps]]\naction = \"space.create\"\n"
+                    "input = { kind = \"task\", name = \"Kick-off %s\", parent = \"{{input.node}}\" }\n") % (RUN, RUN, RUN)
+        su, up = upload(alice, package({"action.toml": manifest}))
+        sc, created = alice.call("action.create", {"node": acme, "upload": up.get("upload", "")})
+        kicked = ask(alice, dm_alice, "!kickoff-%s %s" % (RUN, dupont), "bench.kickoff_%s" % RUN) if dm_alice else None
+        made = b.sql("SELECT count(*) FROM nodes WHERE name = %s" % b.q("Kick-off %s" % RUN))
+        steps = b.sql("SELECT count(*) FROM action_calls c JOIN action_calls p ON c.parent_call = p.call_id "
+                      "WHERE p.action = %s AND c.action = 'space.create'" % b.q("bench.kickoff_%s" % RUN))
+        check("G12d", "a package (zip of an action's folder) added with action.create, launched by its !command: its step "
+              "runs as Alice, journaled under it",
+              su == 201 and sc == 200 and made == "1" and steps == "1", (su, up, sc, created, kicked, made, steps))
+        sb, bad = upload(alice, package({"action.toml": manifest.replace("kickoff_", "other_").replace("kickoff-", "other-"),
+                                         "run.sh": "#!/bin/sh\necho pwned\n"}))
+        sd, denied = bob.call("action.create", {"node": acme, "upload": up.get("upload", "")})
+        check("G12e", "a package with code is refused (400); Bob (no role) cannot add an action (403)",
+              sb == 400 and "not allowed" in bad.get("error", "") and sd == 403, (sb, bad, sd, denied))
+        s_old, by_old = alice.call("capability.enable", {"node": acme, "capability": "nope"})
+        check("G12f", "capability.enable (the former name) still reaches action.enable",
+              by_old.get("code") != "unknown_action", (s_old, by_old))
+        alice.call("action.revoke", {"node": acme, "action": "bench.kickoff_%s" % RUN})
 
         # G7: an adopted space with a room below it
         s, legacy = alice.mx("POST", "/createRoom", {"name": "Legacy %s" % RUN, "creation_content": {"type": "m.space"},

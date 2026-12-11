@@ -35,15 +35,65 @@
       },
       "Action": {
         "properties": {
+          "aliases": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "args": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "category": {
+            "enum": [
+              "main",
+              "expert",
+              "internal"
+            ]
+          },
+          "command": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "depends_on": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "executor": {
+            "enum": [
+              "builtin",
+              "http",
+              "actions"
+            ]
+          },
+          "former_names": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "input_schema": {
-            "description": "JSON Schema (2020-12) with x-stroma: version, targets",
+            "description": "JSON Schema (2020-12) with x-stroma: version, targets, command, category…",
             "type": "object"
+          },
+          "journal": {
+            "type": "boolean"
           },
           "mutates": {
             "type": "boolean"
           },
           "name": {
             "type": "string"
+          },
+          "socle": {
+            "type": "boolean"
           },
           "summary": {
             "type": "string"
@@ -58,6 +108,64 @@
           "summary",
           "mutates",
           "input_schema"
+        ],
+        "type": "object"
+      },
+      "ActionUpload": {
+        "properties": {
+          "action": {
+            "properties": {
+              "category": {
+                "type": "string"
+              },
+              "command": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "depends_on": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "executor": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "version": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "type": "object"
+          },
+          "files": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "next": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer"
+          },
+          "upload": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "upload",
+          "size",
+          "action",
+          "files"
         ],
         "type": "object"
       },
@@ -1374,6 +1482,98 @@
           }
         ],
         "summary": "Start connecting one's account by OAuth: { authorize_url, redirect_uri }"
+      }
+    },
+    "/_stroma/v1/action-packages": {
+      "post": {
+        "operationId": "uploadActionPackage",
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionUpload"
+                }
+              }
+            },
+            "description": "ok"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "an error with a stable code"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "an error with a stable code"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "an error with a stable code"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Send a package (a zip of an action's folder: multipart field package, or the zip as the body) before action.create or action.update; answers its upload id. Nothing is added until that call goes through"
+      }
+    },
+    "/_stroma/v1/action-widgets/{id}/{path}": {
+      "get": {
+        "operationId": "actionWidgetFile",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "a file"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "an error with a stable code"
+          }
+        },
+        "summary": "A file of a received action's widget, served on the widgets' origin only ([widgets] origin)"
       }
     },
     "/_stroma/v1/actions": {

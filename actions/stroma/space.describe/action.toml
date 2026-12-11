@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: Apache-2.0
+id = "space.describe"
+version = 1
+command = "describe"
+aliases = ["decrire", "décrire"]
+category = "main"
+summary = "Say what a space is about: kept by Stroma and shown as the topic of its room. An empty text removes it."
+executor = "builtin"
+mutates = true
+input = "input.schema.json"
+args = ["node", "description..."]
+
+# The permission asked on each input field naming a space (the model may set another one).
+[targets]
+node = "manage"

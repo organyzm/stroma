@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: Apache-2.0
+id = "space.tree"
+version = 1
+command = "tree"
+aliases = ["arbre"]
+category = "main"
+summary = "The tree of the spaces you see, from the top or from a space."
+executor = "builtin"
+mutates = false
+journal = false
+input = "input.schema.json"
+args = ["node"]
+
+[targets]
+node = "view"

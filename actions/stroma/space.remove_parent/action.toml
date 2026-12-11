@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: Apache-2.0
+id = "space.remove_parent"
+version = 1
+command = "unlink"
+aliases = ["delier", "délier"]
+category = "expert"
+summary = "Remove one parent of a space that has several (removing the last one is a move)."
+executor = "builtin"
+mutates = true
+input = "input.schema.json"
+args = ["node", "parent"]
+
+# The permission asked on each input field naming a space (the model may set another one).
+[targets]
+node = "manage"
+parent = "manage"

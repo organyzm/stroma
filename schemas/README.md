@@ -3,11 +3,9 @@
 Public, versioned interfaces. License: **Apache-2.0** (see `LICENSE-APACHE` at the root), so
 clients and capabilities can use them under any license.
 
-- `actions/`: the input of every built-in action, one JSON Schema (draft 2020-12) per action,
-  named after it (`space.move.json`). The `x-stroma` member describes the action for the catalog:
-  `version`, `mutates`, and `targets` (which input fields name a node, the role of that node in
-  the call, and the permission the Authorizer is asked for on it). Capabilities (stroma-07) declare
-  their actions the same way.
+- The actions moved to `actions/stroma/<id>/` (stroma-15): one folder per action, its `action.toml` (what it is,
+  its command, category, targets…) and `input.schema.json` (its input, JSON Schema draft 2020-12). See
+  `docs/actions.md`. The catalog's JSON form (`GET /_stroma/v1/actions`) still carries `x-stroma`.
 - `events/`: Stroma's state events, `<EVENT_NS>.node` and `<EVENT_NS>.kinds` (see `docs/events.md`).
 - `flows/`: the flow format, `flow.v1.schema.json` (`stroma.flow.v1`, stroma-06): what happens while a call waits
   for an approval (ask, wait, remind, notify, expire, cancel); never a decision. The default approval flow is

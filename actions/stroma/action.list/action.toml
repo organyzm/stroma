@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: Apache-2.0
+id = "action.list"
+version = 1
+command = "help"
+aliases = ["aide", "actions"]
+category = "main"
+summary = "The actions you can launch: the main ones, or with expert every one that is offered."
+executor = "builtin"
+mutates = false
+journal = false
+input = "input.schema.json"
+args = ["category"]

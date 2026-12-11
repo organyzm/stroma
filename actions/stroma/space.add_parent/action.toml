@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: Apache-2.0
+id = "space.add_parent"
+version = 1
+command = "link"
+aliases = ["lier"]
+category = "expert"
+summary = "Give a space one more parent. Refused if it would create a cycle or if the parent's kind does not allow the space's kind."
+executor = "builtin"
+mutates = true
+input = "input.schema.json"
+args = ["node", "parent"]
+
+# The permission asked on each input field naming a space (the model may set another one).
+[targets]
+node = "manage"
+parent = "contribute"

@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: Apache-2.0
+id = "action.update"
+version = 1
+command = "update-action"
+aliases = ["modifier-action"]
+category = "expert"
+summary = "Replace an action added before by a new version of its package (same id). Stroma's own actions cannot be changed."
+executor = "builtin"
+mutates = true
+input = "input.schema.json"
+args = ["node", "upload"]
+approval = { by = "manage", when = "agent" }
+
+[targets]
+node = "manage"

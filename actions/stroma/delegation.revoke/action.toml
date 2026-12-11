@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: Apache-2.0
+id = "delegation.revoke"
+version = 1
+command = "undelegate"
+category = "expert"
+summary = "Withdraw a delegation at once: by its id, or every delegation you gave to an agent. An agent may also give one up."
+executor = "builtin"
+mutates = true
+input = "input.schema.json"
+args = ["agent"]

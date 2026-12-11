@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: Apache-2.0
+id = "space.create"
+version = 1
+command = "create"
+aliases = ["new", "nouveau", "creer", "créer"]
+category = "main"
+summary = "Create a space under a parent, or at the top level when no parent is given (the kind must allow it). The space gets a stable id slug~key; its room comes later, as its kind says."
+executor = "builtin"
+mutates = true
+input = "input.schema.json"
+args = ["kind", "name..."]
+keywords = { "under" = "parent", "sous" = "parent", "dans" = "parent" }
+
+# The permission asked on each input field naming a space (the model may set another one).
+[targets]
+parent = "contribute"

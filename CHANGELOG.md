@@ -5,6 +5,15 @@ may change formats, always with a migration and a note here.
 
 ## Unreleased
 
+- **Everything is an action** (stroma-15): every action is a folder `actions/<namespace>/<id>/` (`action.toml`, its input
+  schema, a static widget), Stroma's own in `actions/stroma/`; each has a `!command` (unique: `!create`, `!move`,
+  `!grant`…), a category (main: `!help`; expert: `!help expert`; internal), its dependencies. Reading is an action
+  (`!view`, `!list`, `!tree`, `!help`), not journaled when it goes through. Actions made of actions (executor
+  `actions`, each step checked for who launched it, journaled under it). `action.create`/`action.update`/`action.revoke`
+  add an action from a package (`POST /_stroma/v1/action-packages`; no code runs from a package), served by a capability
+  or made of other actions; its widget on `[widgets] origin`. `capability.enable`/`disable` are now `action.enable`/
+  `disable` (the former names still work). `capability.toml` may give its actions `command`, `aliases`, `args`,
+  `category`. Migration `0021_received_actions`. See `docs/actions.md`.
 - **Example**: `examples/capabilities/mcp-client`, the tools of a remote MCP server (Streamable HTTP) as a capability:
   one generic service (Python, standard library only), a fiche per server (manifest with `<name>.read` private and never
   held, `<name>.write` held for the person when her agent asks, `<name>.tools`; `mcp.toml` with the frozen list of its

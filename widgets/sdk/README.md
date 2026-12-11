@@ -47,7 +47,7 @@ confirms it in their encrypted command room with Stroma).
 ## Secrets
 
 An account of a capability (an SMTP URL, an API key) is set with `session.call("account.set", …)` or
-`capability.enable`: through the API, never in a Matrix message (it would stay in the room's history; Stroma refuses
+`action.enable`: through the API, never in a Matrix message (it would stay in the room's history; Stroma refuses
 it there). It is write-only: Stroma never answers it back.
 
 `npm test` runs the Node test runner (`node --test`).

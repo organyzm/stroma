@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: Apache-2.0
+id = "approval.decide"
+version = 1
+command = "decide"
+aliases = ["decider", "décider"]
+category = "main"
+summary = "Approve or reject a call that waits for an approval. Only a person who holds the right on its space (or the person it waits for), from a device Stroma verified, in their encrypted command room; never an agent, never a flow. A reply \"approve\" or \"reject\" to Stroma's message does the same."
+executor = "builtin"
+mutates = true
+input = "input.schema.json"
+args = ["call", "decision", "note..."]

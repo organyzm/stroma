@@ -28,7 +28,7 @@ Before each call the service lists the server's tools and compares each fingerpr
 
 - the fiche's fingerprint: exposed in the fiche's class;
 - otherwise the one an administrator of the installation accepted (`settings.reviewed.<tool> = {fingerprint, class}`,
-  set with `capability.enable`, which needs `manage` and is journaled): exposed, in class read only for a tool the fiche
+  set with `action.enable` (formerly `capability.enable`), which needs `manage` and is journaled): exposed, in class read only for a tool the fiche
   classes read, write otherwise;
 - otherwise **pending** (`new`, `modified`, or `unpinned` for a tool classed without a fingerprint): listed by
   `<name>.tools` with its new fingerprint, never called (`tool_changed`, `tool_not_reviewed`). A server that changes a

@@ -44,7 +44,7 @@ The Stroma session is signed in again by itself when it is gone (Stroma restarte
 `Stroma` extends the widget SDK's `Session` (same HTTP client, same `StromaError` codes: `refused`, `denied`,
 `invalid_input`, `not_found`, `out_of_scope`…):
 
-- `call(action, input)`: **any action of the catalog**, built-in (input typed from `schemas/actions`) or a capability's;
+- `call(action, input)`: **any action of the catalog**, Stroma's own (input typed from `actions/stroma/`) or a capability's;
   `{status: "done", output, node}` or `{status: "held", call_id, reason}`; `wait(call_id)` until it ran.
 - `preview(action, input)`, `can(permission, node, user?)`, `node(ref)`, `actions()`, `action(name)`, `version()`.
 - `spaces`: `create`, `get`, `tree` (async iterator over pages), `search`, `move` (`dryRun`), `rename`, `setKind`,
@@ -57,7 +57,7 @@ The Stroma session is signed in again by itself when it is gone (Stroma restarte
   device when one is given, else held until you confirm there), `revoke(id | agent)` ([agents and MCP](../docs/mcp.md)).
 - `op(operationId, params, body)`: any operation of the OpenAPI description, typed.
 
-Types come from [`docs/openapi-v1.json`](../docs/openapi-v1.json) and `schemas/actions/*.json` (`npm run generate` writes
+Types come from [`docs/openapi-v1.json`](../docs/openapi-v1.json) and `actions/stroma/*/` (`npm run generate` writes
 `src/generated.ts`; the test fails when it is behind). For a running Stroma's capabilities:
 `stroma-sdk types --api <url> --homeserver <url> --out stroma-actions.d.ts` (with `STROMA_MATRIX_TOKEN`) writes a module
 that adds their inputs to `ActionInputs`.

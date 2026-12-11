@@ -100,8 +100,8 @@ fn setup(s: &Stores) -> (Arc<Authz>, Pipeline) {
         )
         .with_kinds(Arc::new(StaticKinds::new(kinds()))),
     );
-    let mut catalog = Catalog::builtin().unwrap();
-    stroma_authz::executor::register(&mut catalog).unwrap();
+    let catalog = Catalog::builtin().unwrap();
+    stroma_authz::executor::register(&catalog).unwrap();
     let p = Pipeline::builder(
         catalog,
         s.graph.clone(),

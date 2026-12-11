@@ -848,6 +848,7 @@ impl Importer<'_> {
             reason: None,
             output: Some(serde_json::to_value(writes).unwrap_or(Value::Null)),
             at_ms: now,
+            parent_call: None,
         })
         .await
     }

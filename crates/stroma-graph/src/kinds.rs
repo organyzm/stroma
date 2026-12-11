@@ -98,7 +98,7 @@ pub struct KindDef {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub redact: Option<i64>,
     /// Capabilities enabled on a node of this kind when it is created or
-    /// takes this kind (default instance, no account: `capability.enable` sets one).
+    /// takes this kind (default instance, no account: `action.enable` sets one).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub capabilities: Vec<String>,
     /// May be shared (default true). `false`: nobody is given a role, invited

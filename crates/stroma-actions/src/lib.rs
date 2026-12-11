@@ -13,12 +13,16 @@
 //! HTTP in stroma-capabilities). The daemon chooses them in `wiring.rs`.
 
 pub mod catalog;
+pub mod composed;
 pub mod descriptor;
 pub mod executor;
 pub mod held;
 pub mod journal;
+pub mod manifest;
 pub mod pipeline;
 pub mod ports;
+pub mod reads;
+pub mod received;
 
 pub use catalog::{Catalog, CatalogError};
 pub use descriptor::{ActionDescriptor, ExecutorRef, TargetSpec};
@@ -26,6 +30,7 @@ pub use executor::{
     BuiltinExecutor, ExecCall, ExecError, ExecMode, ExecOutput, Executor, RandomKeys,
 };
 pub use held::{APPROVAL_DECIDE, CORE_EXECUTOR, Decider, Decision, HeldError};
+pub use manifest::{ActionManifest, ApprovalSpec, Category, ExecutorKind, ManifestError, Step};
 pub use pipeline::{
     CallError, CallFailure, CallOutcome, CallRequest, Clock, Pipeline, PipelineBuilder, SystemClock,
 };
@@ -35,3 +40,19 @@ pub use ports::authorizer::{Authorizer, AuthzDecision, AuthzRequest, AuthzTarget
 pub use ports::gate::{Gate, GateDecision, GateRequest, Hold, OpenGate};
 pub use ports::widgets::{CAPABILITY_WIDGET_PREFIX, NoWidgets, WidgetSpec, Widgets};
 pub use stroma_graph;
+
+/// Actions renamed since they were first published: (former name, current name).
+/// The catalog resolves the former names (their manifests' `former_ids`); models,
+/// approval rules and delegations written with them keep applying.
+pub const RENAMED: [(&str, &str); 2] = [
+    ("capability.enable", "action.enable"),
+    ("capability.disable", "action.disable"),
+];
+
+/// The former names of action `name`.
+pub fn former_names(name: &str) -> impl Iterator<Item = &'static str> + '_ {
+    RENAMED
+        .iter()
+        .filter(move |(_, now)| *now == name)
+        .map(|(former, _)| *former)
+}

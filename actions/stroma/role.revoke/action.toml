@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: Apache-2.0
+id = "role.revoke"
+version = 1
+command = "revoke"
+aliases = ["retirer"]
+category = "main"
+summary = "Remove the role a person was given on a space (they leave its rooms unless a role above keeps them). Anyone may leave their own role; the last owner of a root cannot."
+executor = "builtin"
+mutates = true
+input = "input.schema.json"
+args = ["node", "user"]
+
+# The permission asked on each input field naming a space (the model may set another one).
+[targets]
+node = "manage"

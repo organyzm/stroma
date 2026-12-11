@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: Apache-2.0
+id = "action.create"
+version = 1
+command = "add-action"
+aliases = ["ajouter-action"]
+category = "expert"
+summary = "Add an action to the catalog from a package (a zip of its folder: action.toml, its input schema, a static widget). No code runs from a package: it is served by a capability (http) or made of other actions."
+executor = "builtin"
+mutates = true
+input = "input.schema.json"
+args = ["node", "upload"]
+approval = { by = "manage", when = "agent" }
+
+[targets]
+node = "manage"

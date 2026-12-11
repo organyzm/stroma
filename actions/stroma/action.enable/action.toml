@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: Apache-2.0
+id = "action.enable"
+former_ids = ["capability.enable"]
+version = 1
+command = "enable"
+aliases = ["activer"]
+category = "expert"
+summary = "Enable a capability on a space, for it and everything below (optionally with its settings and the account it uses there)."
+executor = "builtin"
+mutates = true
+input = "input.schema.json"
+args = ["node", "capability"]
+
+# The permission asked on each input field naming a space (the model may set another one).
+[targets]
+node = "manage"

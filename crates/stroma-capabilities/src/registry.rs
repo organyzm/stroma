@@ -3,10 +3,11 @@
 //! for per-user accounts, the OAuth provider.
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 
 use serde_json::Value;
-use stroma_actions::{Catalog, CatalogError, ExecutorRef};
+use stroma_actions::received::ActionHosts;
+use stroma_actions::{ActionDescriptor, Catalog, CatalogError, ExecutorRef};
 
 use crate::manifest::{ActionDecl, Manifest};
 use crate::oauth::OAuthProvider;
@@ -29,6 +30,8 @@ pub struct Registry {
     services: BTreeMap<String, Arc<Service>>,
     /// Where browsers reach a capability's public files (its widget), by name.
     public_urls: BTreeMap<String, String>,
+    /// Actions received as packages (`action.create`) that a capability serves, by name.
+    received: Arc<RwLock<BTreeMap<String, ActionDecl>>>,
 }
 
 /// A capability's widget as browsers reach it.
@@ -118,16 +121,21 @@ impl Registry {
         self.services.values()
     }
 
-    /// The capability and declaration of an action (`mail.send`).
-    pub fn of_action(&self, action: &str) -> Option<(&Arc<Service>, &ActionDecl)> {
+    /// The capability and declaration of an action (`mail.send`): from its
+    /// manifest, or received later (`action.create`, served by that capability).
+    pub fn of_action(&self, action: &str) -> Option<(Arc<Service>, ActionDecl)> {
         let (cap, _) = action.split_once('.')?;
         let s = self.services.get(cap)?;
-        s.manifest.actions.get(action).map(|a| (s, a))
+        if let Some(a) = s.manifest.actions.get(action) {
+            return Some((s.clone(), a.clone()));
+        }
+        let received = self.received.read().unwrap_or_else(|e| e.into_inner());
+        received.get(action).map(|a| (s.clone(), a.clone()))
     }
 
     /// Adds every capability's actions to the catalog, each with its
     /// capability's executor (`ExecutorRef` = the capability's name).
-    pub fn register(&self, catalog: &mut Catalog) -> Result<(), CatalogError> {
+    pub fn register(&self, catalog: &Catalog) -> Result<(), CatalogError> {
         for s in self.services.values() {
             for a in s.manifest.actions.values() {
                 catalog.register(a.schema.clone(), ExecutorRef(s.manifest.name.clone()))?;
@@ -157,6 +165,48 @@ impl Registry {
                 v
             })
             .collect()
+    }
+}
+
+/// A received action served by a capability: the same declaration as its manifest's own.
+impl ActionHosts for Registry {
+    fn serves(&self, service: &str) -> bool {
+        self.services.contains_key(service)
+    }
+
+    fn host(&self, d: &ActionDescriptor) -> Result<(), String> {
+        let cap = d.service.as_deref().unwrap_or_default();
+        if !self.services.contains_key(cap) || !d.name.starts_with(&format!("{cap}.")) {
+            return Err(format!("{}: not an action of capability {cap}", d.name));
+        }
+        let Some(node) = d.targets.iter().find(|t| t.field == "node") else {
+            return Err(format!(
+                "{}: an action of a capability names its space (input node = node:<permission>)",
+                d.name
+            ));
+        };
+        let decl = ActionDecl {
+            name: d.name.clone(),
+            summary: d.summary.clone(),
+            requires: node.permission.clone(),
+            approval: None,
+            schema: d.input_schema.clone(),
+            node_fields: d
+                .targets
+                .iter()
+                .filter(|t| t.field != "node")
+                .map(|t| t.field.clone())
+                .collect(),
+            private_output: d.private_output,
+        };
+        let mut received = self.received.write().unwrap_or_else(|e| e.into_inner());
+        received.insert(d.name.clone(), decl);
+        Ok(())
+    }
+
+    fn unhost(&self, id: &str) {
+        let mut received = self.received.write().unwrap_or_else(|e| e.into_inner());
+        received.remove(id);
     }
 }
 

@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: Apache-2.0
+id = "space.list"
+version = 1
+command = "list"
+aliases = ["ls", "liste"]
+category = "main"
+summary = "List the spaces right below a space (or at the top level) that you see."
+executor = "builtin"
+mutates = false
+journal = false
+input = "input.schema.json"
+args = ["node"]
+
+[targets]
+node = "view"

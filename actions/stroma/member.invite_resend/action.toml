@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: Apache-2.0
+id = "member.invite_resend"
+version = 1
+command = "resend"
+aliases = ["renvoyer"]
+category = "expert"
+summary = "Send a new link for a pending invitation (the former link stops working); the address is needed again, Stroma keeps only its fingerprint."
+executor = "builtin"
+mutates = true
+input = "input.schema.json"
+args = ["node", "invitation", "email"]
+
+# The permission asked on each input field naming a space (the model may set another one).
+[targets]
+node = "grant"

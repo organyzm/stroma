@@ -68,6 +68,11 @@ pub struct ApiState {
     /// Which accounts are agents: their sessions carry the kind `agent`
     /// (their own rights; an agent acts for a person through MCP).
     pub agents: Arc<dyn stroma_actions::Agents>,
+    /// Packages of received actions (`action.create`); `None`: none taken.
+    pub packages: Option<Arc<dyn stroma_graph::ports::packages::PackageStore>>,
+    /// The origin the widgets of received actions are served from (`[widgets] origin`),
+    /// never the API's; `None`: they are not served.
+    pub widgets_origin: Option<String>,
 }
 
 /// The API's routes, to merge into the daemon's router.

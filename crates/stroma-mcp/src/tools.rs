@@ -274,7 +274,7 @@ impl Tools {
                 "title": d.name,
                 "description": format!("{} (Stroma action {}, delegated to you. A call may wait for an approval: follow it with get_call.)", d.summary, d.name),
                 "inputSchema": schema,
-                "annotations": { "readOnlyHint": !d.mutates, "openWorldHint": d.executor.0 != "builtin" },
+                "annotations": { "readOnlyHint": !d.mutates, "openWorldHint": d.kind == stroma_actions::ExecutorKind::Http },
             }));
         }
         Ok(tools)

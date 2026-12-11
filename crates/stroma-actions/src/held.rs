@@ -47,22 +47,15 @@ pub const DEFAULT_EXPIRY_MS: i64 = 7 * 24 * 3600 * 1000;
 /// A call still `running` after this long was interrupted (the daemon stopped).
 pub const STALE_RUNNING_MS: i64 = 10 * 60 * 1000;
 
-pub const SCHEMAS: [(&str, &str); 1] = [(
-    APPROVAL_DECIDE,
-    include_str!("../../../schemas/actions/approval.decide.json"),
-)];
+pub const SCHEMAS: [&str; 1] = [APPROVAL_DECIDE];
 
 /// Adds the core's actions to a catalog (once).
-pub fn register(catalog: &mut Catalog) -> Result<(), CatalogError> {
-    for (name, text) in SCHEMAS {
+pub fn register(catalog: &Catalog) -> Result<(), CatalogError> {
+    for name in SCHEMAS {
         if catalog.get(name).is_some() {
             continue;
         }
-        let schema: Value = serde_json::from_str(text).map_err(|e| CatalogError::Schema {
-            action: name.to_owned(),
-            message: e.to_string(),
-        })?;
-        catalog.register(schema, ExecutorRef(CORE_EXECUTOR.to_owned()))?;
+        catalog.register_socle(name, ExecutorRef(CORE_EXECUTOR.to_owned()))?;
     }
     Ok(())
 }

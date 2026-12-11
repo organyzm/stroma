@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! What the catalog knows of an action.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use stroma_graph::KindName;
 
-/// Which executor runs an action: `builtin`, or a capability's name (07).
+pub use crate::manifest::{ApprovalSpec, Category, ExecutorKind, Step};
+
+/// Which executor runs an action: `builtin`, a crate's own (`authz`…), or a capability's name (07).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct ExecutorRef(pub String);
 
@@ -45,6 +49,54 @@ pub struct ActionDescriptor {
     /// never journaled, never written to Matrix, never kept while waiting.
     #[serde(default)]
     pub private_output: bool,
+    /// The word that launches it in a command room (`!create`).
+    #[serde(default)]
+    pub command: Option<String>,
+    /// Other words for it.
+    #[serde(default)]
+    pub aliases: Vec<String>,
+    /// Former names, still accepted (`capability.enable` for `action.enable`).
+    #[serde(default)]
+    pub former_ids: Vec<String>,
+    #[serde(default)]
+    pub category: Category,
+    /// Journaled when it succeeds (false only for actions that change nothing: reads).
+    #[serde(default = "yes")]
+    pub journal: bool,
+    /// What runs it, as its manifest says (`builtin`, `http`, `actions`).
+    #[serde(default)]
+    pub kind: ExecutorKind,
+    /// Shipped by Stroma (`actions/stroma/`): neither revocable nor editable.
+    #[serde(default)]
+    pub socle: bool,
+    /// Positional words of its command (`["kind", "name..."]`).
+    #[serde(default)]
+    pub args: Vec<String>,
+    /// Keywords of its command (`under <x>` sets `parent`).
+    #[serde(default)]
+    pub keywords: BTreeMap<String, String>,
+    /// Actions it calls.
+    #[serde(default)]
+    pub depends_on: Vec<String>,
+    /// The capability that serves it (`executor = "http"`).
+    #[serde(default)]
+    pub service: Option<String>,
+    /// Its steps (`executor = "actions"`).
+    #[serde(default)]
+    pub steps: Vec<Step>,
+    /// The approval it waits for, as its manifest declares it (the model's rule wins).
+    #[serde(default)]
+    pub approval: Option<ApprovalSpec>,
+    /// Only from a checked device (added to the model's `device:`).
+    #[serde(default)]
+    pub device: bool,
+    /// Its widget's page in its folder.
+    #[serde(default)]
+    pub widget: Option<String>,
+}
+
+fn yes() -> bool {
+    true
 }
 
 /// The `x-stroma` member of an action schema.
@@ -61,4 +113,34 @@ pub(crate) struct SchemaMeta {
     /// `journal` (default) or `private`.
     #[serde(default)]
     pub output: Option<String>,
+    #[serde(default)]
+    pub command: Option<String>,
+    #[serde(default)]
+    pub aliases: Vec<String>,
+    #[serde(default)]
+    pub former_ids: Vec<String>,
+    #[serde(default)]
+    pub category: Option<Category>,
+    #[serde(default)]
+    pub journal: Option<bool>,
+    #[serde(default)]
+    pub executor: Option<ExecutorKind>,
+    #[serde(default)]
+    pub socle: bool,
+    #[serde(default)]
+    pub args: Vec<String>,
+    #[serde(default)]
+    pub keywords: BTreeMap<String, String>,
+    #[serde(default)]
+    pub depends_on: Vec<String>,
+    #[serde(default)]
+    pub steps: Vec<Step>,
+    #[serde(default)]
+    pub service: Option<String>,
+    #[serde(default)]
+    pub approval: Option<ApprovalSpec>,
+    #[serde(default)]
+    pub device: bool,
+    #[serde(default)]
+    pub widget: Option<String>,
 }

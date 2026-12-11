@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: Apache-2.0
+id = "space.move"
+version = 1
+command = "move"
+aliases = ["deplacer", "déplacer"]
+category = "main"
+summary = "Move a space (and everything below it) from one parent to another, or to the top level with to: null. Ids and rooms do not change. from is required when the space has several parents."
+executor = "builtin"
+mutates = true
+input = "input.schema.json"
+args = ["node"]
+keywords = { "under" = "to", "sous" = "to", "to" = "to", "vers" = "to", "in" = "to", "from" = "from", "depuis" = "from" }
+
+# The permission asked on each input field naming a space (the model may set another one).
+[targets]
+node = "manage"
+from = "manage"
+to = "contribute"

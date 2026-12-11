@@ -24,6 +24,7 @@ pub fn entry(
         reason: None,
         output: None,
         at_ms,
+        parent_call: None,
     }
 }
 

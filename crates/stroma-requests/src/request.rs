@@ -10,7 +10,7 @@
 //! concerned (who, which action, the outcome, the call ID: never the input).
 //!
 //! A request is either a text command, as in a direct message with @stroma
-//! (`!new project Homepage under "Website"`, the `!` optional, names of spaces
+//! (`!create project Homepage under "Website"`, the `!` optional, names of spaces
 //! accepted where a node is expected), or a structured message: an
 //! `m.room.message` whose content holds `EVENT_NS.request.v1`
 //! (`{ id, action, input }`, the ID making it idempotent) or `EVENT_NS.vouch.v1`
@@ -337,11 +337,6 @@ impl Processor {
         let (request_id, action, input) = match parsed {
             Parsed::Ignore => return None,
             Parsed::Bad(why) => return Some(simple(&msg.event_id, "bad", &why)),
-            Parsed::Read(Command::Help) => {
-                let mut a = simple(&msg.event_id, "read", "");
-                a.reply = dm_commands::help(self.pipeline.catalog());
-                return Some(a);
-            }
             Parsed::Read(Command::Secure) => {
                 return Some(simple(
                     &msg.event_id,
@@ -349,7 +344,7 @@ impl Processor {
                     "This is your encrypted command room: requests sent here are checked from your device.",
                 ));
             }
-            Parsed::Read(cmd) => return Some(self.read(msg, ev, cmd).await),
+            Parsed::Read(_) => return None,
             Parsed::Call {
                 request_id,
                 action,
@@ -382,10 +377,12 @@ impl Processor {
         }
         let answer = self.run(msg, ev, &request_id, &action, input).await;
         let f = Finished {
-            status: answer.response["status"]
-                .as_str()
-                .unwrap_or("failed")
-                .to_owned(),
+            // A read is a call that went through (request_log knows done, not read).
+            status: match answer.response["status"].as_str().unwrap_or("failed") {
+                "read" => "done",
+                s => s,
+            }
+            .to_owned(),
             code: answer.response["code"].as_str().map(str::to_owned),
             reason: answer.response["reason"].as_str().map(str::to_owned),
             call_id: answer.response["call_id"].as_str().map(str::to_owned),
@@ -493,21 +490,6 @@ impl Processor {
         }
     }
 
-    async fn read(&self, msg: &Incoming, ev: &Evidence, cmd: Command) -> Answer {
-        let actor = match self.check(msg, ev).await {
-            Ok(a) => a,
-            Err(r) => return refused(&msg.event_id, &r),
-        };
-        let reply = match dm_commands::run(&self.ctx, &self.pipeline, &actor, cmd).await {
-            Ok(r) => r,
-            Err(e) => Reply::text(format!("⛔ {e}")),
-        };
-        Answer {
-            reply,
-            response: json!({ "request_id": msg.event_id, "status": "read" }),
-        }
-    }
-
     async fn run(
         &self,
         msg: &Incoming,
@@ -553,6 +535,8 @@ impl Processor {
                 output,
             }) => {
                 let id = node.as_ref().map(ToString::to_string).unwrap_or_default();
+                // A read answers what it read (the tree, a space, the actions).
+                let read = dm_commands::render_read(self.ctx.matrix.via(), action, &output);
                 let (text, code) = if action == APPROVAL_DECIDE {
                     let held = output["call"].as_str().unwrap_or("?");
                     let what = format!(
@@ -598,8 +582,8 @@ impl Processor {
                     output
                 };
                 let a = Answer {
-                    reply: Reply::text(text),
-                    response: json!({ "request_id": request_id, "status": "done", "call_id": call_id,
+                    reply: read.clone().unwrap_or_else(|| Reply::text(text)),
+                    response: json!({ "request_id": request_id, "status": if read.is_some() { "read" } else { "done" }, "call_id": call_id,
                                       "node": id, "output": output }),
                 };
                 let key = node.map(|n| n.key);
@@ -621,6 +605,7 @@ impl Processor {
                     CallError::Refused(_) => "refused_by_model",
                     CallError::Denied(_) => "denied",
                     CallError::UnknownAction(_) | CallError::InvalidInput(_) => "invalid",
+                    CallError::Unavailable(_) => "unavailable",
                     CallError::NotFound(_) => "not_found",
                     CallError::KindNotOffered { .. } => "kind",
                     CallError::Rule(_) => "rule",
@@ -640,6 +625,16 @@ impl Processor {
                 )
             }
         };
+        let quiet = status == "done"
+            && self
+                .pipeline
+                .catalog()
+                .get(action)
+                .is_some_and(|d| !d.journal);
+        if quiet {
+            // A read leaves no line in the space's room (nor in the journal).
+            return answer;
+        }
         let node = self.concerned(&msg.sender, &input, node).await;
         self.journal_line(
             node,

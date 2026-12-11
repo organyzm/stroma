@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: Apache-2.0
+id = "space.rename"
+version = 1
+command = "rename"
+aliases = ["renommer"]
+category = "main"
+summary = "Rename a space. The slug follows the new name unless keep_slug is true or a slug is given; the key never changes and former slugs keep resolving."
+executor = "builtin"
+mutates = true
+input = "input.schema.json"
+args = ["node", "name..."]
+
+# The permission asked on each input field naming a space (the model may set another one).
+[targets]
+node = "manage"

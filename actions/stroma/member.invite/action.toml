@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: Apache-2.0
+id = "member.invite"
+version = 1
+command = "invite"
+aliases = ["inviter"]
+category = "main"
+summary = "Invite someone by e-mail to take a role on a space: Stroma keeps a pending invitation (a fingerprint of the address) and sends a one-time link with the capability action of [invitations] send; the person accepts it signed in (member.accept). Inviting the same address again on the same space sends a new link. You give only a role you hold there."
+executor = "builtin"
+mutates = true
+input = "input.schema.json"
+args = ["node", "email", "role"]
+
+# The permission asked on each input field naming a space (the model may set another one).
+[targets]
+node = "grant"

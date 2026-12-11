@@ -136,9 +136,9 @@ subject = "string"
         StaticKinds::from_yaml("name: any\nversion: 1\nkinds:\n  n: {room: space, hydrate: on_demand, root: true, children: [\"*\"]}\n")
             .unwrap(),
     );
-    let mut catalog = Catalog::builtin().unwrap();
-    stroma_capabilities::mgmt::register(&mut catalog).unwrap();
-    reg.register(&mut catalog).unwrap();
+    let catalog = Catalog::builtin().unwrap();
+    stroma_capabilities::mgmt::register(&catalog).unwrap();
+    reg.register(&catalog).unwrap();
     let sessions = stroma_api::Sessions::new(std::time::Duration::from_secs(60));
     let token_sessions = sessions.clone();
     let http = Arc::new(HttpExecutor::new(
@@ -376,9 +376,9 @@ async fn an_action_carrying_secrets_never_waits() {
         StaticKinds::from_yaml("name: any\nversion: 1\nkinds:\n  n: {room: space, hydrate: on_demand, root: true, children: [\"*\"]}\n")
             .unwrap(),
     );
-    let mut catalog = Catalog::builtin().unwrap();
-    stroma_capabilities::mgmt::register(&mut catalog).unwrap();
-    reg.register(&mut catalog).unwrap();
+    let catalog = Catalog::builtin().unwrap();
+    stroma_capabilities::mgmt::register(&catalog).unwrap();
+    reg.register(&catalog).unwrap();
     let pipeline = Pipeline::builder(catalog, Arc::new(graph.clone()), kinds)
         .authorizer(Arc::new(PermitAll))
         .gate(Arc::new(HoldAll))

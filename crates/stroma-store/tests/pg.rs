@@ -456,6 +456,7 @@ async fn former_slugs_rooms_kind_sets_and_journal() {
         reason: Some("approval".into()),
         output: None,
         at_ms: 1,
+        parent_call: None,
     })
     .await
     .unwrap();
@@ -671,6 +672,7 @@ async fn held_calls_their_history_and_solicitations() {
         reason: Some("waits".into()),
         output: None,
         at_ms: 1_000,
+        parent_call: None,
     };
     let mut tx = store.begin().await.unwrap();
     tx.journal(&entry).await.unwrap();
@@ -765,6 +767,7 @@ async fn a_persons_calls_newest_first() {
             reason: None,
             output: Some(json!({ "at": at })),
             at_ms: at,
+            parent_call: None,
         }
     };
     let me = alice().user.to_string();

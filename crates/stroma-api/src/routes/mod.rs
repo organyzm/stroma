@@ -9,6 +9,7 @@ pub mod calls;
 pub mod can;
 pub mod kinds;
 pub mod nodes;
+pub mod packages;
 pub mod preview;
 pub mod search;
 pub mod tree;
@@ -34,6 +35,13 @@ pub fn router(state: ApiState) -> Router {
         .route("/kinds", get(kinds::kinds))
         .route("/actions", get(actions::list))
         .route("/actions/{name}", get(actions::one).post(actions::call))
+        .route(
+            "/action-packages",
+            post(packages::upload).layer(axum::extract::DefaultBodyLimit::max(
+                stroma_actions::received::MAX_PACKAGE_BYTES + 64 * 1024,
+            )),
+        )
+        .route("/action-widgets/{id}/{*path}", get(packages::widget))
         .route("/preview/{name}", post(preview::preview))
         .route("/nodes/{node}", get(nodes::node))
         .route("/tree", get(tree::tree))
@@ -116,6 +124,7 @@ pub fn call_status(e: &CallError) -> (StatusCode, String) {
         CallError::NotFound(_) => (StatusCode::NOT_FOUND, "not_found".into()),
         CallError::KindNotOffered { .. } => (StatusCode::BAD_REQUEST, "kind_not_offered".into()),
         CallError::Refused(_) => (StatusCode::FORBIDDEN, "refused".into()),
+        CallError::Unavailable(_) => (StatusCode::CONFLICT, "unavailable".into()),
         CallError::Denied(_) => (StatusCode::FORBIDDEN, "denied".into()),
         CallError::Rule(r) => (StatusCode::CONFLICT, r.code().into()),
         CallError::Store(StoreError::Conflict(_)) => (StatusCode::CONFLICT, "conflict".into()),

@@ -34,7 +34,7 @@ with any homeserver that supports application services and room version 12 (Syna
 | **Model** | Roles, permissions, visibility, the permission each action asks, the actions that wait for approval or need a device. `stroma/default` is shipped; yours extends it ([authorization](authz.md)). |
 | **Role** | Given to a person on a space, it holds there and on every space below. Default: owner ⊃ member ⊃ guest. |
 | **Visibility** | `private` (people with a role), `internal` (members of the root), `public` (anyone signed in). Rooms stay invite-only. |
-| **Action** | Anything a person can do. Built-in (`space.*`, `role.*`, `capability.*`, `approval.decide`, `delegation.*`…) or a capability's (`quotes.draft`). Same checks, same path, same journal. |
+| **Action** | Anything a person can do, reading included. Each is a folder (`actions/<namespace>/<id>/`) with its `!command` and a category (main, expert, internal). Stroma's own (`space.*`, `role.*`, `action.enable`, `approval.decide`, `delegation.*`…, neither revocable nor editable), a capability's (`quotes.draft`), or added as a package (`action.create`). Same checks, same path, same journal ([actions](actions.md)). |
 | **Capability** | Your actions on the outside world: an HTTP service with a manifest (inputs, permission, approval, account) ([capabilities](capabilities.md)). |
 | **Account** | Credentials a capability uses: per space (inherited) or per person (OAuth). Write-only, sealed. |
 | **Request** | One call of an action. From the API, the command line, a widget, a Matrix command, or an encrypted message from a device. |

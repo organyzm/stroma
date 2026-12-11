@@ -9,6 +9,13 @@ approvals, the journal), same commands in Matrix, same preview, same API. Exampl
 writes the manifest, `serve()` checks signatures, runs each call ID once and hands `run` a client bound to the call's
 token).
 
+Each action of a capability joins the catalog as an action whose executor is `http` (see [actions.md](actions.md)): the
+manifest below is read as before and converted, nothing else changes. An action may also say how it is launched in a
+command room: `command = "send"` (`!send`; none: `!mail.send field=value` only), `aliases`, `args = ["to", "subject"]`
+(positional words) and `category` (`main` by default, `expert`, `internal`). Two actions with the same word are refused
+when the daemon starts. More actions may be added later on a capability this Stroma serves, as packages
+(`action.create`, `executor = "http"`, `service = "mail"`).
+
 ## The manifest
 
 ```toml
@@ -54,8 +61,8 @@ device's request) says `{"private": true}` too, and such a call never waits for 
 held: nobody would be waiting for its output).
 
 **Capabilities of a kind** (`capabilities: [mail]` in the kind set, oz-stroma-02b): enabled on a node created with that
-kind or taking it (`space.set_kind`), default instance, no settings nor account (set them with `capability.enable` or
-`account.set`); journaled as `capability.enable` of who created it, output `by_kind`; never over a row of the node's own
+kind or taking it (`space.set_kind`), default instance, no settings nor account (set them with `action.enable` or
+`account.set`); journaled as `action.enable` of who created it, output `by_kind`; never over a row of the node's own
 (a capability disabled there on purpose stays disabled), nothing when it already holds from above.
 
 Every action gets two more fields: `node` (required: the space it runs in, its target in the role `node` with the
@@ -66,14 +73,14 @@ developer, a-trancher D39). A manifest declaring `reads = ["messages"]` is refus
 
 ## Installation, instances, accounts
 
-- `capability.enable { node, capability, instance?, settings?, account? }` (needs `manage`): the capability holds on
-  that space and **everything below**; the nearest installation above a space decides, so `capability.disable` lower
+- `action.enable { node, capability, instance?, settings?, account? }` (formerly `capability.enable`, both names accepted; needs `manage`): the capability holds on
+  that space and **everything below**; the nearest installation above a space decides, so `action.disable` lower
   down turns it off there. A call outside every enabled space is **denied** by the capability Gate, before any
   approval is asked.
 - **Several instances** live side by side (`instance = "support"`, default `default`): each with its settings and
   account. A call names one with `instance=`; without it, `default` if it holds there, else the only one enabled, else
   the call is refused as ambiguous.
-- **Space accounts** (`account = "space"`): set with `capability.enable` or `account.set { node, capability, instance?,
+- **Space accounts** (`account = "space"`): set with `action.enable` or `account.set { node, capability, instance?,
   account }`, inherited below (the nearest one decides).
 - **User accounts** (`account = "user"`): each person's own. With `[oauth]`, `POST /_stroma/v1/accounts/{capability}/connect`
   answers the provider's `authorize_url`; the provider sends the person back to `/_stroma/v0/accounts/callback`, where

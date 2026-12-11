@@ -2,7 +2,7 @@
 
 Served by `stroma-daemon` (same listener as the application-service routes). Description (OpenAPI 3.1, with the shape
 of every answer): `GET /_stroma/v1/openapi.json`, kept in the repository as [`openapi-v1.json`](openapi-v1.json) (a test
-checks both agree). Action inputs: `schemas/actions/` (also `GET /_stroma/v1/actions`). Clients:
+checks both agree). Action inputs: `actions/stroma/<id>/` (also `GET /_stroma/v1/actions`, with each action's `command`, `category`, `journal`, `executor`, `socle`, `depends_on`). Clients:
 [`@matrix-stroma/sdk`](../sdk) (TypeScript, typed from this description) and `stroma` (the command line, below).
 
 **Versions.** `/_stroma/v1` is the stable API (stroma-09). `/_stroma/v0` answers the same routes, as an alias kept while
@@ -36,8 +36,10 @@ other servers with their own server's token (`signInWithMatrix`).
 | `POST /login/openid` | sign in (above) |
 | `GET /whoami` | `{user_id, kind}` |
 | `GET /kinds` | the active kind set |
-| `GET /actions` | the catalog: `{actions: [{name, version, summary, mutates, input_schema}]}` (built-in and capabilities') |
+| `GET /actions` | the catalog: `{actions: [{name, version, summary, mutates, input_schema, command, aliases, former_names, category, journal, executor, socle, depends_on, args}]}` (Stroma's own, capabilities', received ones) |
 | `GET /actions/{name}` | one action of the catalog |
+| `POST /action-packages` | a package (zip of an action's folder: multipart field `package`, or the zip as the body), checked and kept: `201 {upload, size, action: {id, version, command, …}, files}`; then `action.create` / `action.update` `{node, upload}` ([actions.md](actions.md)) |
+| `GET /action-widgets/{id}/{path}` | a file of a received action's widget, on the widgets' origin only (`[widgets] origin`), never the API's |
 | `POST /actions/{name}` | **the generic call** of any action of the catalog; body: its input (or `{"input": …}`) |
 | `POST /preview/{name}` | `{structure: {action, node, changes[]}, impacts[], gate?}`: exact (run, then rolled back); `gate: {decision: hold, reason, approver, approvers[]}` when the call would wait for an approval |
 | `GET /nodes/{ref}` | one node: `slug~key`, a former slug, the key alone, or an alias (a former identifier given at import, `slug_match: "alias"`, see `migration.md`) |
@@ -98,7 +100,7 @@ what to decide; the decision goes through the device (the SDK's `withDevice` and
 
 See `capabilities.md`. A capability's actions are in `GET /actions` and run with `POST /actions/{name}` like the others.
 
-- `POST /actions/capability.enable` `{node, capability, instance?, settings?, account?}`, `capability.disable`
+- `POST /actions/action.enable` (formerly `capability.enable`, still accepted) `{node, capability, instance?, settings?, account?}`, `action.disable`
   `{node, capability, instance?}`, `account.set` `{node, capability, instance?, account}`, `account.connect`
   `{capability, account}`: `account` is write-only (journaled as `[secret]`, never answered back).
 - `GET /capabilities`: the loaded manifests. `GET /capabilities/at/{node}` (needs `view`): each instance holding there,

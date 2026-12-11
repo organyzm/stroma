@@ -27,7 +27,7 @@ kinds:
                         # (default: none; the roots' creators are their owners anyway)
     redact: 50          # level to redact others' messages in its room (default 100: nobody; 50: its moderators)
     capabilities: [mail] # enabled on a node of this kind when it is created or takes this kind (default instance,
-                        # no account: capability.enable or account.set gives one); a node's own row wins
+                        # no account: action.enable or account.set gives one); a node's own row wins
     share: false        # never shared (default true): on it and below, no role for anyone else, no invitation,
                         # no entry, visibility stays private (a person's own space)
     share_below: true   # with share: false, the node alone is never shared; the spaces below it may be (default false)
@@ -47,7 +47,7 @@ Authorizer (stroma-authz) on the parent of `space.create` and `space.adopt`; `cr
 
 `redact` is the `redact` of the power levels of the rooms Stroma creates (reconciled when the kind changes).
 `capabilities` are enabled by the subscriber `kind-capabilities` of stroma-capabilities (journaled as
-`capability.enable` of the creator, output `by_kind`; caught up before each capability call), never over a row the node
+`action.enable` (formerly `capability.enable`) of the creator, output `by_kind`; caught up before each capability call), never over a row the node
 already has, and only for capabilities the daemon is configured with. `share: false` is checked by the Authorizer
 (`role.grant` to someone else, `member.invite`, `member.join`, `space.set_visibility` other than private, on the node
 or below it; on the node only with `share_below`). `from_parents` is evaluated by stroma-authz (Postgres and OpenFGA:

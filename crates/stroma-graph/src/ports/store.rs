@@ -89,6 +89,8 @@ pub struct JournalEntry {
     pub reason: Option<String>,
     pub output: Option<serde_json::Value>,
     pub at_ms: i64,
+    /// The call of the composed action this call is a step of (executor `actions`).
+    pub parent_call: Option<String>,
 }
 
 #[async_trait]

@@ -86,11 +86,24 @@ struct RawConfig {
     #[serde(default)]
     invitations: InvitationsConfig,
     #[serde(default)]
+    widgets: WidgetsConfig,
+    #[serde(default)]
     transfer: RawTransfer,
     #[serde(default)]
     remote: RawRemote,
     #[serde(default)]
     log: LogConfig,
+}
+
+/// The widgets of received actions (`action.create`, stroma-15).
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WidgetsConfig {
+    /// The origin they are served from (`https://widgets.acme.example`): another host than the
+    /// API's, pointed at this daemon (a received widget never runs where the API's sessions
+    /// live). Unset: they are not served.
+    #[serde(default)]
+    pub origin: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -734,6 +747,7 @@ pub struct Config {
     pub capabilities: CapabilitiesConfig,
     pub mcp: McpConfig,
     pub invitations: InvitationsConfig,
+    pub widgets: WidgetsConfig,
     pub transfer: TransferConfig,
     /// Remote nodes (stroma-13 part B, docs/remote.md): how often a child asks
     /// its remote parent for the roles, and when they are withdrawn.
@@ -1170,6 +1184,21 @@ impl Config {
         } else {
             None
         };
+        let widgets = {
+            if let Some(o) = &raw.widgets.origin {
+                validate_url("widgets.origin", o)?;
+                let host = |u: &str| {
+                    u.split_once("://")
+                        .map(|(_, r)| r.split('/').next().unwrap_or_default().to_owned())
+                };
+                if api.public_url.as_deref().and_then(host) == host(o) {
+                    return err(
+                        "widgets.origin must be another host than api.public_url (received widgets never share the API's origin)",
+                    );
+                }
+            }
+            raw.widgets
+        };
         Ok(Self {
             http: raw.http,
             matrix,
@@ -1191,6 +1220,7 @@ impl Config {
                 raw.invitations.validate()?;
                 raw.invitations
             },
+            widgets,
             transfer: {
                 let t = raw.transfer;
                 for k in &t.trusted_keys {

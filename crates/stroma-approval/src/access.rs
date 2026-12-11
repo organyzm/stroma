@@ -21,19 +21,14 @@ use crate::runner::Notifier;
 pub const ACCESS_REQUEST: &str = "access.request";
 /// Name of this executor.
 pub const EXECUTOR: &str = "access";
-pub const SCHEMA: &str = include_str!("../../../schemas/actions/access.request.json");
 /// The right asked for when the call names none.
 pub const DEFAULT_PERMISSION: &str = "contribute";
 /// Who is asked: the holders of this permission on the space.
 pub const ASKED: &str = "grant";
 
 /// Adds `access.request` to a catalog.
-pub fn register(catalog: &mut Catalog) -> Result<(), CatalogError> {
-    let schema: Value = serde_json::from_str(SCHEMA).map_err(|e| CatalogError::Schema {
-        action: ACCESS_REQUEST.to_owned(),
-        message: e.to_string(),
-    })?;
-    catalog.register(schema, ExecutorRef(EXECUTOR.to_owned()))
+pub fn register(catalog: &Catalog) -> Result<(), CatalogError> {
+    catalog.register_socle(ACCESS_REQUEST, ExecutorRef(EXECUTOR.to_owned()))
 }
 
 #[derive(Debug, Clone)]
@@ -239,6 +234,7 @@ mod tests {
             action: ACCESS_REQUEST.into(),
             input: json!({ "node": key.as_str(), "permission": "contribute", "reason": "to send the quote" }),
             now_ms: 0,
+            journal: true,
         };
         let entry = stroma_actions::journal::entry("c1", ACCESS_REQUEST, &carla, &call.input, 0);
         let dry = ex.execute(&call, ExecMode::DryRun, &entry).await.unwrap();

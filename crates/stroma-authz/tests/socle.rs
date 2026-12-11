@@ -53,8 +53,8 @@ fn authz(s: &Stores, matrix: Arc<dyn MatrixApi>, kinds: KindSet) -> Arc<Authz> {
 }
 
 fn pipeline(a: &Arc<Authz>, s: &Stores) -> Pipeline {
-    let mut catalog = Catalog::builtin().unwrap();
-    stroma_authz::executor::register(&mut catalog).unwrap();
+    let catalog = Catalog::builtin().unwrap();
+    stroma_authz::executor::register(&catalog).unwrap();
     Pipeline::builder(
         catalog,
         s.graph.clone(),
@@ -276,8 +276,8 @@ async fn a_member_proposes_and_an_owner_approves_with_her_own_authority() {
         None,
         Some(matrix),
     ));
-    let mut catalog = Catalog::builtin().unwrap();
-    stroma_authz::executor::register(&mut catalog).unwrap();
+    let catalog = Catalog::builtin().unwrap();
+    stroma_authz::executor::register(&catalog).unwrap();
     let p = Pipeline::builder(
         catalog,
         s.graph.clone(),
@@ -365,8 +365,8 @@ async fn entries_the_model_opens_open_at_once_or_on_request() {
         Some(matrix),
     ));
     // No Gate: a request waits by the pipeline's own Hold.
-    let mut catalog = Catalog::builtin().unwrap();
-    stroma_authz::executor::register(&mut catalog).unwrap();
+    let catalog = Catalog::builtin().unwrap();
+    stroma_authz::executor::register(&catalog).unwrap();
     let p = Pipeline::builder(
         catalog,
         s.graph.clone(),

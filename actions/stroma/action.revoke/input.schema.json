@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "SPDX-License-Identifier: Apache-2.0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "node",
+    "action"
+  ],
+  "properties": {
+    "node": {
+      "type": "string",
+      "description": "The organisation (a top-level space) whose owner removes the action.",
+      "pattern": "^([a-z0-9]+(-[a-z0-9]+)*~)?[0-9a-hjkmnp-tv-z]{4,16}$"
+    },
+    "action": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-zA-Z0-9_]*)+$",
+      "description": "The action's id."
+    }
+  }
+}

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Built-in `space.*` actions: their names, typed inputs (the JSON schemas
-//! in `schemas/actions/` describe the same inputs) and their execution
+//! in `actions/stroma/<id>/input.schema.json` describe the same inputs) and their execution
 //! against a [`GraphTx`].
 //!
 //! These functions are the built-in executor's core. They are never called

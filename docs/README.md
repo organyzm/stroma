@@ -19,6 +19,7 @@ The documentation is plain Markdown: read it here or on any Markdown viewer. Sta
 
 ## Understand
 
+- [Actions](actions.md): every action is a folder; commands, categories, reads, composed actions, adding your own
 - [Architecture](architecture.md): crates, the single write path, the graph, the Matrix projection
 - [Authorization model](authz.md): roles, permissions, visibility, OpenFGA, room membership
 - [Requests and trust](requests.md): command rooms, rule R3, verifying Stroma

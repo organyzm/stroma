@@ -35,7 +35,7 @@ An agent account never approves anything and is never asked to (the core refuses
 - **Never more than the person's rights**: the model asks `delegate` (every role) on the node; the agent's calls are then
   authorized **as the person, at every call**: rights the person loses, the agent loses too. A delegated `role.grant` does
   not let a member grant roles.
-- **Never delegated, never offered to an agent**: `account.*` and every action with a write-only field (`capability.enable`
+- **Never delegated, never offered to an agent**: `account.*` and every action with a write-only field (`action.enable`
   with its `account`): the secret would pass through the agent's model; `approval.decide` (an agent never approves),
   `member.vouch`, `delegation.*` and `agent.*` (an agent never delegates).
 - `delegation.revoke` `{id}` or `{agent}`: at once, from any entry (the person, or the agent giving one up).

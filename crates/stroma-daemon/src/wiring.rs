@@ -94,6 +94,10 @@ pub struct Components {
     pub mcp: Option<McpWiring>,
     /// Invitations by e-mail; `None`: kept in memory and refused (not configured).
     pub invitations: Option<InvitationsWiring>,
+    /// Packages of received actions (`action.create`); `None`: no action is received.
+    pub packages: Option<Arc<dyn stroma_graph::ports::packages::PackageStore>>,
+    /// The origin the widgets of received actions are served from (`[widgets] origin`).
+    pub widgets_origin: Option<String>,
 }
 
 /// Invitations by e-mail (`member.invite`): where they are kept and how they are sent.
@@ -331,21 +335,26 @@ pub struct Assembled {
     pub kind_capabilities: Option<Arc<stroma_capabilities::KindCapabilities>>,
     /// `/_stroma/v0`.
     pub api: Router,
+    /// Received actions (`action.create`), loaded at start; `None`: none taken.
+    pub received: Option<Arc<stroma_actions::received::ReceivedActions>>,
 }
 
 /// Builds the write path (catalog with the actions of roles, the given
 /// Authorizer, Gate (device-only actions around approvals), the impacts of the model), the projection,
 /// the inbound handler, the room membership worker and the API.
 pub fn assemble(c: &Components, authorizer: Arc<dyn Authorizer>) -> Result<Assembled, String> {
-    let mut catalog = Catalog::builtin().map_err(|e| e.to_string())?;
-    stroma_authz::executor::register(&mut catalog).map_err(|e| e.to_string())?;
-    stroma_authz::invitations::register(&mut catalog).map_err(|e| e.to_string())?;
+    let catalog = Arc::new(Catalog::builtin().map_err(|e| e.to_string())?);
+    stroma_authz::executor::register(&catalog).map_err(|e| e.to_string())?;
+    stroma_authz::invitations::register(&catalog).map_err(|e| e.to_string())?;
     if c.requests.is_some() {
-        stroma_requests::vouch::register(&mut catalog).map_err(|e| e.to_string())?;
+        stroma_requests::vouch::register(&catalog).map_err(|e| e.to_string())?;
     }
-    stroma_approval::access::register(&mut catalog).map_err(|e| e.to_string())?;
+    stroma_approval::access::register(&catalog).map_err(|e| e.to_string())?;
     if c.mcp.is_some() {
-        stroma_mcp::delegation::register(&mut catalog).map_err(|e| e.to_string())?;
+        stroma_mcp::delegation::register(&catalog).map_err(|e| e.to_string())?;
+    }
+    if c.packages.is_some() {
+        stroma_actions::received::register(&catalog).map_err(|e| e.to_string())?;
     }
     // Messages to people (approvals, access requests): from Stroma's device.
     let notifier: Arc<dyn Notifier> = match &c.requests {
@@ -353,10 +362,8 @@ pub fn assemble(c: &Components, authorizer: Arc<dyn Authorizer>) -> Result<Assem
         None => Arc::new(NoNotifier),
     };
     if let Some(cw) = &c.capabilities {
-        stroma_capabilities::mgmt::register(&mut catalog).map_err(|e| e.to_string())?;
-        cw.registry
-            .register(&mut catalog)
-            .map_err(|e| e.to_string())?;
+        stroma_capabilities::mgmt::register(&catalog).map_err(|e| e.to_string())?;
+        cw.registry.register(&catalog).map_err(|e| e.to_string())?;
     }
     let approval = match &c.approval {
         Some(a) => a.clone(),
@@ -387,8 +394,17 @@ pub fn assemble(c: &Components, authorizer: Arc<dyn Authorizer>) -> Result<Assem
         )),
         None => Arc::new(approval.agents.clone()),
     };
-    let approval_gate = ApprovalGate::new(approval.policy.clone(), c.authz.clone(), clock.clone());
-    let mut device_gate = DeviceGate::new(Arc::new(approval_gate), c.authz.model().device.clone());
+    // The policy's rules (the model's approvals: first), then the manifests' own (action.create…).
+    let approval_gate = ApprovalGate::new(approval.policy.clone(), c.authz.clone(), clock.clone())
+        .with_catalog(catalog.clone());
+    // Device-only actions: the model's, and those whose manifest says `device = true`.
+    let mut device = c.authz.model().device.clone();
+    for d in catalog.list().filter(|d| d.device) {
+        if !device.contains(&d.name) {
+            device.push(d.name.clone());
+        }
+    }
+    let mut device_gate = DeviceGate::new(Arc::new(approval_gate), device);
     if c.requests.is_some() {
         // Device-only actions asked from a session (a widget, the API): held until the
         // person confirms from their own verified device (stroma-08).
@@ -524,7 +540,27 @@ pub fn assemble(c: &Components, authorizer: Arc<dyn Authorizer>) -> Result<Assem
     if let Some(ex) = delegation_executor {
         builder = builder.executor(ExecutorRef(stroma_mcp::delegation::EXECUTOR.to_owned()), ex);
     }
+    // Received actions (action.create): served by a capability, or made of other actions.
+    let received = c.packages.as_ref().map(|p| {
+        let hosts: Arc<dyn stroma_actions::received::ActionHosts> = match &c.capabilities {
+            Some(cw) => cw.registry.clone(),
+            None => Arc::new(stroma_actions::received::NoHosts),
+        };
+        Arc::new(stroma_actions::received::ReceivedActions::new(
+            builder.catalog_handle(),
+            p.clone(),
+            c.store.clone(),
+            hosts,
+        ))
+    });
+    if let Some(r) = &received {
+        builder = builder.executor(
+            ExecutorRef(stroma_actions::received::RECEIVED_EXECUTOR.to_owned()),
+            r.clone(),
+        );
+    }
     let pipeline = Arc::new(builder.build().map_err(|e| e.to_string())?);
+    pipeline.catalog().check_all().map_err(|e| e.to_string())?;
     if let Some((action, instance)) = inv_send {
         let _ = mailer.set(Arc::new(PipelineMailer {
             pipeline: Arc::downgrade(&pipeline),
@@ -558,6 +594,8 @@ pub fn assemble(c: &Components, authorizer: Arc<dyn Authorizer>) -> Result<Assem
         via: c.matrix.via().to_owned(),
         access: c.authz.clone(),
         agents: agents.clone(),
+        packages: c.packages.clone(),
+        widgets_origin: c.widgets_origin.clone(),
     };
     let mut api = stroma_api::router(api_state.clone());
     let mut relay = None;
@@ -647,6 +685,7 @@ pub fn assemble(c: &Components, authorizer: Arc<dyn Authorizer>) -> Result<Assem
         pipeline,
         ctx,
         api,
+        received,
     })
 }
 

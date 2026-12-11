@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: Apache-2.0
+id = "account.connect"
+version = 1
+command = "connect"
+aliases = ["connecter"]
+category = "expert"
+summary = "Connect your own account of a capability (per-user accounts): done by the OAuth connection, or with a key you set. Write-only: never readable back."
+executor = "builtin"
+mutates = true
+input = "input.schema.json"
+args = ["capability"]

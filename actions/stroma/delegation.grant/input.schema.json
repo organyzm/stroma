@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "SPDX-License-Identifier: Apache-2.0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "agent",
+    "node",
+    "actions"
+  ],
+  "properties": {
+    "agent": {
+      "type": "string",
+      "description": "The agent's own Matrix account (@stroma_agent_… or an account registered as an agent), from any homeserver.",
+      "pattern": "^@[^:\\s]+:[^\\s]+$",
+      "maxLength": 255
+    },
+    "node": {
+      "$ref": "#/$defs/nodeRef"
+    },
+    "actions": {
+      "type": "array",
+      "description": "Action names or patterns: space.create, tickets.*, * (account.*, approval.decide, member.vouch, delegation.* and agent.* are never delegated).",
+      "minItems": 1,
+      "maxItems": 64,
+      "items": {
+        "type": "string",
+        "pattern": "^(\\*|[a-z][a-zA-Z0-9_]*(\\.[a-zA-Z][a-zA-Z0-9_]*)*(\\.\\*)?)$",
+        "maxLength": 100
+      }
+    },
+    "until": {
+      "type": "string",
+      "description": "Deadline: a date (2027-01-31, end of day UTC) or an RFC 3339 instant.",
+      "maxLength": 40
+    },
+    "duration": {
+      "type": "string",
+      "description": "Or a duration from now: 90s, 15m, 8h, 30d (default 30d, at most 366d).",
+      "pattern": "^[0-9]{1,6}[smhd]$"
+    },
+    "note": {
+      "type": "string",
+      "description": "What it is for, shown to you and in the journal.",
+      "maxLength": 300
+    }
+  },
+  "$defs": {
+    "nodeRef": {
+      "type": "string",
+      "description": "A node: slug~key (any current or former slug) or the key alone. The key decides.",
+      "pattern": "^([a-z0-9]+(-[a-z0-9]+)*~)?[0-9a-hjkmnp-tv-z]{4,16}$"
+    }
+  }
+}

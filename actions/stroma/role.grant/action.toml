@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: Apache-2.0
+id = "role.grant"
+version = 1
+command = "grant"
+aliases = ["donner"]
+category = "main"
+summary = "Give a person a role on a space; it holds on everything below. You can only give a role you hold there. Replaces the role the person had on that space."
+executor = "builtin"
+mutates = true
+input = "input.schema.json"
+args = ["node", "user", "role"]
+
+# The permission asked on each input field naming a space (the model may set another one).
+[targets]
+node = "grant"

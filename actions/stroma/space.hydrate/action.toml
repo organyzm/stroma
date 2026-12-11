@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: Apache-2.0
+id = "space.hydrate"
+version = 1
+command = "open"
+aliases = ["ouvrir"]
+category = "expert"
+summary = "Give a space its room (\"Open\"). Refused for kinds that never get one; nothing happens if it already has one."
+executor = "builtin"
+mutates = true
+input = "input.schema.json"
+args = ["node"]
+
+# The permission asked on each input field naming a space (the model may set another one).
+[targets]
+node = "contribute"

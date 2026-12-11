@@ -434,6 +434,7 @@ impl Transfers<'_> {
             reason: None,
             output: Some(output),
             at_ms: now_ms(),
+            parent_call: None,
         })
         .await
         .map_err(st)?;

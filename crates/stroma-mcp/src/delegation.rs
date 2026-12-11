@@ -37,23 +37,11 @@ pub const AGENT_UNREGISTER: &str = "agent.unregister";
 /// Name of this executor.
 pub const EXECUTOR: &str = "delegation";
 
-pub const SCHEMAS: [(&str, &str); 4] = [
-    (
-        DELEGATION_GRANT,
-        include_str!("../../../schemas/actions/delegation.grant.json"),
-    ),
-    (
-        DELEGATION_REVOKE,
-        include_str!("../../../schemas/actions/delegation.revoke.json"),
-    ),
-    (
-        AGENT_REGISTER,
-        include_str!("../../../schemas/actions/agent.register.json"),
-    ),
-    (
-        AGENT_UNREGISTER,
-        include_str!("../../../schemas/actions/agent.unregister.json"),
-    ),
+pub const SCHEMAS: [&str; 4] = [
+    DELEGATION_GRANT,
+    DELEGATION_REVOKE,
+    AGENT_REGISTER,
+    AGENT_UNREGISTER,
 ];
 
 /// Actions (patterns) never exposed to an agent and never delegated.
@@ -100,13 +88,9 @@ pub fn never_for_agents(secrets: &BTreeSet<String>, action: &str) -> Option<Stri
 }
 
 /// Adds the actions of delegations and agents to a catalog.
-pub fn register(catalog: &mut Catalog) -> Result<(), CatalogError> {
-    for (name, text) in SCHEMAS {
-        let schema: Value = serde_json::from_str(text).map_err(|e| CatalogError::Schema {
-            action: name.to_owned(),
-            message: e.to_string(),
-        })?;
-        catalog.register(schema, ExecutorRef(EXECUTOR.to_owned()))?;
+pub fn register(catalog: &Catalog) -> Result<(), CatalogError> {
+    for name in SCHEMAS {
+        catalog.register_socle(name, ExecutorRef(EXECUTOR.to_owned()))?;
     }
     Ok(())
 }
@@ -231,7 +215,7 @@ impl DelegationExecutor {
         catalog: &Catalog,
     ) -> Self {
         let mut known: BTreeSet<String> = catalog.list().map(|d| d.name.clone()).collect();
-        known.extend(SCHEMAS.iter().map(|(n, _)| (*n).to_owned()));
+        known.extend(SCHEMAS.iter().map(|n| (*n).to_owned()));
         let secrets = with_secrets(catalog);
         let never = known
             .iter()
