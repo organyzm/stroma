@@ -22,7 +22,6 @@ Command line (a developer's series running elsewhere, through ssh), one JSON lin
                                                authentication service, its password dropped)
 Runs on the server, as root, under the bench's lock (bench/run.sh). Test accounts only.
 """
-import base64
 import json
 import os
 import sys
@@ -127,7 +126,8 @@ def newcomer(local):
     except (OSError, ValueError):
         known = {}
     if local not in known:
-        password = base64.urlsafe_b64encode(os.urandom(18)).decode()
+        # hexadecimal: a password starting with "-" (1 in 64 of base64url's) is read by mas-cli as an option (exit 2)
+        password = os.urandom(18).hex()
         b.dc("exec", "-T", "mas", "mas-cli", "manage", "register-user", "-c", "/config/config.yaml", "--yes",
              "--ignore-password-complexity", "--password", password, "--display-name", local.capitalize(), local)
         known[local] = password
