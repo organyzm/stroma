@@ -580,8 +580,8 @@ impl Processor {
                     output
                 };
                 let a = Answer {
-                    reply: read.unwrap_or_else(|| Reply::text(text)),
-                    response: json!({ "request_id": request_id, "status": "done", "call_id": call_id,
+                    reply: read.clone().unwrap_or_else(|| Reply::text(text)),
+                    response: json!({ "request_id": request_id, "status": if read.is_some() { "read" } else { "done" }, "call_id": call_id,
                                       "node": id, "output": output }),
                 };
                 let key = node.map(|n| n.key);

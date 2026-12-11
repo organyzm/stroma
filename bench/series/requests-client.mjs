@@ -336,7 +336,7 @@ async function ensureVerified(c, roomId) {
 async function warm(c, roomId) {
   let last = null;
   for (let i = 0; i < 4; i++) {
-    last = (await ask(c, roomId, "tree " + PLAN.root)).answer;
+    last = (await ask(c, roomId, PLAN.root ? "tree " + PLAN.root : "tree")).answer;
     if (last?.status === "read") return last;
     await sleep(2000);
   }
