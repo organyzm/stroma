@@ -10,7 +10,7 @@
 //! concerned (who, which action, the outcome, the call ID: never the input).
 //!
 //! A request is either a text command, as in a direct message with @stroma
-//! (`!new project Homepage under "Website"`, the `!` optional, names of spaces
+//! (`!create project Homepage under "Website"`, the `!` optional, names of spaces
 //! accepted where a node is expected), or a structured message: an
 //! `m.room.message` whose content holds `EVENT_NS.request.v1`
 //! (`{ id, action, input }`, the ID making it idempotent) or `EVENT_NS.vouch.v1`

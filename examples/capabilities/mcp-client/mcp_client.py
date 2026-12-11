@@ -15,7 +15,7 @@ A **fiche** is a folder with the capability's manifest (capability.toml) and mcp
     fingerprint = "sha256:..."              # of the tool as reviewed (fingerprint() below); "" = classed, not pinned
 
 A tool is **exposed** only when the server's tool has the fingerprint the fiche pinned, or the one an administrator of
-the installation accepted afterwards (settings.reviewed.<tool> = {fingerprint, class}, set with capability.enable; the
+the installation accepted afterwards (settings.reviewed.<tool> = {fingerprint, class}, set with action.enable; the
 class read only for a tool the fiche classes read). A new tool, a tool whose description, schema or annotations
 changed, a tool the fiche names without a fingerprint: **pending**, listed with what changed, never called.
 """

@@ -2,7 +2,7 @@
 //! The `secrets` impacts of a preview, after those of the inner provider (the
 //! model's access impacts): which account a capability's call would receive and
 //! where it was set (`secrets.used`), or which spaces an account set by
-//! `capability.enable` / `account.set` would serve (`secrets.set`). Field names
+//! `action.enable` / `account.set` would serve (`secrets.set`). Field names
 //! only, never a value.
 
 use std::sync::Arc;
