@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! Requests the homeserver cannot forge (stroma-05).
+//! Requests the homeserver cannot forge (stroma-05), the command center and
+//! Impulse (stroma-16).
 //!
-//! A person's **encrypted command room** with Stroma's device (`@stroma_device`,
+//! A person's **command center**, the encrypted room with Stroma's device (`@stroma_device`,
 //! an account of the application service's exclusive namespace, created with
 //! MSC4190: [`device`]) is the one conversation encrypted for Stroma (D4). A
 //! message there is a request: rule R3 ([`trust`]) checks, at the moment of
@@ -13,6 +14,12 @@
 //! decides as for any call; a Gate ([`gate::DeviceGate`]) only keeps the
 //! actions of the model's `device:` list for device-checked callers.
 //!
+//! Each person also has **Impulse**, a second encrypted room with Stroma's
+//! device, where the approvals asked of them and their news arrive (a decision
+//! is a reply or a poll's answer). A command that misses fields opens its
+//! form, a thread of questions ([`form`]); a secret is typed on a one-time
+//! page ([`secret`]), never in a message.
+//!
 //! Identities are verified by emojis, confirmed by a human on the
 //! verification page ([`verify`], HTTPS, not Matrix), or by the vouch of a
 //! verified owner (`member.vouch`, [`vouch`]).
@@ -23,16 +30,20 @@
 
 pub mod client;
 pub mod device;
+pub mod form;
 pub mod gate;
 pub mod request;
+pub mod secret;
 pub mod store;
 pub mod trust;
 pub mod verify;
 pub mod vouch;
 
 pub use client::{DeviceClient, DeviceHandle, DeviceSettings, run};
+pub use form::Forms;
 pub use gate::DeviceGate;
-pub use request::{Answer, Incoming, Processor};
+pub use request::{Answer, Attachment, Incoming, Outgoing, Processor};
+pub use secret::SecretLinks;
 pub use store::{MemRequestStore, PgRequestStore, RequestStore};
 pub use trust::{Evidence, IdentityMode, Link, Verdict};
 pub use vouch::{IdentityVerifier, RequestsExecutor};

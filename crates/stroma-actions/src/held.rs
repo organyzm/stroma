@@ -314,7 +314,7 @@ impl Pipeline {
                 return Err("a decision comes from your own device itself, never through a capability's call".into());
             }
             Proof::Server => {
-                return Err("a decision must come from your own device: reply in your encrypted command room with Stroma (the homeserver alone cannot vouch for it)".into());
+                return Err("a decision must come from your own device: reply in your Impulse room or command center with Stroma (the homeserver alone cannot vouch for it)".into());
             }
         }
         match &held.by {

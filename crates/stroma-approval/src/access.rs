@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! `access.request` (stroma-08): a person who sees a space but may not act
 //! there (a widget in read-only) asks for a right. Stroma tells the people who
-//! hold `grant` on that space, in their command rooms (the approval flows'
+//! hold `grant` on that space, in their Impulse rooms (the approval flows'
 //! notifier); it grants nothing by itself: one of them gives a role (`role.grant`,
 //! the Tree widget). Through the write path like any action: authorized (the
 //! model: `view` on the space), journaled with who was asked.

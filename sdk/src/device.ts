@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Requests from the person's own device: what the model keeps for devices (approvals, `device:` actions) cannot be
 // done by an API session (rule R3: the homeserver could forge it). The request is a structured, end-to-end encrypted
-// message in the person's command room with Stroma (docs/requests.md); the answer is Stroma's notice.
+// message in the person's command center with Stroma (docs/requests.md); the answer is Stroma's notice.
 //
 // The SDK does not hold Matrix keys itself: give it the Matrix client your app already runs (matrix-js-sdk with its
 // crypto, cross-signed and with Stroma verified), through the small `MatrixRoomClient` below.
@@ -35,7 +35,7 @@ export interface DeviceAnswer {
 }
 
 /**
- * A channel through the person's encrypted command room. `ns`: Stroma's event namespace (`GET /version` →
+ * A channel through the person's command center. `ns`: Stroma's event namespace (`GET /version` →
  * `event_ns`); `stroma`: the sender of its answers (its device's account, e.g. `@stroma_device:acme.example`).
  */
 export function commandRoom(opts: {

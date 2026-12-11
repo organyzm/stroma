@@ -90,7 +90,7 @@ params: {remind_after: 48h, expire_after: 7d}
 deadline: expire_after                   # the core's deadline of the held call
 on:
   held:                                  # run in order once the call is held; a wait stops until its time
-    - solicit: approvers                 # each holder of `by` (never an agent), in their encrypted command room
+    - solicit: approvers                 # each holder of `by` (never an agent), in their Impulse room
     - wait: remind_after
     - remind: approvers
     - wait: deadline
@@ -116,21 +116,23 @@ and the `settled` steps once.
 
 ## From Element
 
-Bob writes `archive dupont~k3x9a2` in his encrypted command room → *⏸ space.archive held (needs an approval:
+Bob writes `archive dupont~k3x9a2` in his command center → *⏸ space.archive held (needs an approval:
 waiting for @alice:… (manage)) — call …*. Alice gets, in hers:
 
 > 🔔 Approval asked: @bob:… asks space.archive on "Dupont" (dupont~k3x9a2): {"node":"dupont~k3x9a2"}. Reply approve or
 > reject to this message (from a device of yours that Stroma verified). Without a decision it expires on … Call ….
 
-A decision is, in the person's encrypted command room:
+The request comes in the approver's **Impulse** room (stroma-16), followed by a poll *(✅ Approve / ⛔ Reject)*. A
+decision is, from any room of the person with Stroma's device:
 
 - a **reply** to that message: `approve`, `yes`, `ok`, `oui`… or `reject`, `no`, `non`… (a note may follow);
+- the **answer to its poll** (an encrypted poll response of their device, checked by rule R3 like a message);
 - the same words followed by the call ID (`reject 0193… not this week`);
 - a bare `yes` / `oui` when exactly one call waits for this person;
 - a structured `EVENT_NS.approval.v1` `{ call_id, decision, note? }` (with a text body).
 
 Never a reaction: reactions are not encrypted and the server could forge them. Bob is told the outcome in his
-command room; the decision's journal line goes to the space's room (`approval.decide by … — done (approved)`).
+Impulse room; the decision's journal line goes to the space's room (`approval.decide by … — done (approved)`).
 Stroma's messages about a held call carry `EVENT_NS.approval.v1` `{ v, kind: solicit | remind | notify, call_id,
 action, requester, node, by, state, expires_at_ms }`.
 
@@ -159,5 +161,5 @@ waits for that person (`by: self`, the default flow), as `{when: agent, by: self
 ## Federation and encryption (designed for, not tested)
 
 Approvers are full Matrix IDs from any homeserver; their decisions are checked by rule R3 like any request (their
-server can delay a decision, never forge one). Only command rooms are read; nothing depends on the rooms of spaces.
+server can delay a decision, never forge one). Only the command centers and Impulse rooms are read; nothing depends on the rooms of spaces.
 Witnesses (level 2) are left for later: the solicitation already goes to each approver's own room.

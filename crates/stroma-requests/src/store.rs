@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! What stroma-requests keeps (Postgres, migration `0011_requests` of
-//! stroma-store): the encrypted command rooms, every request received once
+//! stroma-store, and `0022_impulse`): the command centers and Impulse rooms
+//! (the two encrypted rooms of each person with Stroma's device), every request received once
 //! (idempotence), and the master key Stroma trusts for each person.
 //! [`MemRequestStore`] for tests.
 
@@ -62,9 +63,15 @@ pub struct IdentityRecord {
 pub trait RequestStore: Send + Sync + fmt::Debug {
     /// The person an encrypted command room belongs to.
     async fn room_owner(&self, room: &str) -> Result<Option<UserId>, String>;
-    /// The latest encrypted command room of a person.
+    /// The latest command center of a person (never their Impulse room).
     async fn room_of(&self, user: &UserId) -> Result<Option<String>, String>;
     async fn set_room(&self, room: &str, user: &UserId, by_stroma: bool) -> Result<(), String>;
+    /// The latest Impulse room of a person (stroma-16).
+    async fn impulse_of(&self, user: &UserId) -> Result<Option<String>, String>;
+    /// Records a person's Impulse room (created by Stroma).
+    async fn set_impulse(&self, room: &str, user: &UserId) -> Result<(), String>;
+    /// Whether a room is an Impulse room.
+    async fn is_impulse(&self, room: &str) -> Result<bool, String>;
     async fn begin(&self, r: &Received) -> Result<Begin, String>;
     async fn finish(&self, user: &UserId, request_id: &str, f: &Finished) -> Result<(), String>;
     async fn identity(&self, user: &UserId) -> Result<Option<IdentityRecord>, String>;
@@ -105,7 +112,7 @@ impl RequestStore for PgRequestStore {
 
     async fn room_of(&self, u: &UserId) -> Result<Option<String>, String> {
         sqlx::query_scalar(
-            "SELECT room_id FROM request_rooms WHERE user_id = $1 ORDER BY created_at DESC LIMIT 1",
+            "SELECT room_id FROM request_rooms WHERE user_id = $1 AND purpose = 'command' ORDER BY created_at DESC LIMIT 1",
         )
         .bind(u.as_str())
         .fetch_optional(&self.pool)
@@ -125,6 +132,39 @@ impl RequestStore for PgRequestStore {
         .await
         .map_err(e)?;
         Ok(())
+    }
+
+    async fn impulse_of(&self, u: &UserId) -> Result<Option<String>, String> {
+        sqlx::query_scalar(
+            "SELECT room_id FROM request_rooms WHERE user_id = $1 AND purpose = 'impulse' ORDER BY created_at DESC LIMIT 1",
+        )
+        .bind(u.as_str())
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(e)
+    }
+
+    async fn set_impulse(&self, room: &str, u: &UserId) -> Result<(), String> {
+        sqlx::query(
+            "INSERT INTO request_rooms (room_id, user_id, created_by, purpose) VALUES ($1, $2, 'stroma', 'impulse')
+             ON CONFLICT (room_id) DO NOTHING",
+        )
+        .bind(room)
+        .bind(u.as_str())
+        .execute(&self.pool)
+        .await
+        .map_err(e)?;
+        Ok(())
+    }
+
+    async fn is_impulse(&self, room: &str) -> Result<bool, String> {
+        let p: Option<String> =
+            sqlx::query_scalar("SELECT purpose FROM request_rooms WHERE room_id = $1")
+                .bind(room)
+                .fetch_optional(&self.pool)
+                .await
+                .map_err(e)?;
+        Ok(p.as_deref() == Some("impulse"))
     }
 
     async fn begin(&self, r: &Received) -> Result<Begin, String> {
@@ -242,6 +282,7 @@ pub struct MemRequestStore {
 #[derive(Debug, Default)]
 struct Mem {
     rooms: Vec<(String, UserId)>,
+    impulse: Vec<(String, UserId)>,
     log: BTreeMap<(UserId, String), (Received, Option<Finished>)>,
     identities: BTreeMap<UserId, IdentityRecord>,
 }
@@ -265,9 +306,32 @@ impl RequestStore for MemRequestStore {
         self.with(|m| {
             m.rooms
                 .iter()
+                .chain(m.impulse.iter())
                 .find(|(r, _)| r == room)
                 .map(|(_, u)| u.clone())
         })
+    }
+
+    async fn impulse_of(&self, u: &UserId) -> Result<Option<String>, String> {
+        self.with(|m| {
+            m.impulse
+                .iter()
+                .rev()
+                .find(|(_, x)| x == u)
+                .map(|(r, _)| r.clone())
+        })
+    }
+
+    async fn set_impulse(&self, room: &str, u: &UserId) -> Result<(), String> {
+        self.with(|m| {
+            if !m.impulse.iter().any(|(r, _)| r == room) {
+                m.impulse.push((room.to_owned(), u.clone()));
+            }
+        })
+    }
+
+    async fn is_impulse(&self, room: &str) -> Result<bool, String> {
+        self.with(|m| m.impulse.iter().any(|(r, _)| r == room))
     }
 
     async fn room_of(&self, u: &UserId) -> Result<Option<String>, String> {

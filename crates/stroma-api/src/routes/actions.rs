@@ -22,7 +22,8 @@ pub fn describe(d: &ActionDescriptor) -> Value {
             "mutates": d.mutates, "input_schema": d.input_schema,
             "command": d.command, "aliases": d.aliases, "former_names": d.former_ids,
             "category": d.category.as_str(), "journal": d.journal, "executor": d.kind.as_str(),
-            "socle": d.socle, "depends_on": d.depends_on, "args": d.args })
+            "socle": d.socle, "depends_on": d.depends_on, "args": d.args,
+            "targets": d.targets, "widget": d.widget })
 }
 
 pub async fn list(State(state): State<ApiState>, headers: HeaderMap) -> Response {

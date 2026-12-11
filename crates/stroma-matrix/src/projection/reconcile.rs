@@ -133,15 +133,7 @@ pub async fn reconcile_all(
             Err(e) => tracing::warn!(node = %n.id(), error = %e, "reconciliation failed"),
         }
     }
-    // Command rooms: their widgets (the Tree, the capabilities').
-    for room in ctx.state.command_rooms().await.map_err(SyncError::Other)? {
-        match super::sync_command_room(ctx, &room).await {
-            Ok(_) => {}
-            Err(e) if e.is_transient() => return Err(e),
-            Err(e) => {
-                tracing::warn!(room = %room, error = %e, "command room widgets not reconciled")
-            }
-        }
-    }
+    // The widgets of the command centers are the device's (stroma-requests,
+    // stroma-16); the unencrypted direct messages of the past get none.
     Ok((rooms, found))
 }

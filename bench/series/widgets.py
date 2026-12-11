@@ -12,26 +12,25 @@
 
 Alice owns the run's tree (Widgets > Clients (folder) > Dupont (project)); Bob is a member, Carla a guest, Dan has no
 role. Alice enables mail (examples/capabilities/send-email, whose manifest has a [widget]) on Clients.
-  W1  injection: Dupont's room (below Clients) has the E-mail widget (im.vector.modular.widgets, state key
-      stroma-cap-mail, by @stroma), its URL on mail.<domain> with stroma_api, capability and node; pinned next to
-      the Tree in the layout
-  W2  the root's room (above Clients, where mail is not enabled) has no E-mail widget; the Tree is still there
+  W1  the command center (stroma-16): Bob's, opened by Stroma's device when Alice gave him a role, carries the
+      widgets (im.vector.modular.widgets, written by @stroma_device): the Tree, Actions (the generic form) and the
+      E-mail widget (on mail.<domain>, stroma_api and capability, no space); the Tree and Actions pinned
+  W2  the rooms of spaces keep the Tree only: no capability widget pinned in Dupont's room nor in the root's
   W3  Dan (no role) is not in Dupont's room: he cannot read its widgets (403), the API hides the space (404)
   W4  the widget is served on its own origin (mail.<domain>/widget/, CSP naming Stroma only), the capability's
       actions are not published; the API answers that origin's preflight (CORS) and not another one
   W5  sign-in: an OpenID token of another account (Carla's for Bob) is refused (openid_mismatch); a token said to
       come from another server is refused (that server does not know it)
-  W6  Bob's command room (direct message) has the E-mail widget too, without a space (D24)
-  B1-B9 (browser) Bob: form active, sends (held for an owner); Carla: read-only, asks for access; Dan: nothing;
+  W6  the Actions widget is served by Stroma (/_stroma/v0/widgets/action/), Bob has his Impulse room too
+  B1-B10 (browser) Bob: form active, sends (held for an owner); Carla: read-only, asks for access; Dan: nothing;
       a token of another account refused; Alice sets the mailbox in the widget; the Tree on the SDK; the widget of
-      the command room lists the spaces
+      the command center lists the spaces; the Actions widget runs space.create from its generic form
   W7  Bob's mail.send from the widget is in held_calls (pending, by manage), through the write path, never sent yet
   W8  Carla's access.request is journaled (done, Alice asked); she still has no role
   W9  Alice's account.set from the widget: journaled with [secret], the secret nowhere in action_calls
   W10 a device-only action from a session (space.set_visibility, device: in the bench model) answers held: the
       person confirms it from her own verified device; (encrypted client) Alice approves: done
-  W11 Alice disables mail on Clients: the E-mail widget leaves Dupont's room (empty content) and the layout; the
-      Tree stays
+  W11 Alice disables mail on Clients: the API no longer offers it at Dupont; Dupont's room keeps the Tree only
 
 Result in <STROMA_BENCH_HOME>/state/widgets-last.json; the last line is "RESUME WIDGETS: n/m ok".
 """
@@ -106,23 +105,40 @@ def prepare():
             g.accept(p, droom)
         g.accept(alice, rroom)
 
-        # W1: the widget in Dupont's room.
-        w = b.wait_for(lambda: widget(alice, droom, "stroma-cap-mail").get("url"), 60, 1) and \
-            widget(alice, droom, "stroma-cap-mail")
+        # W1: Bob's command center, opened when he received his role, carries the widgets.
+        center = b.wait_for(lambda: b.sql("SELECT room_id FROM request_rooms WHERE user_id = %s AND purpose = 'command' "
+                                          "ORDER BY created_at DESC LIMIT 1" % b.q(bob.id)), 60, 1)
+        if center:
+            g.accept(bob, center)
+        w = (b.wait_for(lambda: widget(bob, center, "stroma-cap-mail").get("url"), 60, 1) and
+             widget(bob, center, "stroma-cap-mail")) if center else {}
         w = w or {}
-        layout = alice.state(droom, LAYOUT_TYPE) or {}
-        url = w.get("url", "")
-        check("W1", "Dupont's room (below Clients, where mail is enabled) has the E-mail widget, put by @stroma: its page "
-              "on mail.<domain>, with stroma_api, capability and node; pinned next to the Tree",
-              url.startswith(MAIL_ORIGIN + "/widget/index.html?stroma_api=") and "capability=mail" in url
-              and ("node=%s" % key) in url and "$matrix_user_id" in url and w.get("type") == "m.custom"
-              and widget(alice, droom, "stroma-tree").get("url")
-              and set(layout.get("widgets", {})) == {"stroma-tree", "stroma-cap-mail"}, {"widget": w, "layout": layout})
+        actions_w = widget(bob, center, "stroma-actions") if center else {}
+        tree_c = widget(bob, center, "stroma-tree") if center else {}
+        layout_c = (bob.state(center, LAYOUT_TYPE) or {}) if center else {}
+        s_c, body_c = bob.mx("GET", "/rooms/%s/state" % g.enc(center)) if center else (0, [])
+        writers = {e.get("sender") for e in (body_c if isinstance(body_c, list) else [])
+                   if isinstance(e, dict) and e.get("type") == WIDGET_TYPE}
+        center_url = w.get("url", "")
+        check("W1", "Bob's command center, opened by Stroma's device when Alice gave him his role, carries the widgets "
+              "(written by @stroma_device): the Tree, Actions (the generic form), the E-mail widget without a space; "
+              "the Tree and Actions pinned",
+              center and center_url.startswith(MAIL_ORIGIN + "/widget/index.html?stroma_api=")
+              and "capability=mail" in center_url and "node=" not in center_url
+              and "/widgets/action/index.html" in actions_w.get("url", "") and tree_c.get("url")
+              and set(layout_c.get("widgets", {})) == {"stroma-tree", "stroma-actions"} and writers == {rq.DEVICE},
+              {"center": center, "widget": w, "actions": actions_w, "layout": layout_c, "writers": writers})
+        # The E-mail widget of Dupont, as the browser part opens it: the command center's URL with Dupont's key.
+        url = center_url + ("&node=%s" % key if center_url else "")
 
-        # W2: none above.
-        check("W2", "the root's room (above Clients) has no E-mail widget; its Tree widget is there",
-              not widget(alice, rroom, "stroma-cap-mail").get("url") and widget(alice, rroom, "stroma-tree").get("url"),
-              widget(alice, rroom, "stroma-cap-mail"))
+        # W2: the rooms of spaces keep the Tree only.
+        layout = alice.state(droom, LAYOUT_TYPE) or {}
+        check("W2", "the rooms of spaces keep the Tree only (stroma-16): no E-mail widget pinned in Dupont's room (where "
+              "mail is enabled) nor in the root's",
+              not widget(alice, droom, "stroma-cap-mail").get("url") and not widget(alice, rroom, "stroma-cap-mail").get("url")
+              and widget(alice, droom, "stroma-tree").get("url") and widget(alice, rroom, "stroma-tree").get("url")
+              and set(layout.get("widgets", {})) == {"stroma-tree"},
+              {"dupont": widget(alice, droom, "stroma-cap-mail"), "layout": layout})
 
         # W3: Dan.
         s_state, _ = dan.mx("GET", "/rooms/%s/state/%s/stroma-cap-mail" % (g.enc(droom), WIDGET_TYPE))
@@ -156,17 +172,17 @@ def prepare():
               "come from another server is refused", s1 == 401 and o1.get("code") == "openid_mismatch"
               and s2 == 401 and o2.get("code") == "openid", (s1, o1, s2, o2))
 
-        # W6: the command room of Bob.
-        dm = g.command_room(bob)
-        dmw = b.wait_for(lambda: widget(bob, dm, "stroma-cap-mail").get("url"), 60, 2) and widget(bob, dm, "stroma-cap-mail")
-        dmw = dmw or {}
-        check("W6", "Bob's command room (direct message with Stroma) has the E-mail widget too, without a space (D24)",
-              dmw.get("url", "").startswith(MAIL_ORIGIN) and "node=" not in dmw.get("url", ""), dmw)
+        # W6: the Actions widget is Stroma's; Bob's Impulse room.
+        actions_url = actions_w.get("url", "")
+        s_aw, _, page_aw = raw("GET", actions_url.split("?")[0]) if actions_url else (0, {}, "")
+        impulse = b.sql("SELECT room_id FROM request_rooms WHERE user_id = %s AND purpose = 'impulse' LIMIT 1" % b.q(bob.id))
+        check("W6", "the Actions widget is served by Stroma (/_stroma/v0/widgets/action/), Bob has his Impulse room too",
+              s_aw == 200 and "./app.js" in page_aw and bool(impulse), {"actions": (s_aw, actions_url), "impulse": impulse})
 
         tree = widget(alice, droom, "stroma-tree").get("url", "")
         plan = {
-            "run": RUN, "domain": b.DOMAIN, "room": droom, "dm_room": dm, "mail_url": url, "tree_url": tree,
-            "dm_url": dmw.get("url", url), "root": root, "root_name": root_name, "clients": clients,
+            "run": RUN, "domain": b.DOMAIN, "room": droom, "dm_room": center, "mail_url": url, "tree_url": tree,
+            "dm_url": center_url or url, "actions_url": actions_url, "root": root, "root_name": root_name, "clients": clients,
             "clients_name": clients_name, "dupont": dupont,
             "users": {p.user: p.id for p in (alice, bob, carla, dan)},
             "openid": {p.user: openid(p) for p in (alice, bob, carla, dan)},
@@ -284,14 +300,15 @@ def finish_checks(plan, facts, alice, carla):
           and plan["users"]["alice"] in (row or "") and state == "done" and confirmed.get("confirm_status") == "done",
           {"client": confirmed, "by": row, "state": state})
 
-    # W11: disabled: the widget leaves the room.
+    # W11: disabled: the API no longer offers it there; the room of the space keeps the Tree only.
     s, out = alice.call("capability.disable", {"node": clients, "capability": "mail"})
-    gone = b.wait_for(lambda: not widget(alice, droom, "stroma-cap-mail").get("url"), 60, 1)
+    s_at, at = alice.api("GET", "/capabilities/at/" + dupont)
+    names = [c.get("name") or c.get("capability") for c in (at.get("capabilities", []) if isinstance(at, dict) else [])]
     layout = alice.state(droom, LAYOUT_TYPE) or {}
-    check("W11", "Alice disables mail on Clients: the E-mail widget leaves Dupont's room (empty content) and the "
-          "layout; the Tree stays", s == 200 and gone and widget(alice, droom, "stroma-cap-mail") == {}
-          and set(layout.get("widgets", {})) == {"stroma-tree"} and widget(alice, droom, "stroma-tree").get("url"),
-          {"disable": (s, out), "widget": widget(alice, droom, "stroma-cap-mail"), "layout": layout})
+    check("W11", "Alice disables mail on Clients: the API no longer offers it at Dupont; Dupont's room keeps the Tree "
+          "only", s == 200 and s_at == 200 and "mail" not in names and set(layout.get("widgets", {})) == {"stroma-tree"}
+          and widget(alice, droom, "stroma-tree").get("url"),
+          {"disable": (s, out), "at": (s_at, at), "layout": layout})
 
 
 if __name__ == "__main__":

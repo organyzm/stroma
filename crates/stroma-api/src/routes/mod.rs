@@ -53,6 +53,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/calls/{call_id}", get(calls::one))
         .route("/openapi.json", get(openapi::openapi))
         .route("/widgets/tree/{file}", get(widgets::tree_file))
+        .route("/widgets/action/{file}", get(widgets::action_file))
         .route("/widgets/sdk/{file}", get(widgets::sdk_file))
         .with_state(state);
     versioned(api)

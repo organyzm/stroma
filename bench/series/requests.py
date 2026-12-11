@@ -6,8 +6,9 @@ in a node container with matrix-js-sdk and its Rust crypto (requests-client.mjs)
 
 Bob owns the run's tree (Req > Website); Carla and Dan have no role there (Dan, not Eve: since stroma-06 Eve is the
 bench's agent, kept vouched for by the APPROVAL series).
-  Q1  !secure in the direct message with @stroma: the encrypted command room, created by @stroma_device
-      (MSC4190 device), m.room.encryption with rotation_period_msgs 1, the person invited
+  Q1  one command center (stroma-16): a command in the clear direct message with @stroma is not run, it points
+      to the command center, created by @stroma_device (MSC4190 device), m.room.encryption with
+      rotation_period_msgs 1, the person invited; her Impulse room too
   Q2  Bob's device is cross-signed by his identity (kept between runs)
   Q3  Bob verifies Stroma by emojis: Stroma's emojis on /_stroma/verify (HTTPS, not Matrix), confirmed there
   Q4  Stroma's device then holds Bob's identity as verified
@@ -20,12 +21,17 @@ bench's agent, kept vouched for by the APPROVAL series).
   Q11 attestation: Bob vouches for Carla's master key (a wrong key refused); Stroma holds Carla as verified
   Q12 Carla, verified, without a role: refused by the model, with the reason
   Q13 Carla's identity reset: refused (identity_changed)
-  Q14 D13: !vouch in the unencrypted direct message is denied (device-only action of the model)
+  Q14 a command in the unencrypted direct message is never run (D13 reversed, stroma-16): it points to the
+      command center
   Q15 journal in the space: @stroma's line in Website's room (who, action, outcome, call, device), without the
       input; the vouch's line in Req's room without the master key
   Q16 journal in Postgres: the call carries the device proof; the idempotent request is one call; refusals by R3
       are in request_log and never reached the write path
   Q17 /_stroma/verify asks for its code (no code, a wrong code: 401)
+  Q18 a command that misses a field opens its form in a thread: the question, the answer, the recap and its poll,
+      confirmed by an encrypted poll response (stroma-16)
+  Q19 a secret is asked by a one-time link to Stroma's page, never in a message; the link works once
+  Q20 the secret typed there is in no journal (action_calls, request_log)
 
 Prints one line per check, then RESUME; exit 0 only when every check passes. Result in
 <STROMA_BENCH_HOME>/state/requests-last.json.
@@ -62,10 +68,11 @@ def check(code, label, ok, detail=""):
 
 
 def secure_room(person):
-    """The person's encrypted command room, as @stroma gives it on !secure in the direct message."""
+    """The person's command center (stroma-16), as @stroma points to it from a direct message: a command written in
+    the clear is never run there, the answer links to the command center (created with Impulse when she has none)."""
     room = g.command_room(person)
-    reply = g.ask(person, room, "!secure", "matrix.to", timeout=90)
-    m = re.search(r"matrix\.to/#/(![^ ?\s]+)", (reply or {}).get("body", ""))
+    reply = g.ask(person, room, "!help", "not run here", timeout=90)
+    m = re.search(r"matrix\.to/#/(![^ ?\s\"<]+)", (reply or {}).get("body", ""))
     return room, (m.group(1) if m else None), reply
 
 
@@ -179,21 +186,28 @@ def main():
             s, body = bob.mx("GET", "/rooms/%s/state" % g.enc(rooms["bob"]))
             create_ev = next((e for e in (body.get("value", body) if isinstance(body, dict) else body or [])
                               if isinstance(e, dict) and e.get("type") == "m.room.create"), None)
-        check("Q1", "!secure: the encrypted command room is created by @stroma_device, rotation_period_msgs 1, Bob invited",
+        impulse = b.sql("SELECT room_id FROM request_rooms WHERE user_id = %s AND purpose = 'impulse' "
+                        "ORDER BY created_at DESC LIMIT 1" % b.q(bob.id))
+        check("Q1", "one command center (stroma-16): a command in the clear direct message with @stroma is not run, it "
+              "points to the command center, created by @stroma_device (rotation_period_msgs 1), Bob invited; his Impulse "
+              "room exists too",
               all(rooms.values()) and create is not None and (create_ev or {}).get("sender") == DEVICE
-              and (enc or {}).get("rotation_period_msgs") == 1,
-              (rooms, create_ev and create_ev.get("sender"), enc))
+              and (enc or {}).get("rotation_period_msgs") == 1 and "not run here" in (reply or {}).get("body", "")
+              and bool(impulse),
+              (rooms, create_ev and create_ev.get("sender"), enc, impulse, reply))
 
         node_client()
         plan = {"ns": g.NS, "rooms": rooms, "root": root, "website": website, "website_name": website_name}
         facts = run_client(plan)
 
-        # Q14: the unencrypted direct message (D13): a device-only action is denied.
+        # Q14: the unencrypted direct message (D13 reversed, stroma-16): nothing runs there.
         dm = g.command_room(bob)
-        reply = g.ask(bob, dm, "!vouch %s @carla:%s %s" % (root, b.DOMAIN, facts.get("carla_master_key") or "A" * 43),
-                      "vouch", timeout=60)
-        check("Q14", "D13: !vouch in the unencrypted direct message is denied (only from a checked device)",
-              reply and "only runs from a checked device" in reply.get("body", ""), reply)
+        name = "Clear %s" % RUN
+        reply = g.ask(bob, dm, "!create project \"%s\" under %s" % (name, website), "command center", timeout=60)
+        made = b.sql("SELECT count(*) FROM action_calls WHERE input->>'name' = %s" % b.q(name))
+        check("Q14", "a command in the unencrypted direct message is never run (no call): the answer points to the "
+              "command center",
+              reply and "not run here" in reply.get("body", "") and made == "0", (reply, made))
 
         # Q15: journal lines in the rooms of the spaces concerned.
         lines = journal_lines(bob, website_room)
@@ -223,6 +237,14 @@ def main():
               p.get("via") == "device" and p.get("identity") == "verified" and idem == "1" and unsigned_calls == "0"
               and all(c in (codes or "") for c in ("device_unsigned", "key_imported", "identity_unverified", "identity_changed")),
               {"proof": p, "idem": idem, "unsigned_calls": unsigned_calls, "codes": codes})
+
+        secret = facts.get("secret_value") or "-"
+        leaks = b.sql("SELECT (SELECT count(*) FROM action_calls WHERE input::text LIKE %s) + "
+                      "(SELECT count(*) FROM request_log WHERE reply::text LIKE %s)"
+                      % (b.q("%" + secret + "%"), b.q("%" + secret + "%")))
+        sec = b.sql("SELECT input->>'account' FROM action_calls WHERE call_id = %s" % b.q(facts.get("secret_call") or "-"))
+        check("Q20", "the secret typed on its page is in no journal: neither action_calls (journaled [secret]) nor "
+              "request_log", leaks == "0" and facts.get("secret_call") and secret not in (sec or ""), (leaks, sec))
 
         check("Q17", "/_stroma/verify (through Traefik, HTTPS) asks for its code: none or a wrong one is 401, the right one 200",
               page_status(None) == 401 and page_status("wrong-code-123") == 401

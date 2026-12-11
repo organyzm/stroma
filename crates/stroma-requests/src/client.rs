@@ -1,10 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Stroma's device (matrix-sdk, crypto store in SQLite): the only member of
-//! Stroma that receives keys, and only in the encrypted command rooms.
+//! Stroma that receives keys, and only in each person's two rooms with it.
 //!
-//! - invited to a direct message by a person: joins, the room becomes their
-//!   command room; [`DeviceHandle::open_for`] creates one (Megolm session
-//!   rotated after every message, `rotation_period_msgs: 1`) and invites them;
+//! - [`DeviceHandle::open_for`] creates a person's **command center** and
+//!   their **Impulse** room (stroma-16; Megolm session rotated after every
+//!   message, `rotation_period_msgs: 1`) and invites them; the command center
+//!   carries the widgets (the Tree, Actions, the capabilities' and the received
+//!   actions'), written as state by the device, its creator;
+//! - invited to a direct message by a person (an app that opens its own room
+//!   with Stroma's device): joins, the room becomes their command center;
+//! - the approvals and news (the approval flows' messages) go to Impulse, a
+//!   solicitation with its poll (approve / reject);
+//! - messages are handled one at a time per room, each in a task of its own: a
+//!   long request (a large tree) never holds the device's sync;
 //! - a message there: the evidence of rule R3 is gathered (the message's
 //!   verification state from matrix-sdk-crypto, then the *current* device and
 //!   identity, fetched again from the homeserver) and handed to the
@@ -15,7 +23,7 @@
 //!   emojis go to the verification page, where a human confirms. Done: the
 //!   person's identity is verified (signed with Stroma's user-signing key).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -31,13 +39,16 @@ use matrix_sdk::encryption::verification::{
     SasState, SasVerification, Verification, VerificationRequest, VerificationRequestState,
 };
 use matrix_sdk::event_handler::RawEvent;
+use matrix_sdk::media::{MediaFormat, MediaRequestParameters};
 use matrix_sdk::ruma::api::client::room::create_room::v3::{Request as CreateRoom, RoomPreset};
+use matrix_sdk::ruma::events::AnySyncMessageLikeEvent;
 use matrix_sdk::ruma::events::InitialStateEvent;
 use matrix_sdk::ruma::events::key::verification::request::ToDeviceKeyVerificationRequestEvent;
 use matrix_sdk::ruma::events::room::encrypted::OriginalSyncRoomEncryptedEvent;
 use matrix_sdk::ruma::events::room::encryption::RoomEncryptionEventContent;
 use matrix_sdk::ruma::events::room::member::{MembershipState, StrippedRoomMemberEvent};
 use matrix_sdk::ruma::events::room::message::{MessageType, OriginalSyncRoomMessageEvent};
+use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{OwnedEventId, OwnedRoomId, OwnedUserId, UInt, UserId as MxUserId};
 use matrix_sdk::{Client, LoopCtrl, Room, RoomState, SessionMeta, SessionTokens};
 use serde_json::{Value, json};
@@ -45,7 +56,7 @@ use stroma_graph::{IdentityTrust, UserId};
 use stroma_matrix::inbound::SecureRooms;
 
 use crate::device::{DeviceAccount, Proxy, device_id_for};
-use crate::request::{Incoming, Processor};
+use crate::request::{Attachment, Incoming, Outgoing, Processor};
 use crate::store::{IdentityRecord, RequestStore};
 use crate::trust::{Evidence, Link};
 use crate::verify::{DeviceOps, FlowView};
@@ -65,10 +76,16 @@ pub struct DeviceSettings {
     /// Directory of the crypto store (SQLite) and of the device ID.
     pub store_path: PathBuf,
     pub store_passphrase: Option<String>,
-    /// Name of the command rooms Stroma creates.
+    /// Name of the command centers Stroma creates.
     pub room_name: String,
+    /// Name of the Impulse rooms (stroma-16).
+    pub impulse_name: String,
     /// The verification page, for the welcome message.
     pub verify_url: Option<String>,
+    /// The API as browsers reach it (`[api] public_url`): the widgets of the command center.
+    pub api_url: Option<String>,
+    /// Where the widgets of received actions are served (`[widgets] origin`).
+    pub widgets_origin: Option<String>,
 }
 
 impl std::fmt::Debug for DeviceSettings {
@@ -105,6 +122,10 @@ pub struct DeviceClient {
     /// One message of the device at a time (see [`DeviceClient::send_message`]).
     send_lock: tokio::sync::Mutex<()>,
     last_retry: Mutex<Option<Instant>>,
+    /// One request at a time per room (each in its own task).
+    room_locks: Mutex<BTreeMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    /// Command centers whose widgets this process wrote.
+    widgets_done: Mutex<BTreeSet<String>>,
 }
 
 impl std::fmt::Debug for DeviceClient {
@@ -147,23 +168,72 @@ impl DeviceHandle {
     }
 
     /// Sends `content` (an `m.room.message` content) to `user` in their
-    /// encrypted command room (opened if needed), from Stroma's device: the
-    /// way approvers are asked (stroma-approval). Returns the room and the
-    /// event ID.
+    /// **Impulse** room (opened with the command center if needed), from
+    /// Stroma's device: the way approvers are asked and people told
+    /// (stroma-approval, stroma-16). A solicitation (`EVENT_NS.approval.v1`,
+    /// kind `solicit` or `remind`) is followed by its poll (approve / reject).
+    /// Returns the room and the event ID of the message.
     pub async fn send_to(&self, user: &UserId, content: Value) -> Result<(String, String), String> {
         let dc = self.get()?;
-        let room_id = dc.open_for(user).await?;
+        dc.open_for(user).await?;
+        let room_id = dc
+            .store
+            .impulse_of(user)
+            .await?
+            .ok_or_else(|| format!("{user} has no Impulse room"))?;
         let rid = OwnedRoomId::try_from(room_id.as_str()).map_err(|e| e.to_string())?;
         let room = dc
             .client
             .get_room(&rid)
             .ok_or_else(|| format!("Stroma's device does not know the room {room_id} yet"))?;
+        let poll = approval_poll(&content);
         let event_id = dc
             .send_message(&room, content)
             .await
             .map_err(|e| format!("send to {user}: {e}"))?;
+        if let Some((t, c)) = poll
+            && let Err(e) = dc.send_event(&room, &t, c).await
+        {
+            tracing::warn!(user = %user, error = %e, "the approval poll was not sent");
+        }
         Ok((room_id, event_id.to_string()))
     }
+
+    /// Sends a notice to `user`'s Impulse room (news: a role received…).
+    pub async fn tell(&self, user: &UserId, text: &str) -> Result<(), String> {
+        self.send_to(user, json!({ "msgtype": "m.notice", "body": text }))
+            .await
+            .map(|_| ())
+    }
+}
+
+/// The poll that follows a solicitation: approve / reject that call.
+fn approval_poll(content: &Value) -> Option<(String, Value)> {
+    let key = format!("{}.approval.v1", stroma_graph::ns::EVENT_NS);
+    let a = content.get(&key)?;
+    if !matches!(
+        a.get("kind").and_then(Value::as_str),
+        Some("solicit" | "remind")
+    ) {
+        return None;
+    }
+    let call = a.get("call_id").and_then(Value::as_str)?;
+    let action = a.get("action").and_then(Value::as_str).unwrap_or("?");
+    let requester = a.get("requester").and_then(Value::as_str).unwrap_or("?");
+    let node = a.get("node").and_then(Value::as_str).unwrap_or("-");
+    Some(crate::form::poll(
+        &format!("{action} by {requester} on {node}: your decision?"),
+        &[
+            (
+                format!("{}{call}", crate::form::POLL_APPROVE),
+                "✅ Approve".to_owned(),
+            ),
+            (
+                format!("{}{call}", crate::form::POLL_REJECT),
+                "⛔ Reject".to_owned(),
+            ),
+        ],
+    ))
 }
 
 fn now_ms() -> i64 {
@@ -291,6 +361,8 @@ async fn start(
         open_lock: tokio::sync::Mutex::new(()),
         send_lock: tokio::sync::Mutex::new(()),
         last_retry: Mutex::new(None),
+        room_locks: Mutex::new(BTreeMap::new()),
+        widgets_done: Mutex::new(BTreeSet::new()),
     });
     dc.add_handlers();
     client
@@ -308,6 +380,24 @@ async fn start(
     }
     if handle.inner.set(dc.clone()).is_err() {
         return Err("the device was started twice".into());
+    }
+    // Secrets typed on their one-time page: the form goes on in its thread.
+    if let Some(mut rx) = dc.processor.links.receiver() {
+        let me = dc.clone();
+        tokio::spawn(async move {
+            while let Some(s) = rx.recv().await {
+                let Some((room_id, out)) = me.processor.secret_received(s).await else {
+                    continue;
+                };
+                let Some(room) = OwnedRoomId::try_from(room_id.as_str())
+                    .ok()
+                    .and_then(|r| me.client.get_room(&r))
+                else {
+                    continue;
+                };
+                me.send_all(&room, out).await;
+            }
+        });
     }
     Ok(dc)
 }
@@ -328,9 +418,35 @@ impl DeviceClient {
         room: &Room,
         content: Value,
     ) -> Result<OwnedEventId, matrix_sdk::Error> {
+        self.send_event(room, "m.room.message", content).await
+    }
+
+    /// Any message-like event (a poll), one at a time like the messages.
+    async fn send_event(
+        &self,
+        room: &Room,
+        event_type: &str,
+        content: Value,
+    ) -> Result<OwnedEventId, matrix_sdk::Error> {
         let _one = self.send_lock.lock().await;
-        let sent = room.send_raw("m.room.message", content).await?;
+        let sent = room.send_raw(event_type, content).await?;
         Ok(sent.response.event_id)
+    }
+
+    async fn send_all(&self, room: &Room, out: Vec<Outgoing>) {
+        for o in out {
+            if let Err(e) = self.send_event(room, &o.event_type, o.content).await {
+                tracing::warn!(room = %room.room_id(), error = %e, "cannot send an answer");
+            }
+        }
+    }
+
+    fn room_lock(&self, room: &str) -> Arc<tokio::sync::Mutex<()>> {
+        let mut locks = self
+            .room_locks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        locks.entry(room.to_owned()).or_default().clone()
     }
 
     fn add_handlers(self: &Arc<Self>) {
@@ -342,6 +458,17 @@ impl DeviceClient {
                   info: Option<EncryptionInfo>| {
                 let me = me.clone();
                 async move { me.on_message(ev, room, raw, info).await }
+            },
+        );
+        // Poll responses (MSC3381): a decision or a form's choice.
+        let me = self.clone();
+        self.client.add_event_handler(
+            move |_ev: AnySyncMessageLikeEvent,
+                  room: Room,
+                  raw: RawEvent,
+                  info: Option<EncryptionInfo>| {
+                let me = me.clone();
+                async move { me.on_poll_response(room, raw, info).await }
             },
         );
         let me = self.clone();
@@ -436,15 +563,103 @@ impl DeviceClient {
             .clone()
             .unwrap_or_else(|| "the Stroma verification page".into());
         let body = format!(
-            "This is your encrypted command room with Stroma. Requests you send here are checked from your device: \
-             the server cannot forge them. First verify Stroma: open the member Stroma → Verify → compare the emojis \
-             with those shown on {page}. Then write for instance: create project Homepage under \"Website\". \
-             help lists the actions."
+            "This is your command center with Stroma: everything you do in your organisations starts here, as an action. \
+             Each request is checked from your device: the server cannot forge it. First verify Stroma: open the member \
+             Stroma → Verify → compare the emojis with those shown on {page}. Then write !help for the actions, or a command \
+             alone (!create): Stroma asks what it needs in a thread, one question at a time. In Element Web, the Actions \
+             widget above is the same form. Approvals and news come in your second room, Impulse."
         );
         let content = json!({ "msgtype": "m.notice", "body": body });
         if let Err(e) = self.send_message(room, content).await {
             tracing::warn!(room = %room.room_id(), error = %e, "cannot send the welcome");
         }
+    }
+
+    async fn impulse_welcome(&self, room: &Room) {
+        let body = "This is Impulse, your second room with Stroma: the approvals asked of you and the news of your \
+                    organisations (a role received, an action done, a request waiting) come here. To decide, reply \
+                    approve or reject to the request, or answer its poll, from a device of yours that Stroma verified. \
+                    Commands go to your command center.";
+        let content = json!({ "msgtype": "m.notice", "body": body });
+        if let Err(e) = self.send_message(room, content).await {
+            tracing::warn!(room = %room.room_id(), error = %e, "cannot send the Impulse welcome");
+        }
+    }
+
+    /// The widgets of a command center: the Tree, Actions (the generic form),
+    /// the capabilities' and the received actions' own widgets.
+    fn center_widgets(&self) -> Vec<(String, Value)> {
+        use stroma_matrix::events::{
+            ACTIONS_WIDGET_ID, TREE_WIDGET_ID, actions_widget_content, capability_widget_content,
+            widget_content,
+        };
+        let Ok(me) = UserId::parse(self.me.as_str()) else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        if let Some(url) = &self.settings.api_url {
+            out.push((TREE_WIDGET_ID.to_owned(), widget_content(url, "", &me)));
+            out.push((
+                ACTIONS_WIDGET_ID.to_owned(),
+                actions_widget_content(url, &me),
+            ));
+        }
+        for s in self.processor.ctx.widgets.everywhere() {
+            out.push((s.id.clone(), capability_widget_content(&s, &me)));
+        }
+        if let (Some(origin), Some(api)) = (&self.settings.widgets_origin, &self.settings.api_url) {
+            for d in self.processor.pipeline.catalog().list() {
+                let (Some(page), false) = (&d.widget, d.socle) else {
+                    continue;
+                };
+                let id = format!("stroma-action-{}", d.name);
+                let url = format!(
+                    "{}/_stroma/v1/action-widgets/{}/{page}?action={}&stroma_api={}/_stroma/v1&room=$matrix_room_id&user=$matrix_user_id&widgetId=$matrix_widget_id",
+                    origin.trim_end_matches('/'),
+                    d.name,
+                    d.name,
+                    api.trim_end_matches('/')
+                );
+                out.push((
+                    id.clone(),
+                    json!({ "type": "m.custom", "id": id, "name": d.name, "url": url,
+                            "creatorUserId": me.as_str(), "data": { "title": d.summary, "action": d.name } }),
+                ));
+            }
+        }
+        out
+    }
+
+    /// Writes the command center's widgets once per process (the device must
+    /// be able to write state there: rooms it created).
+    async fn ensure_widgets(&self, room: &Room) {
+        let id = room.room_id().to_string();
+        let first = self
+            .widgets_done
+            .lock()
+            .map(|mut d| d.insert(id.clone()))
+            .unwrap_or(false);
+        if !first || matches!(self.store.is_impulse(&id).await, Ok(true)) {
+            return;
+        }
+        let widgets = self.center_widgets();
+        if widgets.is_empty() {
+            return;
+        }
+        for (key, content) in &widgets {
+            if let Err(e) = room
+                .send_state_event_raw(stroma_matrix::events::WIDGET_TYPE, key, content)
+                .await
+            {
+                tracing::info!(room = %id, error = %e, "command center: widgets not written (a room the person made)");
+                return;
+            }
+        }
+        let layout =
+            stroma_matrix::events::widget_layout(&[stroma_matrix::events::ACTIONS_WIDGET_ID]);
+        let _ = room
+            .send_state_event_raw(stroma_matrix::events::WIDGET_LAYOUT_TYPE, "", &layout)
+            .await;
     }
 
     /// Gathers the evidence of rule R3 for a message of `sender`.
@@ -517,8 +732,91 @@ impl DeviceClient {
             .ok()
             .and_then(|v| v.get("content").cloned())
             .unwrap_or(Value::Null);
-        self.process(&room, &ev.sender, &ev.event_id, content, info.as_ref())
+        // A file in the thread of a form that asks for one: downloaded (decrypted) for it.
+        let mut files = Vec::new();
+        if let MessageType::File(f) = &ev.content.msgtype
+            && let Some(root) = crate::form::thread_of(&content)
+            && matches!(
+                self.processor.forms.asking(root),
+                Some(crate::form::Question::Files { .. })
+            )
+        {
+            let size = f.info.as_ref().and_then(|i| i.size).map_or(0, u64::from);
+            if size <= stroma_actions::received::MAX_PACKAGE_BYTES as u64 {
+                let req = MediaRequestParameters {
+                    source: f.source.clone(),
+                    format: MediaFormat::File,
+                };
+                match self.client.media().get_media_content(&req, false).await {
+                    Ok(bytes) => files.push(Attachment {
+                        name: f.filename.clone().unwrap_or_else(|| f.body.clone()),
+                        bytes,
+                    }),
+                    Err(e) => tracing::warn!(error = %e, "cannot download a file"),
+                }
+            }
+        }
+        // Each message in a task of its own, one at a time per room: a long
+        // request never holds the sync of the device.
+        tokio::spawn(async move {
+            let lock = self.room_lock(room.room_id().as_str());
+            let _one = lock.lock().await;
+            self.process(
+                &room,
+                &ev.sender,
+                &ev.event_id,
+                content,
+                info.as_ref(),
+                files,
+            )
             .await;
+        });
+    }
+
+    async fn on_poll_response(
+        self: Arc<Self>,
+        room: Room,
+        raw: RawEvent,
+        info: Option<EncryptionInfo>,
+    ) {
+        let Ok(v) = serde_json::from_str::<Value>(raw.get()) else {
+            return;
+        };
+        let t = v.get("type").and_then(Value::as_str).unwrap_or_default();
+        if t != crate::form::POLL_RESPONSE && t != "m.poll.response" {
+            return;
+        }
+        let Some(sender) = v
+            .get("sender")
+            .and_then(Value::as_str)
+            .and_then(|s| OwnedUserId::try_from(s).ok())
+        else {
+            return;
+        };
+        if sender == self.me {
+            return;
+        }
+        let Some(event_id) = v
+            .get("event_id")
+            .and_then(Value::as_str)
+            .and_then(|s| OwnedEventId::try_from(s).ok())
+        else {
+            return;
+        };
+        let content = v.get("content").cloned().unwrap_or(Value::Null);
+        tokio::spawn(async move {
+            let lock = self.room_lock(room.room_id().as_str());
+            let _one = lock.lock().await;
+            self.process(
+                &room,
+                &sender,
+                &event_id,
+                content,
+                info.as_ref(),
+                Vec::new(),
+            )
+            .await;
+        });
     }
 
     async fn process(
@@ -528,6 +826,7 @@ impl DeviceClient {
         event_id: &OwnedEventId,
         content: Value,
         info: Option<&EncryptionInfo>,
+        files: Vec<Attachment>,
     ) {
         let Some(user) = to_user(sender) else { return };
         let evidence = self.evidence(sender, info).await;
@@ -536,12 +835,11 @@ impl DeviceClient {
             event_id: event_id.to_string(),
             sender: user,
             content,
+            files,
         };
-        if let Some(answer) = self.processor.handle(&incoming, &evidence).await
-            && let Err(e) = self.send_message(room, answer.content()).await
-        {
-            tracing::warn!(room = %room.room_id(), error = %e, "cannot send an answer");
-        }
+        self.ensure_widgets(room).await;
+        let out = self.processor.handle_all(&incoming, &evidence).await;
+        self.send_all(room, out).await;
     }
 
     async fn on_undecrypted(self: Arc<Self>, ev: OriginalSyncRoomEncryptedEvent, room: Room) {
@@ -603,7 +901,7 @@ impl DeviceClient {
                 Some(info) => {
                     let info = info.as_ref().clone();
                     let content = json["content"].clone();
-                    self.process(&room, &sender, &p.event, content, Some(&info))
+                    self.process(&room, &sender, &p.event, content, Some(&info), Vec::new())
                         .await;
                 }
                 None if p.since.elapsed() >= UNDECRYPTABLE_AFTER => {
@@ -620,6 +918,7 @@ impl DeviceClient {
                         event_id: p.event.to_string(),
                         sender: user,
                         content: json!({ "msgtype": "m.text", "body": "(undecryptable request)" }),
+                        files: Vec::new(),
                     };
                     if let Some(answer) = self.processor.handle(&incoming, &evidence).await {
                         let _ = self.send_message(&room, answer.content()).await;
@@ -782,21 +1081,29 @@ impl DeviceClient {
         }
     }
 
-    async fn open_for(&self, user: &UserId) -> Result<String, String> {
-        let _guard = self.open_lock.lock().await;
-        let mx = OwnedUserId::try_from(user.as_str()).map_err(|e| e.to_string())?;
-        if let Some(room_id) = self.store.room_of(user).await?
-            && let Ok(rid) = OwnedRoomId::try_from(room_id.as_str())
-            && let Some(room) = self.client.get_room(&rid)
-            && room.state() == RoomState::Joined
-            && let Ok(Some(m)) = room.get_member_no_sync(&mx).await
-            && matches!(
-                m.membership(),
-                MembershipState::Join | MembershipState::Invite
-            )
-        {
-            return Ok(room_id);
+    /// A room of the person with the device still standing (joined by both).
+    async fn alive(&self, room_id: Option<String>, mx: &OwnedUserId) -> Option<String> {
+        let room_id = room_id?;
+        let rid = OwnedRoomId::try_from(room_id.as_str()).ok()?;
+        let room = self.client.get_room(&rid)?;
+        if room.state() != RoomState::Joined {
+            return None;
         }
+        let m = room.get_member_no_sync(mx).await.ok()??;
+        matches!(
+            m.membership(),
+            MembershipState::Join | MembershipState::Invite
+        )
+        .then_some(room_id)
+    }
+
+    /// Creates an encrypted room with the person (the device its creator).
+    async fn create_for(
+        &self,
+        mx: OwnedUserId,
+        name: &str,
+        widgets: &[(String, Value)],
+    ) -> Result<Room, String> {
         let mut enc = RoomEncryptionEventContent::with_recommended_defaults();
         // A new Megolm session for every message: the state stored with a
         // session is never older than the message (spike Q4, 1r).
@@ -805,18 +1112,73 @@ impl DeviceClient {
         req.invite = vec![mx];
         req.is_direct = true;
         req.preset = Some(RoomPreset::PrivateChat);
-        req.name = Some(self.settings.room_name.clone());
+        req.name = Some(name.to_owned());
         req.initial_state = vec![InitialStateEvent::with_empty_state_key(enc).to_raw_any()];
-        let room = self
-            .client
+        for (key, content) in widgets {
+            let ev = json!({ "type": stroma_matrix::events::WIDGET_TYPE, "state_key": key, "content": content });
+            if let Ok(raw) = Raw::from_json_string(ev.to_string()) {
+                req.initial_state.push(raw);
+            }
+        }
+        if !widgets.is_empty() {
+            let layout =
+                stroma_matrix::events::widget_layout(&[stroma_matrix::events::ACTIONS_WIDGET_ID]);
+            let ev = json!({ "type": stroma_matrix::events::WIDGET_LAYOUT_TYPE, "state_key": "", "content": layout });
+            if let Ok(raw) = Raw::from_json_string(ev.to_string()) {
+                req.initial_state.push(raw);
+            }
+        }
+        self.client
             .create_room(req)
             .await
-            .map_err(|e| format!("create room: {e}"))?;
-        let room_id = room.room_id().to_string();
-        self.store.set_room(&room_id, user, true).await?;
-        tracing::info!(room = %room_id, user = %user, "encrypted command room created");
-        self.welcome(&room).await;
-        Ok(room_id)
+            .map_err(|e| format!("create room: {e}"))
+    }
+
+    /// The person's command center (created, with their Impulse room, when
+    /// they have none).
+    async fn open_for(&self, user: &UserId) -> Result<String, String> {
+        let _guard = self.open_lock.lock().await;
+        let mx = OwnedUserId::try_from(user.as_str()).map_err(|e| e.to_string())?;
+        let center = match self.alive(self.store.room_of(user).await?, &mx).await {
+            Some(r) => {
+                // A command center of before stroma-16 gets its widgets (once per process).
+                if let Some(room) = OwnedRoomId::try_from(r.as_str())
+                    .ok()
+                    .and_then(|id| self.client.get_room(&id))
+                {
+                    self.ensure_widgets(&room).await;
+                }
+                r
+            }
+            None => {
+                let widgets = self.center_widgets();
+                let room = self
+                    .create_for(mx.clone(), &self.settings.room_name, &widgets)
+                    .await?;
+                let room_id = room.room_id().to_string();
+                self.store.set_room(&room_id, user, true).await?;
+                if let Ok(mut d) = self.widgets_done.lock() {
+                    d.insert(room_id.clone());
+                }
+                tracing::info!(room = %room_id, user = %user, "command center created");
+                self.welcome(&room).await;
+                room_id
+            }
+        };
+        if self
+            .alive(self.store.impulse_of(user).await?, &mx)
+            .await
+            .is_none()
+        {
+            let room = self
+                .create_for(mx, &self.settings.impulse_name, &[])
+                .await?;
+            let room_id = room.room_id().to_string();
+            self.store.set_impulse(&room_id, user).await?;
+            tracing::info!(room = %room_id, user = %user, "Impulse room created");
+            self.impulse_welcome(&room).await;
+        }
+        Ok(center)
     }
 }
 

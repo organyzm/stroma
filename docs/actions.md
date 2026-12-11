@@ -24,7 +24,7 @@ Actions received later (`action.create`, below) use the same format, in their ow
 
 ```toml
 id = "space.create"              # the action's name, unique in the catalog
-command = "create"               # !create in a command room
+command = "create"               # !create in a command center
 aliases = ["new", "créer"]       # other words for it (unique in the catalog too)
 category = "main"                # main | expert | internal
 summary = "Create a space under a parent, or at the top level."
@@ -73,7 +73,7 @@ The catalog's JSON form of an action (`GET /_stroma/v1/actions`) is its input sc
   demand): reached by a link or a widget, still checked like any other.
 
 Every action has one `!command`, taken from its manifest; two actions with the same word (or alias) are refused when
-the catalog is loaded. In a command room:
+the catalog is loaded. In a command center:
 
 ```
 !create project "Dupont SA" under clients~k3x9z2
@@ -84,8 +84,10 @@ the catalog is loaded. In a command room:
 !space.rename node=dupont~k3x9z2 name="Dupont SA"      the full name works too, with field=value
 ```
 
-A command that misses something answers how it is written (`usage: !create <kind> <name…> [under <parent>]`). Two
-commands are not actions: `!adopt` (it walks a room and its children, then calls `space.adopt` for each) and `!secure`.
+A command that misses something opens its **form** (stroma-16): a thread of the command center where Stroma asks the
+missing fields one at a time, a poll for a choice, a one-time link for a secret, then the recap to confirm; the
+**Actions** widget is the same form in Element Web ([requests](requests.md)). `!adopt` is not one action: it walks a room
+and its children, then calls `space.adopt` for each.
 
 ## Reading is an action
 
@@ -147,7 +149,9 @@ curl -X POST $STROMA/_stroma/v1/actions/action.create -H "Authorization: Bearer 
   pointed at the daemon): `GET /_stroma/v1/action-widgets/<id>/<path>` answers only there. Without it, received widgets
   are not served.
 
-From a command room, sending a package (an attachment, or files in a thread) comes with the command center (stroma-16).
+From the command center (stroma-16): `!add-action <space>` (or `!update-action`) opens its form in a thread; send the
+zip there, or the files one by one then `done`. The files are kept as an upload of the person, checked like any
+package, then the recap is confirmed as any form.
 
 ## Capabilities are actions too
 

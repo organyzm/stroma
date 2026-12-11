@@ -11,7 +11,7 @@ What Stroma guarantees, against whom, and what it does not. Read it before you t
 |---|---|---|
 | **The Stroma host** (daemon, its Postgres, its secrets) | everything Stroma does: Postgres is the source of truth, the `as_token` acts as the creator of every room Stroma made | nothing: Stroma does not protect an organisation from its own operator |
 | **The homeserver** | who a person is when it vouches for them: an OpenID token, an unencrypted command | the requests the model keeps for devices, and approvals: it can delay or drop them, never forge them (rule R3) |
-| **People's devices** (cross-signed, verified) | requests from their command room | |
+| **People's devices** (cross-signed, verified) | requests from their command center | |
 | **Capabilities** (your HTTP services) | their answer, and the secrets of the accounts they are given | calls outside their manifest's `calls` |
 | **Agents** | nothing of their own: they act as the person, within the delegation | approvals, secrets, delegations |
 
@@ -26,7 +26,7 @@ Gates (device, delegation, capability, approval), the executor, the journal. Eve
 hold; a delegation never exceeds the delegator's rights; an agent never approves; every request is recorded.
 
 **Requests the server cannot forge**, with `[requests]` on ([requests](requests.md)). A request in a person's encrypted
-command room runs only if, at that moment, it was decrypted with a key received from the sending device (not imported,
+command center runs only if, at that moment, it was decrypted with a key received from the sending device (not imported,
 forwarded or restored), that device is signed by the person's master key, and that key is the one Stroma trusts and has
 not changed. With `identity = "verified"` (emojis on Stroma's own HTTPS page, or the vouch of a verified owner) this
 holds from the first request; with `tofu`, from the second (the first key comes from the server).
@@ -45,11 +45,17 @@ refuses roles to others, invitations, entries and any visibility but `private`.
 **Private outputs**: a capability action declared `output = "private"` answers the caller only; the journal and any
 room see `{"private": true}`, and such a call is never held for an approval (denied instead).
 
-**Nothing structured runs from an unencrypted message.** A request sent in clear in the direct message with `@stroma`
-is answered with the code `unencrypted` and never run.
+**Nothing runs from an unencrypted message** (stroma-16). A command written in clear in a direct message with
+`@stroma` is answered with the link to the person's command center; a structured request there with the code
+`unencrypted`. Neither is run.
+
+**A secret never travels in a message.** A form that reaches a `writeOnly` field sends a one-time link to Stroma's
+own page (`/_stroma/secret/<token>`: one person, one action, one field, 10 minutes, once; only its SHA-256 is kept,
+no script on the page, no referrer); the value is sealed in the daemon's memory until the person confirms the form
+from their device, then journaled `[secret]`.
 
 **Stroma reads none of your discussions.** `@stroma`, member of every room of the tree, has **no device**: it never
-receives their keys. Stroma's only device, `@stroma_device`, is in command rooms only. Nothing reads the messages of a
+receives their keys. Stroma's only device, `@stroma_device`, is in command centers only. Nothing reads the messages of a
 space's room; a capability declaring `reads = ["messages"]` is refused in encrypted rooms by default.
 
 **Secrets** (capabilities' accounts) are write-only: sealed in Postgres (ChaCha20-Poly1305, a key outside the database),
@@ -70,8 +76,7 @@ one hour) are valid on `/_stroma/mcp` only, and API sessions are refused there.
 ## What Stroma does not guarantee
 
 **Against a malicious homeserver, only device-only actions and approvals hold.** The homeserver can mint OpenID tokens
-and write unencrypted messages for its own users: whatever a person may do through the API or the unencrypted direct
-message, their server can do in their name. `stroma/default` keeps `member.vouch`, `approval.decide` and
+for its own users: whatever a person may do through the API or a widget, their server can do in their name. `stroma/default` keeps `member.vouch`, `approval.decide` and
 `delegation.grant` for devices; add `role.*`, `space.set_visibility` and `member.*` (`device:` in your model) once
 your people use clients that send requests from a device. The homeserver can also delay or drop any request, hide a
 change of keys for a while, and sees the metadata (who talks to Stroma, when).

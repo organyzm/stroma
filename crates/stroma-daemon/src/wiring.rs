@@ -278,7 +278,7 @@ pub fn approval_policy_with(
 }
 
 /// Stroma's device writes the messages of the approval flows, each in the
-/// person's encrypted command room.
+/// person's command center.
 #[derive(Debug, Clone)]
 pub struct DeviceNotifier(pub DeviceHandle);
 
@@ -289,14 +289,14 @@ impl Notifier for DeviceNotifier {
     }
 }
 
-/// Without requests from devices: no command room to write to.
+/// Without requests from devices: no command center to write to.
 #[derive(Debug, Clone, Copy)]
 struct NoNotifier;
 
 #[async_trait]
 impl Notifier for NoNotifier {
     async fn send_to(&self, _user: &UserId, _content: Value) -> Result<(String, String), String> {
-        Err("requests from devices are not enabled: no encrypted command room to ask in".into())
+        Err("requests from devices are not enabled: no command center to ask in".into())
     }
 }
 
@@ -305,10 +305,56 @@ impl Notifier for NoNotifier {
 pub struct RequestsWiring {
     /// Stroma's device, set once it runs.
     pub handle: DeviceHandle,
+    /// The one-time links of secrets (`/_stroma/secret`, stroma-16).
+    pub links: Arc<stroma_requests::SecretLinks>,
     pub store: Arc<dyn RequestStore>,
     pub mode: IdentityMode,
     /// Sign-in code of the verification page.
     pub verify_code: String,
+}
+
+/// A role given (stroma-16): the person's command center and Impulse opened
+/// when they have none, and Impulse tells them (not for the roles one gives
+/// oneself, as the creator of a space).
+#[derive(Debug)]
+pub struct CenterArrivals {
+    pub handle: DeviceHandle,
+    pub store: Arc<dyn GraphStore>,
+}
+
+#[async_trait]
+impl stroma_authz::rooms::Arrivals for CenterArrivals {
+    async fn granted(
+        &self,
+        user: &UserId,
+        node: &stroma_graph::NodeKey,
+        role: &str,
+        by: Option<&UserId>,
+    ) {
+        use stroma_matrix::inbound::SecureRooms as _;
+        if let Err(e) = self.handle.open_for(user).await {
+            tracing::info!(user = %user, error = %e, "command center not opened yet");
+            return;
+        }
+        let Some(by) = by.filter(|b| *b != user) else {
+            return;
+        };
+        let name = match self.store.begin().await {
+            Ok(mut tx) => {
+                let n = tx.node(node).await.ok().flatten();
+                let _ = tx.rollback().await;
+                n.map(|n| format!("\"{}\" ({})", n.name, n.id()))
+            }
+            Err(_) => None,
+        }
+        .unwrap_or_else(|| node.to_string());
+        let text = format!(
+            "🎉 {by} gave you the role {role} in {name}. Your command center is open: write !help there to see what you can do."
+        );
+        if let Err(e) = self.handle.tell(user, &text).await {
+            tracing::info!(user = %user, error = %e, "Impulse: the news was not sent");
+        }
+    }
 }
 
 /// The Authorizer of this daemon: the model of stroma-authz.
@@ -325,7 +371,7 @@ pub struct Assembled {
     pub inbound: Inbound,
     /// Room membership from roles (stroma-authz).
     pub rooms: Rooms,
-    /// Requests of the encrypted command rooms (stroma-requests), if enabled.
+    /// Requests of the command centers (stroma-requests), if enabled.
     pub processor: Option<Arc<Processor>>,
     /// The approval flows (stroma-approval), one pass per tick.
     pub runner: Runner,
@@ -616,6 +662,7 @@ pub fn assemble(c: &Components, authorizer: Arc<dyn Authorizer>) -> Result<Assem
     }
     let mut inbound = Inbound::new(ctx.clone(), pipeline.clone());
     let mut processor = None;
+    let mut rooms = Rooms::new(c.authz.clone(), c.matrix.clone());
     if let Some(r) = &c.requests {
         inbound = inbound.with_secure_rooms(Arc::new(r.handle.clone()));
         processor = Some(Arc::new(Processor {
@@ -624,11 +671,19 @@ pub fn assemble(c: &Components, authorizer: Arc<dyn Authorizer>) -> Result<Assem
             store: r.store.clone(),
             mode: r.mode,
             agents: agents.clone(),
+            forms: Arc::new(stroma_requests::Forms::new()),
+            links: r.links.clone(),
+            packages: c.packages.clone(),
         }));
         api = api.merge(stroma_requests::verify::router(
             Arc::new(r.handle.clone()),
             r.verify_code.clone(),
         ));
+        api = api.merge(stroma_requests::secret::router(r.links.clone()));
+        rooms = rooms.with_arrivals(Arc::new(CenterArrivals {
+            handle: r.handle.clone(),
+            store: c.store.clone(),
+        }));
     }
     // The delegations an account gave and received (stroma-12), with an API session.
     if let Some(m) = &c.mcp {
@@ -681,7 +736,7 @@ pub fn assemble(c: &Components, authorizer: Arc<dyn Authorizer>) -> Result<Assem
         projection: Projection::new(ctx.clone(), c.feed.clone()),
         inbound,
         processor,
-        rooms: Rooms::new(c.authz.clone(), c.matrix.clone()),
+        rooms,
         pipeline,
         ctx,
         api,

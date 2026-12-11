@@ -46,7 +46,7 @@ def _drive(person, steps, reset=False):
     rq.node_client()
     _, room, _reply = rq.secure_room(person)
     if not room:
-        raise RuntimeError("%s has no encrypted command room (!secure did not answer)" % person.user)
+        raise RuntimeError("%s has no command center (the direct message with Stroma gave no link)" % person.user)
     g.accept(person, room)
     left = list(steps)
     answers = []

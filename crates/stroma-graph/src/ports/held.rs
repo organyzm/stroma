@@ -144,7 +144,7 @@ pub struct HeldEvent {
 /// decision on that call).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Solicitation {
-    /// The event ID of the message in the person's command room.
+    /// The event ID of the message in the person's command center.
     pub event_id: String,
     pub call_id: String,
     pub user: UserId,

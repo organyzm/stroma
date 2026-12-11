@@ -126,16 +126,32 @@ async function join(c, roomId) {
   await until(() => c.getRoom(roomId)?.hasEncryptionStateEvent(), "encryption state " + roomId, 30000);
 }
 
-// Waits for Stroma's answer to a request (by request ID: the event ID, or the structured ID).
+// The rooms Stroma's device invited the person to (her command center and Impulse, stroma-16): joined.
+async function joinStromaInvites(c) {
+  for (const room of c.getRooms()) {
+    if (room.getMyMembership() !== "invite") continue;
+    const inviter = room.getMember(c.getUserId())?.events?.member?.getSender();
+    if (inviter === DEVICE) { try { await c.joinRoom(room.roomId); } catch {} }
+  }
+}
+// Every event of the rooms (the main timeline and the threads, stroma-16: a form's answers are in its thread).
+function eventsOf(room) {
+  const all = [...room.getLiveTimeline().getEvents()];
+  for (const t of room.getThreads?.() ?? []) all.push(...(t.liveTimeline?.getEvents?.() ?? t.events ?? []));
+  return all;
+}
+// Waits for Stroma's answer to a request (by request ID: the event ID, or the structured ID), in the room given first,
+// then in any room of the person (a decision answered in Impulse, stroma-16).
 async function answer(c, roomId, requestId, ms = 60000) {
   return until(async () => {
-    const room = c.getRoom(roomId);
-    if (!room) return null;
-    for (const ev of room.getLiveTimeline().getEvents()) {
-      if (ev.getSender() !== DEVICE) continue;
-      await c.decryptEventIfNeeded(ev);
-      const r = ev.getContent()?.[NS + ".response.v1"];
-      if (r && r.request_id === requestId && !r.replay) return r;
+    const rooms = [c.getRoom(roomId), ...c.getRooms().filter((r) => r.roomId !== roomId)].filter(Boolean);
+    for (const room of rooms) {
+      for (const ev of eventsOf(room)) {
+        if (ev.getSender() !== DEVICE) continue;
+        await c.decryptEventIfNeeded(ev);
+        const r = ev.getContent()?.[NS + ".response.v1"];
+        if (r && r.request_id === requestId && !r.replay) return r;
+      }
     }
     return null;
   }, "answer to " + requestId, ms);
@@ -254,6 +270,44 @@ async function requestsScenario() {
   check("Q8", "a request whose key Stroma only got by import (signed device, key withheld, then imported on the page) is refused (key_imported)",
     imp.status === 200 && imported?.status === "refused" && imported?.code === "key_imported", { imp: imp.json, imported });
 
+  // ---- stroma-16: a command that misses something opens its form, a thread of questions; a choice and the recap are
+  // polls; a secret is typed on a one-time page, never in a message.
+  const formRoot = (await bob.sendMessage(R.bob, { msgtype: "m.text", body: "rename " + PLAN.website })).event_id;
+  const asked = await until(async () => (await threadOf(bob, R.bob, formRoot)).find((m) => /^❓ name/.test(m.content.body ?? "")), "Q18 question", 60000, 1000).catch(() => null);
+  const renamed = "Website renamed " + RUN;
+  if (asked) await inThread(bob, R.bob, formRoot, renamed);
+  const confirmPoll = asked ? await until(async () => (await threadOf(bob, R.bob, formRoot))
+    .find((m) => m.type === "org.matrix.msc3381.poll.start"), "Q18 recap poll", 60000, 1000).catch(() => null) : null;
+  const recap = (await threadOf(bob, R.bob, formRoot)).find((m) => /^📝 space.rename/.test(m.content.body ?? ""));
+  const voteId = confirmPoll ? await vote(bob, R.bob, confirmPoll.event_id, "form|" + formRoot + "|!confirm") : null;
+  const ran = voteId ? await answer(bob, R.bob, voteId, 90000).catch(() => null) : null;
+  facts.form_call = ran?.call_id;
+  check("Q18", "!rename <space> without a name: Stroma asks it in a thread, then the recap with its poll; Bob answers in the thread and confirms by the poll (an encrypted poll response, checked by R3): renamed",
+    asked && recap && new RegExp(renamed).test(recap.content.body) && ran?.status === "done",
+    { asked: asked?.content?.body, recap: recap?.content?.body, ran });
+  const SECRET = "smtp://bench:s3cr3t-" + RUN + "@mail.invalid";
+  facts.secret_value = SECRET;
+  const secRoot = (await bob.sendMessage(R.bob, { msgtype: "m.text", body: "account " + PLAN.root + " mail" })).event_id;
+  const link = await until(async () => {
+    const m = (await threadOf(bob, R.bob, secRoot)).find((x) => /one-time link/.test(x.content.body ?? ""));
+    return m && (m.content.body.match(/https:\/\/\S+\/_stroma\/secret\/[0-9a-f]+/) || [])[0];
+  }, "Q19 link", 60000, 1000).catch(() => null);
+  const typedInThread = link ? await inThread(bob, R.bob, secRoot, "not here") : null;
+  const pageGet = link ? await fetch(link).then((r) => r.status).catch((e) => String(e)) : null;
+  const posted = link ? await fetch(link, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: "value=" + encodeURIComponent(JSON.stringify({ smtp_url: SECRET })) }).then((r) => r.status).catch((e) => String(e)) : null;
+  const again = link ? await fetch(link, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: "value=x" }).then((r) => r.status).catch((e) => String(e)) : null;
+  const received = link ? await until(async () => (await threadOf(bob, R.bob, secRoot)).find((m) => /received from its page/.test(m.content.body ?? "")), "Q19 received", 60000, 1000).catch(() => null) : null;
+  const secRecap = (await threadOf(bob, R.bob, secRoot)).find((m) => /^📝 account.set/.test(m.content.body ?? ""));
+  const secYes = secRecap ? await inThread(bob, R.bob, secRoot, "oui") : null;
+  const secRan = secYes ? await answer(bob, R.bob, secYes, 90000).catch(() => null) : null;
+  facts.secret_call = secRan?.call_id;
+  const leaked = (await threadOf(bob, R.bob, secRoot)).some((m) => JSON.stringify(m.content).includes("s3cr3t"));
+  check("Q19", "a secret (account of account.set) is never asked in a message: a one-time link to Stroma's page (200), taken once (then 410), confirmed in the thread, absent from every message; the confirmation runs the call",
+    link && pageGet === 200 && posted === 200 && again === 410 && received && secRecap && /•••/.test(secRecap.content.body) && !leaked && secRan && typedInThread,
+    { link: !!link, pageGet, posted, again, received: !!received, recap: secRecap?.content?.body, leaked, secRan });
+
   // ---- Dan: never verified by a human on the page (stroma-06: Dan, not Eve, whom the APPROVAL series keeps
   // vouched for as the bench's agent).
   const dan = await login("dan", "D1");
@@ -308,24 +362,70 @@ async function requestsScenario() {
 
 // ---- APPROVAL series (stroma-06): Bob asks, Alice approves from her verified device, Eve (agent) is refused.
 // A reply to one of Stroma's messages, as Element sends it (m.relates_to / m.in_reply_to).
+// The reply goes to the room of the message it answers (Impulse for a solicitation, stroma-16).
 async function reply(c, roomId, toEventId, text) {
-  const { event_id } = await c.sendMessage(roomId, { msgtype: "m.text", body: text,
+  const where = c.getRooms().find((r) => r.findEventById?.(toEventId))?.roomId ?? roomId;
+  const { event_id } = await c.sendMessage(where, { msgtype: "m.text", body: text,
     "m.relates_to": { "m.in_reply_to": { event_id: toEventId } } });
   return event_id;
 }
-// Stroma's message about a held call (EVENT_NS.approval.v1) of a kind: solicit, remind, notify.
+// Stroma's message about a held call (EVENT_NS.approval.v1) of a kind: solicit, remind, notify; since stroma-16 in the
+// person's Impulse room (joined when invited), any room of hers is looked at.
 async function stromaAbout(c, roomId, callId, kind, ms = 90000) {
   return until(async () => {
-    const room = c.getRoom(roomId);
-    if (!room || !callId) return null;
-    for (const ev of room.getLiveTimeline().getEvents()) {
-      if (ev.getSender() !== DEVICE) continue;
-      await c.decryptEventIfNeeded(ev);
-      const a = ev.getContent()?.[NS + ".approval.v1"];
-      if (a && a.call_id === callId && a.kind === kind) return { event_id: ev.getId(), content: ev.getContent() };
+    if (!callId) return null;
+    await joinStromaInvites(c);
+    for (const room of c.getRooms()) {
+      for (const ev of room.getLiveTimeline().getEvents()) {
+        if (ev.getSender() !== DEVICE) continue;
+        await c.decryptEventIfNeeded(ev);
+        const a = ev.getContent()?.[NS + ".approval.v1"];
+        if (a && a.call_id === callId && a.kind === kind) return { event_id: ev.getId(), content: ev.getContent(), room: room.roomId };
+      }
     }
     return null;
   }, kind + " about " + callId, ms, 1000);
+}
+// The poll that follows a solicitation in Impulse (answers approve|<call>, reject|<call>).
+async function approvalPoll(c, callId, ms = 60000) {
+  return until(async () => {
+    for (const room of c.getRooms()) {
+      for (const ev of room.getLiveTimeline().getEvents()) {
+        if (ev.getSender() !== DEVICE) continue;
+        await c.decryptEventIfNeeded(ev);
+        const p = ev.getContent()?.["org.matrix.msc3381.poll.start"];
+        if (p && (p.answers ?? []).some((a) => a.id === "approve|" + callId)) return { event_id: ev.getId(), room: room.roomId, poll: p };
+      }
+    }
+    return null;
+  }, "poll about " + callId, ms, 1000);
+}
+// Answers a poll as Element does (an encrypted poll response referencing it).
+async function vote(c, roomId, pollId, answerId) {
+  const { event_id } = await c.sendEvent(roomId, "org.matrix.msc3381.poll.response", {
+    "org.matrix.msc3381.poll.response": { answers: [answerId] },
+    "m.relates_to": { rel_type: "m.reference", event_id: pollId },
+  });
+  return event_id;
+}
+// A message in the thread of root (a form's answer), as Element sends it.
+async function inThread(c, roomId, root, text) {
+  const { event_id } = await c.sendMessage(roomId, { msgtype: "m.text", body: text,
+    "m.relates_to": { rel_type: "m.thread", event_id: root, is_falling_back: true, "m.in_reply_to": { event_id: root } } });
+  return event_id;
+}
+// Stroma's messages in the thread of root, decrypted (the newest last).
+async function threadOf(c, roomId, root) {
+  const room = c.getRoom(roomId);
+  const out = [];
+  for (const ev of room ? eventsOf(room) : []) {
+    if (ev.getSender() !== DEVICE) continue;
+    await c.decryptEventIfNeeded(ev);
+    const content = ev.getContent() ?? {};
+    const rel = content["m.relates_to"];
+    if (rel?.rel_type === "m.thread" && rel.event_id === root) out.push({ event_id: ev.getId(), type: ev.getType(), content });
+  }
+  return out;
 }
 async function ensureVerified(c, roomId) {
   if ((await stromaSees(c.getUserId())).verified === true) return { already: true };
@@ -379,8 +479,8 @@ async function approvalScenario() {
     asked.answer?.status === "held" && call && (asked.answer?.reason ?? "").includes(alice.getUserId()), asked.answer);
   const sol = await stromaAbout(alice, R.alice, call, "solicit").catch(() => null);
   facts.solicitation = sol?.event_id;
-  check("P3", "Alice is asked in her encrypted command room, by Stroma's device: reply approve or reject",
-    sol && /approve or reject/.test(sol.content.body) && sol.content[NS + ".approval.v1"].requester === bob.getUserId(), sol?.content);
+  check("P3", "Alice is asked in her Impulse room (not her command center, stroma-16), by Stroma's device: reply approve or reject",
+    sol && sol.room !== R.alice && /approve or reject/.test(sol.content.body) && sol.content[NS + ".approval.v1"].requester === bob.getUserId(), sol?.content);
 
   // Eve, an agent with a verified identity, says yes: refused by the core.
   const eveYes = await structured(eve, R.eve, ".approval.v1", { call_id: call, decision: "approve" }, "oui");
@@ -404,7 +504,7 @@ async function approvalScenario() {
   check("P6", "Alice replies oui to Stroma's message from her verified device: approved, Dupont archived",
     yesA?.status === "done" && yesA?.output?.decision === "approve" && yesA?.output?.state === "done", yesA);
   const told = await stromaAbout(bob, R.bob, call, "notify", 90000).catch(() => null);
-  check("P7", "Bob is told in his command room: approved by Alice, done",
+  check("P7", "Bob is told in his Impulse room: approved by Alice, done",
     told && told.content.body.includes("approved by " + alice.getUserId()) && /done/.test(told.content.body), told?.content);
 
   // Reminder and expiry: space.rename waits with the same flow, delays of seconds on the bench.
@@ -435,6 +535,17 @@ async function approvalScenario() {
   const direct = await ask(alice, R.alice, "archive " + PLAN.direct);
   check("P11", "Alice (already manage) archives from her device: done at once, nobody asked",
     direct.answer?.status === "done", direct.answer);
+
+  // stroma-16: a decision is also the answer to the poll that follows the request in Impulse.
+  const pollAsk = await ask(bob, R.bob, "archive " + PLAN.kinds_node);
+  const pollCall = pollAsk.answer?.call_id;
+  facts.poll_call = pollCall;
+  const poll = pollCall ? await approvalPoll(alice, pollCall, 90000).catch(() => null) : null;
+  const voted = poll ? await vote(alice, poll.room, poll.event_id, "approve|" + pollCall) : null;
+  const votedA = voted ? await answer(alice, poll.room, voted, 90000).catch(() => null) : null;
+  check("P17", "Impulse: Bob's request comes with a poll (approve / reject); Alice answers it from her verified device (an encrypted poll response, rule R3): approved, done",
+    pollAsk.answer?.status === "held" && poll && votedA?.status === "done" && votedA?.output?.decision === "approve" && votedA?.output?.state === "done",
+    { ask: pollAsk.answer, poll: poll?.poll?.answers, votedA });
 
 }
 

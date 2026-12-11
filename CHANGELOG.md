@@ -5,6 +5,18 @@ may change formats, always with a migration and a note here.
 
 ## Unreleased
 
+- **The command center and Impulse** (stroma-16): each person has two encrypted rooms with Stroma's device, opened when
+  they get a role (or from a direct message to `@stroma`, which answers with the link): the **command center**, where
+  every action starts (`!create`…; `!adopt` too), with the Tree, **Actions** (the generic form) and the capabilities'
+  and received actions' widgets; **Impulse**, where the approvals asked of them arrive, each followed by a poll, and
+  their news (a role received). The unencrypted direct message with `@stroma` no longer runs anything (D13 reversed,
+  `!secure` gone): it points to the command center. A command that misses fields opens its **form**: a thread of
+  questions (polls for the choices), a recap confirmed by a reply or its poll; a **secret** is typed on a one-time page
+  `/_stroma/secret/<token>` (10 minutes, once), never in a message; a package for `action.create`/`update` is a zip
+  or files sent in the thread. The rooms of spaces keep the Tree only (no capability widget pinned there). Messages of
+  the device handled one task per message, one at a time per room (a large `!tree` no longer holds its sync).
+  `[requests] room_name` now defaults to "Command center", new `impulse_name` ("Impulse"). `GET /actions` gives each
+  action's `targets` and `widget`. Migration `0022_impulse`. See `docs/requests.md`, `docs/widgets.md`.
 - **Everything is an action** (stroma-15): every action is a folder `actions/<namespace>/<id>/` (`action.toml`, its input
   schema, a static widget), Stroma's own in `actions/stroma/`; each has a `!command` (unique: `!create`, `!move`,
   `!grant`…), a category (main: `!help`; expert: `!help expert`; internal), its dependencies. Reading is an action

@@ -11,7 +11,7 @@ token).
 
 Each action of a capability joins the catalog as an action whose executor is `http` (see [actions.md](actions.md)): the
 manifest below is read as before and converted, nothing else changes. An action may also say how it is launched in a
-command room: `command = "send"` (`!send`; none: `!mail.send field=value` only), `aliases`, `args = ["to", "subject"]`
+command center: `command = "send"` (`!send`; none: `!mail.send field=value` only), `aliases`, `args = ["to", "subject"]`
 (positional words) and `category` (`main` by default, `expert`, `internal`). Two actions with the same word are refused
 when the daemon starts. More actions may be added later on a capability this Stroma serves, as packages
 (`action.create`, `executor = "http"`, `service = "mail"`).

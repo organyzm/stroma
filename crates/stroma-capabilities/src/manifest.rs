@@ -133,7 +133,7 @@ struct RawAction {
     /// `journal` (default) or `private`: the output goes to the caller only.
     #[serde(default)]
     output: Option<String>,
-    /// Its `!command` in a command room (stroma-15); none: `!<capability>.<action>` only.
+    /// Its `!command` in a command center (stroma-15); none: `!<capability>.<action>` only.
     #[serde(default)]
     command: Option<String>,
     #[serde(default)]

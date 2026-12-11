@@ -80,7 +80,7 @@ what the person may `view` (stroma-authz); a hidden node answers 404. A held cal
 until it is `done` or `failed` (`wait()` in the SDK).
 
 **Deciding** a held call is the action `approval.decide` (`{call, decision: approve|reject, note?}`), device-only: sent
-from the person's own verified device in their encrypted command room (rule R3), never with a session. The API lists
+from the person's own verified device in their command center (rule R3), never with a session. The API lists
 what to decide; the decision goes through the device (the SDK's `withDevice` and `commandRoom`).
 
 ## Roles and visibility (stroma-authz)
@@ -108,7 +108,7 @@ See `capabilities.md`. A capability's actions are in `GET /actions` and run with
 - `GET /accounts`: your own accounts (capability, field names). `POST /accounts/{capability}/connect`:
   `{authorize_url, redirect_uri}` (OAuth); `GET /accounts/callback?state&code`: the provider's redirect.
 - `GET /capabilities/{name}/where`: the spaces the caller sees where `name` is enabled (`{capability, spaces: [{node, id,
-  name, kind, instance}]}`): a widget opened in a command room lets the person pick one.
+  name, kind, instance}]}`): a widget opened in a command center lets the person pick one.
 - `GET /capabilities` gives each manifest's `widget` with the URL browsers reach (stroma-08).
 - A **bounded token** (`stcap_…`, handed to a capability with a call, its `api.url` on `/_stroma/v1`) reads like any
   session but calls only the actions its capability declared (`calls`): any other answers `403 {code: "out_of_scope"}`.
@@ -121,9 +121,9 @@ See `widgets.md`. Cross-origin calls (CORS) are answered for the origins of the 
 `[api] cors_origins` only (`Authorization: Bearer`, never cookies).
 
 - `POST /actions/access.request` `{node, permission?, reason?}` (needs `view`): the holders of `grant` there are told in
-  their command rooms (`output.asked`); nothing is granted.
+  their command centers (`output.asked`); nothing is granted.
 - A device-only action (the model's `device:`) asked with a session answers `202 held` with the reason `… needs your own
-  device: confirm it in your encrypted command room`; it runs once the person approves there.
+  device: confirm it in your command center`; it runs once the person approves there.
 
 ## Agents and MCP (stroma-mcp)
 

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! The "Tree" widget (`widgets/tree/`) and the widget SDK (`widgets/sdk/`,
+//! The "Tree" widget (`widgets/tree/`), the "Actions" widget (`widgets/action/`,
+//! the generic form of every action, stroma-16) and the widget SDK (`widgets/sdk/`,
 //! `@matrix-stroma/widget-sdk`), embedded in the binary and served at
 //! `/_stroma/v0/widgets/tree/…` and `/_stroma/v0/widgets/sdk/…`. The Tree is
 //! on the API's origin (no CORS); the SDK is public code that the widgets of
@@ -28,6 +29,25 @@ const TREE: [(&str, &str, &str); 4] = [
         "style.css",
         "text/css; charset=utf-8",
         include_str!("../../../widgets/tree/style.css"),
+    ),
+];
+
+const ACTION: [(&str, &str, &str); 4] = [
+    (
+        "index.html",
+        "text/html; charset=utf-8",
+        include_str!("../../../widgets/action/index.html"),
+    ),
+    ("app.js", JS, include_str!("../../../widgets/action/app.js")),
+    (
+        "form.js",
+        JS,
+        include_str!("../../../widgets/action/form.js"),
+    ),
+    (
+        "style.css",
+        "text/css; charset=utf-8",
+        include_str!("../../../widgets/action/style.css"),
     ),
 ];
 
@@ -71,6 +91,10 @@ pub async fn tree_file(Path(file): Path<String>) -> Response {
     serve(&TREE, &file, false)
 }
 
+pub async fn action_file(Path(file): Path<String>) -> Response {
+    serve(&ACTION, &file, false)
+}
+
 pub async fn sdk_file(Path(file): Path<String>) -> Response {
     serve(&SDK, &file, true)
 }
@@ -89,6 +113,13 @@ mod tests {
             app.contains("../sdk/index.js"),
             "app.js imports the widget SDK, served next to it"
         );
+    }
+
+    #[test]
+    fn every_file_the_actions_widget_loads_is_served() {
+        let (index, app) = (ACTION[0].2, ACTION[1].2);
+        assert!(index.contains("./style.css") && index.contains("./app.js"));
+        assert!(app.contains("./form.js") && app.contains("../sdk/index.js"));
     }
 
     #[tokio::test]

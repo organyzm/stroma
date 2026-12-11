@@ -8,7 +8,7 @@
 //! the flow), approved calls not run yet (`Pipeline::resume`, idempotent: after a
 //! crash between the decision and the execution) and the `settled` steps of calls
 //! that just ended. Messages go through a [`Notifier`] (Stroma's device, in each
-//! person's encrypted command room).
+//! person's Impulse room).
 
 use std::fmt;
 use std::sync::Arc;

@@ -11,10 +11,12 @@
   G6  in a room created by @stroma, Alice cannot write structure from a client
   G7  an adopted room: a hand-made difference is corrected, a stray child is reported
   G8  archive: rooms read-only; restore: writable
-  G9  Bob (no role) is refused, with the reason, in his command room and through the API
-  G10 commands: @stroma joins by itself, !tree answers with matrix.to links, the Tree widget is in the rooms
-  G11 daemon cut, then back: commands sent meanwhile run once, the projection resumes at its cursor
-  G12 everything is an action (stroma-15): !help (main) and !help expert from the catalog, !create, reading (!view)
+  G9  Bob (no role): a command in the clear is not run (pointed to his command center); refused through the API
+  G10 @stroma joins a direct message by itself and points to the command center; the Tree widget is in the rooms
+  G11 daemon cut, then back: spaces made just before get one room each (the projection resumes at its cursor),
+      messages sent meanwhile are handled once
+  G12 everything is an action (stroma-15): action.list (main, expert) from the catalog, space.create, reading
+      (space.view)
       not journaled when it goes through, the catalog's commands and categories in GET /actions, a package (zip) added
       with action.create and launched by its !command; a package with code refused; capability.enable still accepted
 
@@ -279,39 +281,46 @@ def main():
         check("G6", "Alice cannot write m.space.child, %s.node, power levels or join rules in Acme" % NS,
               refused == [403] * 4, refused)
 
-        # G9-G10: command rooms
+        # G9-G10: commands (stroma-16: read only in the encrypted command center; the REQUESTS series drives it)
         dm_alice = command_room(alice)
-        check("G10a", "@stroma joins Alice's command room by itself", dm_alice, dm_alice)
-        reply = ask(alice, dm_alice, "!tree", "Acme %s" % RUN) if dm_alice else None
-        check("G10b", "!tree answers with the tree and matrix.to links",
-              reply and "https://matrix.to/#/" in reply.get("formatted_body", ""), reply)
+        check("G10a", "@stroma joins Alice's direct message by itself", dm_alice, dm_alice)
+        reply = ask(alice, dm_alice, "!tree", "not run here") if dm_alice else None
+        s_t, tree_api = alice.api("GET", "/tree?limit=2000")
+        check("G10b", "!tree in the clear direct message is not run: the answer links to her command center; the tree "
+              "is read through the API (or in the command center)",
+              reply and "not run here" in reply.get("body", "") and "https://matrix.to/#/!" in reply.get("formatted_body", "")
+              and s_t == 200 and any(n.get("name") == "Acme %s" % RUN for n in tree_api.get("nodes", [])), reply)
         widget = alice.state(acme_room, "im.vector.modular.widgets", "stroma-tree") or {}
         url = widget.get("url", "")
         s, _ = b.http("GET", url.split("?")[0]) if url else (0, None)
         check("G10c", "the Tree widget is in Acme's room and served through Traefik",
               url.startswith(PUBLIC + "/_stroma/v0/widgets/tree/") and s == 200, (url, s))
         dm_bob = command_room(bob)
-        reply = ask(bob, dm_bob, "!move %s sous %s" % (dupont, beta), "space.move") if dm_bob else None
+        reply = ask(bob, dm_bob, "!move %s sous %s" % (dupont, beta), "not run here") if dm_bob else None
         body = (reply or {}).get("body", "")
-        check("G9a", "Bob (no role) asks @stroma to move Dupont: refused with the reason",
-              "refused" in body and "no role" in body and "needs owner" in body, body)
         s, out = bob.call("space.move", {"node": dupont, "to": beta})
         journal = b.sql("SELECT count(*) FROM action_calls WHERE actor = %s AND status = 'refused' AND action = 'space.move'"
                         % b.q(bob.id))
-        check("G9b", "through the API too (403 refused), and both refusals are journaled",
-              s == 403 and out.get("code") == "refused" and int(journal or 0) >= 2, (s, out, journal))
+        check("G9a", "Bob (no role) writes !move to @stroma in the clear: not run, pointed to his command center",
+              "not run here" in body, body)
+        check("G9b", "through the API: refused (403) with the reason, and journaled",
+              s == 403 and out.get("code") == "refused" and "no role" in json.dumps(out) and int(journal or 0) >= 1,
+              (s, out, journal))
 
-        # G12: everything is an action (stroma-15)
-        hm = (ask(alice, dm_alice, "!help", "!create") or {}).get("body", "") if dm_alice else ""
-        he = (ask(alice, dm_alice, "!help expert", "!kind") or {}).get("body", "") if dm_alice else ""
-        check("G12a", "!help lists the main actions by their command (!create, !tree, !help), !help expert adds !kind",
-              "!create" in hm and "!tree" in hm and "!kind " not in hm and "!kind " in he, (hm[:300], he[:200]))
-        made = ask(alice, dm_alice, "!create project \"Cmd %s\" under %s" % (RUN, acme), "space.create") if dm_alice else None
-        viewed = ask(alice, dm_alice, "!view %s" % acme, "Acme %s" % RUN) if dm_alice else None
+        # G12: everything is an action (stroma-15); reads are actions too, through the API here
+        s_hm, hm = alice.call("action.list", {})
+        s_he, he = alice.call("action.list", {"category": "expert"})
+        cmds = lambda o: [a.get("command") for a in (o.get("output") or {}).get("actions", [])]  # noqa: E731
+        check("G12a", "action.list (!help) gives the main actions by their command (create, tree, help); expert adds kind",
+              s_hm == 200 and "create" in cmds(hm) and "tree" in cmds(hm) and "kind" not in cmds(hm) and "kind" in cmds(he),
+              (cmds(hm)[:20], cmds(he)[:30]))
+        s_m, made = alice.call("space.create", {"kind": "project", "name": "Cmd %s" % RUN, "parent": acme})
+        s_v, viewed = alice.call("space.view", {"node": acme})
         reads = b.sql("SELECT count(*) FROM action_calls WHERE action IN ('space.view', 'space.list', 'space.tree', "
                       "'action.list') AND status = 'done'")
-        check("G12b", "!create runs space.create; !view answers the space; reads that go through are not journaled",
-              "✅" in (made or {}).get("body", "") and viewed and reads == "0", (made, viewed, reads))
+        check("G12b", "space.create runs; space.view answers the space; reads that go through are not journaled",
+              s_m == 200 and s_v == 200 and (viewed.get("output") or {}).get("name") == "Acme %s" % RUN and reads == "0",
+              (made, viewed, reads))
         s, cat = alice.api("GET", "/actions")
         acts = {a["name"]: a for a in cat.get("actions", [])}
         check("G12c", "GET /actions: each action's command and category (create/main, kind/expert, accept/internal), "
@@ -344,11 +353,11 @@ def main():
                     "input = { kind = \"task\", name = \"Kick-off %s\", parent = \"{{input.node}}\" }\n") % (RUN, RUN, RUN)
         su, up = upload(alice, package({"action.toml": manifest}))
         sc, created = alice.call("action.create", {"node": acme, "upload": up.get("upload", "")})
-        kicked = ask(alice, dm_alice, "!kickoff-%s %s" % (RUN, dupont), "bench.kickoff_%s" % RUN) if dm_alice else None
+        kicked = alice.call("bench.kickoff_%s" % RUN, {"node": dupont})
         made = b.sql("SELECT count(*) FROM nodes WHERE name = %s" % b.q("Kick-off %s" % RUN))
         steps = b.sql("SELECT count(*) FROM action_calls c JOIN action_calls p ON c.parent_call = p.call_id "
                       "WHERE p.action = %s AND c.action = 'space.create'" % b.q("bench.kickoff_%s" % RUN))
-        check("G12d", "a package (zip of an action's folder) added with action.create, launched by its !command: its step "
+        check("G12d", "a package (zip of an action's folder) added with action.create, then launched: its step "
               "runs as Alice, journaled under it",
               su == 201 and sc == 200 and made == "1" and steps == "1", (su, up, sc, created, kicked, made, steps))
         sb, bad = upload(alice, package({"action.toml": manifest.replace("kickoff_", "other_").replace("kickoff-", "other-"),
@@ -372,9 +381,12 @@ def main():
         alice.put_state(legacy, "m.space.child", chat, {"via": [b.DOMAIN]})
         joined_both = b.wait_for(lambda: all((alice.state(r, "m.room.member", b.STROMA) or {}).get("membership") == "join"
                                              for r in (legacy, chat)), 30, 1)
-        reply = ask(alice, dm_alice, "!adopt %s organization" % legacy, "adopt", 90)
-        check("G7a", "@stroma joins invited rooms by itself; !adopt brings the space and its room in",
-              joined_both and "adopted 2 room(s)" in (reply or {}).get("body", ""), (joined_both, reply))
+        # !adopt walks a room and its children from the command center (stroma-16); here space.adopt, room by room.
+        s_a1, a1 = alice.call("space.adopt", {"room": legacy, "kind": "organization", "name": "Legacy %s" % RUN})
+        s_a2, a2 = alice.call("space.adopt", {"room": chat, "kind": "team", "name": "Legacy chat",
+                                              "parent": a1.get("node")}) if s_a1 == 200 else (0, {})
+        check("G7a", "@stroma joins invited rooms by itself; space.adopt brings the space and its room in",
+              joined_both and s_a1 == 200 and s_a2 == 200, (joined_both, s_a1, a1, s_a2, a2))
         legacy_node = (b.sql("SELECT key FROM nodes WHERE room_id = %s" % b.q(legacy)) or "").strip()
         if legacy_node:
             roots.append(legacy_node)
@@ -406,21 +418,25 @@ def main():
         rw = b.wait_for(lambda: (alice.state(dupont_room, "m.room.power_levels") or {}).get("events_default") == 0, 60, 1)
         check("G8b", "restore: writable again", s2 == 200 and rw and alice.send(dupont_room, "back") == 200)
 
-        # G11: the daemon cut while commands are sent
+        # G11: the daemon cut while spaces wait for their rooms and messages arrive
+        names = ["Gamma %s %s" % (RUN, x) for x in "ab"]
+        made = [alice.call("space.create", {"kind": "organization", "name": n})[0] for n in names]
+        pointed = lambda: len([e for e in alice.notices(dm_alice)  # noqa: E731
+                               if "not run here" in e.get("content", {}).get("body", "")])
+        before = pointed()
         b.dc("stop", "--timeout", "10", "stroma")
         try:
-            sent = [alice.send(dm_alice, "!new organization \"Gamma %s %s\"" % (RUN, x)) for x in "ab"]
+            sent = [alice.send(dm_alice, "!tree %s" % x) for x in "ab"]
             time.sleep(3)
         finally:
             b.dc("start", "stroma")
-        names = ["Gamma %s %s" % (RUN, x) for x in "ab"]
 
         def created_once():
             counts = [b.sql("SELECT count(*) FROM nodes WHERE name = %s" % b.q(n)) for n in names]
             return counts == ["1", "1"]
-        ok = sent == [200, 200] and b.wait_for(created_once, 300, 2)
-        check("G11a", "daemon cut: commands sent meanwhile run once each after the restart", ok,
-              [b.sql("SELECT count(*) FROM nodes WHERE name = %s" % b.q(n)) for n in names])
+        ok = made == [200, 200] and sent == [200, 200] and b.wait_for(created_once, 300, 2)
+        check("G11a", "daemon cut: the spaces made just before exist once each; the messages sent meanwhile wait in the "
+              "inbox", ok, [b.sql("SELECT count(*) FROM nodes WHERE name = %s" % b.q(n)) for n in names])
         for n in names:
             k = (b.sql("SELECT key FROM nodes WHERE name = %s" % b.q(n)) or "").strip()
             if k:
@@ -438,10 +454,11 @@ def main():
         homeserver = [synapse_rooms_named(n) for n in names]
         check("G11b", "the projection resumes at its cursor; inbox empty; one room each on the homeserver",
               ok and homeserver == ["1", "1"], (ok, homeserver))
-        slugs = [n.lower().replace(" ", "-") + "~" for n in names]
-        replies = [e for e in alice.notices(dm_alice)
-                   if any(s in e.get("content", {}).get("body", "") and "space.create" in e["content"]["body"] for s in slugs)]
-        check("G11c", "each command answered once", len(replies) == 2, len(replies))
+        b.wait_for(lambda: pointed() >= before + 2, 60, 2)
+        time.sleep(3)
+        after = pointed()
+        check("G11c", "each message of the cut handled once after the restart (answered, never run in the clear)",
+              after == before + 2, (before, after))
     finally:
         # Tidy for people testing by hand: the run's roots archived, Alice leaves the run's rooms.
         alice.sign_in_stroma()

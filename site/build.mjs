@@ -49,8 +49,8 @@ const FEATURES = [
       "widget pinned at the top.</p>",
       shot("nesting-element", "Element Web: the space panel shows Acme Studio, Dupont Bakery, Website redesign, Homepage and Online shop nested; the Write copy room is open with the Tree widget listing the whole organisation.", { eager: true }),
       "<p>Every space has a stable ID, a readable slug plus a short key such as <code>" + ID.copy + "</code>. Rename it and " +
-      "the slug follows; move it and the key stays. <code>!tree</code> in the command room lists them, with links to open each room.</p>",
-      shot("nesting-tree-command", "Element Web: Lea's command room; Stroma's answer to !tree lists every space of Acme Studio with its kind and stable ID."),
+      "the slug follows; move it and the key stays. <code>!tree</code> in the command center lists them, with links to open each room.</p>",
+      shot("nesting-tree-command", "Element Web: Lea's command center; Stroma's answer to !tree lists every space of Acme Studio with its kind and stable ID."),
       note("<p><b>Clients</b> is a folder. In the bench's model a folder has no room of its own, so Element hangs Dupont Bakery " +
            "directly under Acme Studio, while the Tree widget and <code>!tree</code> show the folder. Which kinds get a room, " +
            "and when, is the model's choice (<code>hydrate</code>). The bench's model has no <i>client</i> kind, so Dupont Bakery is a project here.</p>"),
@@ -64,7 +64,7 @@ const dupont   = await s.spaces.create({ name: "Dupont Bakery", kind: "project",
 const redesign = await s.spaces.create({ name: "Website redesign", kind: "project", parent: dupont.id });
 const homepage = await s.spaces.create({ name: "Homepage", kind: "deliverable", parent: redesign.id });
 const copy     = await s.spaces.create({ name: "Write copy", kind: "task", parent: homepage.id });
-`) + "<p>The same from Element: <code>!create task Write copy under " + ID.homepage + "</code> in the command room, or the " +
+`) + "<p>The same from Element: <code>!create task Write copy under " + ID.homepage + "</code> in the command center, or the " +
       "Tree widget's <b>New space</b>.</p>"),
     ],
   },
@@ -74,11 +74,11 @@ const copy     = await s.spaces.create({ name: "Write copy", kind: "task", paren
     lead: "A role given on a space applies to every space below it. Stroma ships a default authorization model, and you can extend or override it.",
     body: () => [
       "<p>Lea gave Tom <b>member</b> on Website redesign and Ms Dupont, the bakery's owner, <b>guest</b> on Homepage. Neither " +
-      "was given anything on Write copy, two levels down: their roles flow there. Stroma invited both to its room, and the " +
-      "E-mail widget, a capability enabled on Acme Studio, answers each of them from the model.</p>",
+      "was given anything on Write copy, two levels down: their roles flow there. Stroma invited both to its room, opened " +
+      "each one's command center, and the E-mail widget there, a capability enabled on Acme Studio, answers each of them from the model.</p>",
       pair(
-        shot("permissions-tom", "Element Web as Tom: the Write copy room with the Tree widget and the E-mail widget, whose form he may fill.", { eager: true }),
-        shot("permissions-dupont", "Element Web as Ms Dupont: the same room; the E-mail widget says she can see this space but not send from it, with a Request access button."),
+        shot("permissions-tom", "Element Web as Tom: his command center with the Tree, Actions and E-mail widgets; the E-mail form, which he may fill, lists the spaces he works in.", { eager: true }),
+        shot("permissions-dupont", "Element Web as Ms Dupont: her command center; the E-mail widget says she can see the space but not send from it, with a Request access button."),
       ),
       "<p>Ms Dupont's widget gives the reason in words: <i>guest on Homepage (1 level above); contribute needs member or owner</i>. " +
       "The same answer comes from the API (<code>GET /can</code>) and the command line.</p>",
@@ -102,11 +102,12 @@ no: @dupont:bakery.fr has guest on Homepage (1 level above); contribute needs me
     line: "Built-in actions and your capabilities, checked against the model through one path.",
     lead: "Everything a user can do is an action checked against the model: the built-in ones (view, create, move, write, invite…) and your capabilities, actions on the outside world served by your own HTTP endpoints.",
     body: () => [
-      "<p>Each person has a <b>command room</b> with Stroma, an encrypted direct conversation. Any action of the catalog " +
-      "can be typed there as <code>action field=value</code>; Stroma answers in the same room. Here Tom asks the " +
+      "<p>Each person has a <b>command center</b> with Stroma, an encrypted room opened when they get a role. Any action of " +
+      "the catalog is launched there by its <code>!command</code>; written alone, Stroma asks what it needs in a thread, " +
+      "one question at a time (the Actions widget is the same form in Element Web); Stroma answers in the same room. Here Tom asks the " +
       "<code>mail.send</code> capability to e-mail the client: the model lets a member ask, and the capability's " +
       "manifest says an owner approves before it leaves.</p>",
-      shot("approval-tom-asks", "Element Web as Tom: his command room; he typed mail.send with the node, recipient, subject and text; Stroma answers that it is held, waiting for Lea.", { eager: true }),
+      shot("approval-tom-asks", "Element Web as Tom: his command center; he typed mail.send with the node, recipient, subject and text; Stroma answers that it is held, waiting for Lea.", { eager: true }),
       "<p>Every call, built-in or capability, leaves a line in the room of the space it concerns: who, which action, " +
       "the outcome, from which device, and the call's ID. Never the input.</p>",
       shot("actions-journal", "Element Web as Lea: the Write copy room; Stroma's lines say mail.send by Tom, held, and approval.decide by Lea, done, with device and call IDs."),
@@ -136,8 +137,8 @@ export default capability({
     lead: "Reorganise freely. IDs, links and history survive, and permissions follow the new place.",
     body: () => [
       "<p>The bakery wants an online shop, and the homepage belongs there now. Lea moves Homepage, with Write copy below it, " +
-      "under Online shop, from her command room.</p>",
-      shot("moves-command", "Element Web as Lea: her command room; she typed !move homepage under online-shop; Stroma answers space.move done, from your verified device.", { eager: true }),
+      "under Online shop, from her command center.</p>",
+      shot("moves-command", "Element Web as Lea: her command center; she typed !move homepage under online-shop; Stroma answers space.move done, from your verified device.", { eager: true }),
       shot("moves-after-lea", "Element Web as Lea: the space panel now shows Homepage under Online shop; the Write copy room is the same, with its history and a line saying Stroma removed Tom."),
       "<p>The rooms are the same rooms: same Matrix IDs, same history, same stable IDs in Stroma. What changed is who " +
       "belongs. Tom's role came from Website redesign, so Stroma took him out of Homepage and Write copy. Ms Dupont's role " +
@@ -161,13 +162,13 @@ await s.spaces.move(homepage, shop);
     lead: "Sensitive actions wait for someone who holds the right, and that person decides from their own device.",
     body: () => [
       "<p>Tom's <code>mail.send</code> is held (see <a href=\"actions.html\">Actions</a>). Lea is an owner, so Stroma asks her, " +
-      "in her own command room.</p>",
-      shot("approval-lea-asked", "Element Web as Lea: her command room; Stroma's message Approval asked: Tom asks mail.send on Write copy, with the input, reply approve or reject.", { eager: true }),
-      "<p>She replies <b>approve</b> to that message. A reply, never a reaction: Matrix doesn't encrypt reactions and the " +
+      "in Impulse, her second room with Stroma, where the approvals and the news arrive.</p>",
+      shot("approval-lea-asked", "Element Web as Lea: her Impulse room; Stroma's message Approval asked: Tom asks mail.send on Write copy, with the input, reply approve or reject, then its poll.", { eager: true }),
+      "<p>She replies <b>approve</b> to that message (or answers the poll that follows it: an encrypted event of her device too). A reply, never a reaction: Matrix doesn't encrypt reactions and the " +
       "server could forge them. The reply comes from her verified device; Stroma checks that before it acts.</p>",
       shot("approval-lea-approved", "Element Web as Lea: her reply approve quotes Stroma's request; Stroma answers approved, mail.send of Tom, done, with the call and decision IDs."),
       pair(
-        shot("approval-tom-done", "Element Web as Tom: his command room; Stroma tells him mail.send on Write copy was approved by Lea, done."),
+        shot("approval-tom-done", "Element Web as Tom: his Impulse room; Stroma tells him mail.send on Write copy was approved by Lea, done."),
         shot("approval-mailpit", "Mailpit, the bench's mail catcher: the e-mail Your homepage from studio@ to contact@bakery.example, First draft is ready."),
       ),
       note("<p>The last picture is not Element: it is Mailpit, the bench's test mailbox, where the capability's e-mail lands.</p>"),
@@ -184,9 +185,9 @@ await tom.wait(req.call_id);         // → { status: "done", output: { sent: tr
   {
     slug: "requests", title: "Requests the server can't forge", thumb: "forge-emoji-element",
     line: "A request reaches Stroma as an end-to-end encrypted message from the user's own device.",
-    lead: "A request reaches Stroma as an end-to-end encrypted message from the user's own device, in their command room. Stroma checks where it came from before it acts, with the keys Matrix already manages.",
+    lead: "A request reaches Stroma as an end-to-end encrypted message from the user's own device, in their command center. Stroma checks where it came from before it acts, with the keys Matrix already manages.",
     body: () => [
-      "<p>Once, each person verifies Stroma like a new device. In Element: the member Stroma of the command room, " +
+      "<p>Once, each person verifies Stroma like a new device. In Element: the member Stroma of the command center, " +
       "<b>Verify</b>, emojis. Stroma shows its emojis on its own verification page, served over HTTPS, not through Matrix; " +
       "someone compares them and confirms there.</p>",
       pair(
@@ -196,11 +197,11 @@ await tom.wait(req.call_id);         // → { status: "done", output: { sent: tr
       "<p>From then on, Stroma acts on a request only if it was encrypted by a device Lea signed, with a master key it " +
       "verified, unchanged since. Something asked through the API, where only the homeserver vouches for the caller, " +
       "waits for her device when the model says so: here, making Acme Studio internal.</p>",
-      shot("forge-device-confirm", "Element Web as Lea: her command room; Stroma asks her to confirm space.set_visibility asked from a session the homeserver alone vouches for; she replies approve and it runs."),
+      shot("forge-device-confirm", "Element Web as Lea: her Impulse room; Stroma asks her to confirm space.set_visibility asked from a session the homeserver alone vouches for; she replies approve and it runs."),
       note("<p>The verification page is Stroma's, not Element's: Element has no way to show a third party's emojis. " +
            "QR verification is not offered yet. Witnesses and portable proofs (levels 2 and 3 of the README) are not built.</p>"),
       sec("The configuration", pre(`
-[requests]       # Stroma's device in each person's encrypted command room
+[requests]       # Stroma's device in each person's command center
 enabled = true
 identity = "verified"                 # or "tofu"
 verify_code_file = "/run/secrets/stroma_verify_code"
@@ -214,7 +215,7 @@ verify_code_file = "/run/secrets/stroma_verify_code"
     body: () => [
       "<p>Nothing on this site needed a Stroma front end. Lea, Tom and Ms Dupont used a stock Element Web: spaces and rooms, " +
       "text commands and replies in an encrypted conversation, widgets pinned by Stroma. The same screens at phone width:</p>",
-      shot("anyclient-narrow", "Element Web in a 390 pixel wide window as Tom: his command room with Stroma's answers.", { narrow: true, eager: true }),
+      shot("anyclient-narrow", "Element Web in a 390 pixel wide window as Tom: his command center with Stroma's answers.", { narrow: true, eager: true }),
       "<div class=\"mosaic\">" + MOSAIC.map((n) => '<a href="img/' + n + '.full.webp"><img src="img/thumb/' + n + '.webp" alt="" loading="lazy" width="560" height="350"><span>' + esc(caps.shots[n].screen.split(": ")[1] || caps.shots[n].screen) + "</span></a>").join("") + "</div>",
       note("<p><b>Element X</b> was not captured: it runs on phones, and these screenshots are taken by a script driving a " +
            "browser. Requests and approvals are ordinary encrypted messages and replies, which any client with end-to-end " +
@@ -231,13 +232,13 @@ verify_code_file = "/run/secrets/stroma_verify_code"
       "<p>Claude is an agent with its own Matrix account. Tom lets it work on Website redesign: open tickets and create " +
       "spaces, for eight hours. The delegation is asked through the API and waits for Tom's own device; he approves in Element.</p>",
       pair(
-        shot("agents-delegate-ask", "Element Web as Tom: his command room; Stroma asks him to confirm delegation.grant to Claude, asked through the API.", { eager: true }),
+        shot("agents-delegate-ask", "Element Web as Tom: his Impulse room; Stroma asks him to confirm delegation.grant to Claude, asked through the API.", { eager: true }),
         shot("agents-delegate", "Element Web as Tom: he replied approve; Stroma answers delegation.grant done."),
       ),
       "<p>Claude then talks to Stroma's MCP server. It opens a ticket (delegated: done at once, in Tom's name, with Claude " +
       "named). It asks to open the ticket's room, which Tom did not delegate: that waits for Tom. It tries to make itself " +
       "owner: refused, since Tom isn't one.</p>",
-      shot("agents-held", "Element Web as Tom: his command room; Stroma asks him to approve space.hydrate asked by Claude for him."),
+      shot("agents-held", "Element Web as Tom: his Impulse room; Stroma asks him to approve space.hydrate asked by Claude for him."),
       shot("agents-room", "Element Web as Tom: the room of the task Draft the homepage copy, created once he approved; the Tree widget lists the task under Website redesign."),
       note("<p>What Element does not show: the agent's side. Here Claude is a script speaking MCP (no language model), signed in " +
            "with the token exchange of its Matrix OpenID token. Its answers, as Stroma gave them:</p>" + AGENT_OUT()),

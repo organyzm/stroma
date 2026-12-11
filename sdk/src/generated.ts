@@ -356,7 +356,7 @@ export interface TreePage {
 export interface Version {
   aliases: string[];
   api: string;
-  /** prefix of Stroma's Matrix events (structured requests in command rooms) */
+  /** prefix of Stroma's Matrix events (structured requests in command centers) */
   event_ns: string;
   prefix: string;
   server: string;
@@ -372,7 +372,7 @@ export interface Whoami {
  * module `stroma-sdk types --api <url>` writes from a running Stroma's catalog).
  */
 export interface ActionInputs {
-  /** Ask the people who may give roles on a space for a right there (a widget in read-only shows it as "Request access"). Stroma tells them in their command rooms; it grants nothing by itself. */
+  /** Ask the people who may give roles on a space for a right there (a widget in read-only shows it as "Request access"). Stroma tells them in their Impulse rooms; it grants nothing by itself. */
   "access.request": {
     node: string;
     /** The right asked for (default contribute), e.g. what a widget's action requires. */
@@ -450,7 +450,7 @@ export interface ActionInputs {
   };
   /** Your account stops being an agent account; every delegation given to it is withdrawn. Accounts of Stroma's agent namespace and those the configuration lists stay agents. */
   "agent.unregister": Record<string, unknown>;
-  /** Approve or reject a call that waits for an approval. Only a person who holds the right on its space (or the person it waits for), from a device Stroma verified, in their encrypted command room; never an agent, never a flow. A reply "approve" or "reject" to Stroma's message does the same. */
+  /** Approve or reject a call that waits for an approval. Only a person who holds the right on its space (or the person it waits for), from a device Stroma verified, in their Impulse room (a reply or the poll) or command center; never an agent, never a flow. A reply "approve" or "reject" to Stroma's message does the same. */
   "approval.decide": {
     /** The ID of the held call. */
     call: string;
@@ -651,6 +651,7 @@ export const OPERATIONS = {
   getTree: { method: "GET", path: "/tree", auth: true },
   getVersion: { method: "GET", path: "/version", auth: false },
   whoami: { method: "GET", path: "/whoami", auth: true },
+  widgetAction: { method: "GET", path: "/widgets/action/{file}", auth: false },
   widgetSdk: { method: "GET", path: "/widgets/sdk/{file}", auth: false },
   widgetTree: { method: "GET", path: "/widgets/tree/{file}", auth: false },
 } as const;
@@ -684,6 +685,7 @@ export interface Operations {
   getTree: { params: { root?: string; cursor?: string; limit?: number }; body: undefined; response: TreePage };
   getVersion: { params: {}; body: undefined; response: Version };
   whoami: { params: {}; body: undefined; response: Whoami };
+  widgetAction: { params: { file: string }; body: undefined; response: unknown };
   widgetSdk: { params: { file: string }; body: undefined; response: unknown };
   widgetTree: { params: { file: string }; body: undefined; response: unknown };
 }

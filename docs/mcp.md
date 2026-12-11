@@ -22,7 +22,7 @@ An agent account never approves anything and is never asked to (the core refuses
 ## Delegations
 
 ```json
-// delegation.grant, from Tom's own verified device (his encrypted command room, or the SDK's withDevice)
+// delegation.grant, from Tom's own verified device (his command center, or the SDK's withDevice)
 { "agent": "@stroma_agent_claude:acme.example", "node": "website-redesign~k3x9a2",
   "actions": ["space.view", "space.create", "github.*"], "until": "2027-01-31" }
 ```
@@ -56,10 +56,10 @@ as for anyone; the **delegation Gate** sits outermost:
 | an action never for an agent | denied (403 `denied`) |
 | no live delegation from the person to this agent (none, revoked, expired) | denied, with the reason |
 | within a live delegation: the action, and every node it names under that delegation's node | the model decides: runs, or waits where the model's `approvals:` apply (an agent always waits there) |
-| outside the delegations (another action, another space) | **held for the person** (`by: self`, the default flow: asked in their encrypted command room, approved from their verified device); denied instead when the model would also make it wait for someone else (one wait at a time) |
+| outside the delegations (another action, another space) | **held for the person** (`by: self`, the default flow: asked in their command center, approved from their verified device); denied instead when the model would also make it wait for someone else (one wait at a time) |
 
 Every call is journaled: `action_calls.actor` is the person, `actor_agent` the agent; `GET /calls` shows the person's
-journal with `actor.agent` on their agents' calls. The person's command room says *"your agent @… asks …"*.
+journal with `actor.agent` on their agents' calls. The person's command center says *"your agent @… asks …"*.
 
 ## The MCP server
 

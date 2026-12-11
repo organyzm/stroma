@@ -386,6 +386,16 @@ fn ops() -> Vec<Op> {
             responses: vec![("200", json!({ "description": "a file" }))],
         },
         Op {
+            id: "widgetAction",
+            method: "get",
+            path: "/widgets/action/{file}",
+            auth: false,
+            summary: "The Actions widget, the generic form of every action (index.html?action=<id>)",
+            params: vec![("file", "path", s(), true)],
+            body: None,
+            responses: vec![("200", json!({ "description": "a file" }))],
+        },
+        Op {
             id: "widgetSdk",
             method: "get",
             path: "/widgets/sdk/{file}",
@@ -474,7 +484,7 @@ fn schemas() -> Value {
         })));
     m.insert("Version".into(), obj(&["api", "prefix", "aliases", "server", "event_ns"], json!({
             "api": str_(), "prefix": str_(), "aliases": arr(str_()), "server": str_(),
-            "event_ns": json!({ "type": "string", "description": "prefix of Stroma's Matrix events (structured requests in command rooms)" }),
+            "event_ns": json!({ "type": "string", "description": "prefix of Stroma's Matrix events (structured requests in command centers)" }),
         })));
     m.insert("OpenIdLogin".into(), obj(&["access_token", "matrix_server_name"], json!({
             "access_token": str_(), "matrix_server_name": str_(),

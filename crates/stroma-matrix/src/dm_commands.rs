@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! Commands sent to @stroma in a direct message (the person's command room).
+//! Commands of a person's command center (the encrypted room with Stroma's
+//! device, stroma-requests): how they are written and read, and how Stroma
+//! answers them.
 //!
 //! Every command comes from the catalog: each action has a `!command` word
 //! (and aliases) in its manifest (`actions/<namespace>/<id>/action.toml`), with
@@ -9,15 +11,15 @@
 //! `field=value` pairs (`!space.rename node=dupont~k3x9z2 name="Dupont SA"`).
 //! Reading is an action as well (`!view`, `!list`, `!tree`, `!help`): every
 //! command goes through the write path (`Pipeline::call`) as the person who
-//! sent it. Two commands are not actions: `!adopt` (it walks a room and its
-//! children, then calls `space.adopt` for each) and `!secure`. Answers are
-//! notices with an HTML body; rooms are linked with matrix.to.
+//! sent it. `!adopt` walks a room and its children, then calls `space.adopt`
+//! for each. A command that misses a required field is not refused: it opens
+//! the form ([`Command::Form`], stroma-16: questions in a thread, or the
+//! generic widget). Answers are notices with an HTML body; rooms are linked
+//! with matrix.to.
 //!
-//! Where a command comes from decides how far it is trusted: here (an
-//! unencrypted direct message with @stroma, D13) the homeserver vouches for the
-//! sender ([`Proof::Server`](stroma_graph::Proof)); the same commands sent in
-//! the encrypted command room (stroma-requests) are checked from the person's
-//! device (rule R3). Actions listed in the model's `device:` need the latter.
+//! Commands are read only in the command center, checked from the person's
+//! device (rule R3, stroma-requests); the unencrypted direct message with
+//! @stroma (D13) is gone (stroma-16): it only points to the command center.
 
 use std::collections::BTreeMap;
 
@@ -41,8 +43,13 @@ pub enum Command {
         kind: String,
         under: Option<String>,
     },
-    /// Open (again) the encrypted command room with Stroma's device.
-    Secure,
+    /// A command that misses required fields: the form asks them (a thread
+    /// of questions, or the generic widget). `input` holds what was given.
+    Form {
+        action: String,
+        input: Value,
+        missing: Vec<String>,
+    },
     /// Not understood: the message explains why.
     Bad(String),
 }
@@ -118,7 +125,7 @@ pub fn usage(d: &ActionDescriptor) -> String {
 
 /// A word typed for field `f`, as the schema wants it: `null` for "top" where null is
 /// allowed, lowercase for a choice or a role, a number or a boolean where one is expected.
-fn value_for(d: &ActionDescriptor, f: &str, word: &str) -> Value {
+pub fn value_for(d: &ActionDescriptor, f: &str, word: &str) -> Value {
     let schema = d
         .input_schema
         .get("properties")
@@ -165,15 +172,42 @@ fn value_for(d: &ActionDescriptor, f: &str, word: &str) -> Value {
     Value::String(word.to_owned())
 }
 
-/// The input of a command of `d`: `field=value` pairs, or its positional words and keywords.
-fn input_of(d: &ActionDescriptor, args: &[String]) -> Result<Value, String> {
+/// The required fields of `d` that `input` lacks: those of its command's
+/// words first (`kind` then `name` for `!create`), then the schema's order.
+pub fn missing_fields(d: &ActionDescriptor, input: &Value) -> Vec<String> {
+    let required: Vec<&str> = d
+        .input_schema
+        .get("required")
+        .and_then(Value::as_array)
+        .map(|r| r.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
+    let mut out: Vec<String> = d
+        .args
+        .iter()
+        .map(|a| a.trim_end_matches("...").to_owned())
+        .filter(|f| required.contains(&f.as_str()))
+        .collect();
+    for f in required {
+        if !out.iter().any(|o| o == f) {
+            out.push(f.to_owned());
+        }
+    }
+    out.retain(|f| input.get(f).is_none());
+    out
+}
+
+/// The input of a command of `d`: `field=value` pairs, or its positional words
+/// and keywords; the required fields still missing come with it.
+pub fn input_of(d: &ActionDescriptor, args: &[String]) -> Result<(Value, Vec<String>), String> {
     let props = d.input_schema.get("properties").and_then(Value::as_object);
     let named = |a: &String| {
         a.split_once('=')
             .is_some_and(|(k, _)| props.is_some_and(|p| p.contains_key(k)))
     };
     if !args.is_empty() && args.iter().all(|a| a.contains('=')) {
-        return generic_input(args);
+        let input = generic_input(args)?;
+        let missing = missing_fields(d, &input);
+        return Ok((input, missing));
     }
     let mut m = Map::new();
     let mut positional: Vec<&String> = Vec::new();
@@ -219,25 +253,9 @@ fn input_of(d: &ActionDescriptor, args: &[String]) -> Result<Value, String> {
     if let Some(extra) = rest.next() {
         return Err(format!("too many words ({extra}…) — usage: {}", usage(d)));
     }
-    let missing: Vec<&str> = d
-        .input_schema
-        .get("required")
-        .and_then(Value::as_array)
-        .map(|r| {
-            r.iter()
-                .filter_map(Value::as_str)
-                .filter(|f| !m.contains_key(*f))
-                .collect()
-        })
-        .unwrap_or_default();
-    if !missing.is_empty() {
-        return Err(format!(
-            "usage: {} (missing {})",
-            usage(d),
-            missing.join(", ")
-        ));
-    }
-    Ok(Value::Object(m))
+    let input = Value::Object(m);
+    let missing = missing_fields(d, &input);
+    Ok((input, missing))
 }
 
 /// Parses a message; `None` when it is not a command (does not start with `!`).
@@ -247,9 +265,6 @@ pub fn parse(body: &str, catalog: &Catalog) -> Option<Command> {
     let tokens = tokenize(rest);
     let (head, args) = tokens.split_first()?;
     let head = head.to_lowercase();
-    if matches!(head.as_str(), "secure" | "securise" | "sécurisé") {
-        return Some(Command::Secure);
-    }
     let Some(name) = catalog.command(&head) else {
         return Some(Command::Bad(format!("unknown command !{head}: try !help")));
     };
@@ -271,12 +286,17 @@ pub fn parse(body: &str, catalog: &Catalog) -> Option<Command> {
         });
     }
     Some(match input_of(&d, args) {
-        // A message stays in the room's history: secrets go through the API.
-        Ok(input) if catalog.redact(&d.name, &input) != input => Command::Bad(format!(
-            "!{head}: secrets are never sent in a message (they would stay in the room); set them through the API (POST /_stroma/v1/actions/{})",
+        // A message stays in the room's history: a secret is asked through a one-time link.
+        Ok((input, _)) if catalog.redact(&d.name, &input) != input => Command::Bad(format!(
+            "!{head}: secrets are never sent in a message (they would stay in the room): leave the field out, Stroma sends you a one-time link to type it (or use the API, POST /_stroma/v1/actions/{})",
             d.name
         )),
-        Ok(input) => Command::Call {
+        Ok((input, missing)) if !missing.is_empty() => Command::Form {
+            action: d.name.clone(),
+            input,
+            missing,
+        },
+        Ok((input, _)) => Command::Call {
             action: d.name.clone(),
             input,
         },
@@ -393,9 +413,9 @@ pub fn render_help(output: &Value) -> Reply {
     }
     html.push_str("</ul>");
     let more = if category == "main" {
-        "More: !help expert. Any action also takes field=value (!space.rename node=… name=…). !adopt <room> <kind> [under <node>] brings an existing room in; !secure opens your encrypted command room."
+        "More: !help expert. A command alone (!create) asks what it needs, one question at a time in a thread; any action also takes field=value (!space.rename node=… name=…). !adopt <room> <kind> [under <node>] brings an existing room in."
     } else {
-        "Any action also takes field=value (!space.rename node=… name=…). !adopt <room> <kind> [under <node>] brings an existing room in; !secure opens your encrypted command room."
+        "A command alone asks what it needs, one question at a time in a thread; any action also takes field=value (!space.rename node=… name=…). !adopt <room> <kind> [under <node>] brings an existing room in."
     };
     body.push_str(more);
     html.push_str(&format!("<p>{}</p>", escape(more)));
@@ -542,9 +562,12 @@ pub async fn run(
 ) -> Result<Reply, SyncError> {
     Ok(match cmd {
         Command::Bad(why) => Reply::text(why),
-        Command::Secure => {
-            Reply::text("Requests checked from your device are not enabled on this Stroma.")
-        }
+        Command::Form {
+            action, missing, ..
+        } => Reply::text(format!(
+            "{action} needs {}: send it in your command center, where Stroma asks what is missing",
+            missing.join(", ")
+        )),
         Command::Call { action, input } => {
             let req = CallRequest {
                 actor: actor.clone(),
@@ -683,6 +706,9 @@ mod tests {
             parse("!acct.set node=k3x9a2", &c),
             Some(Command::Call { .. })
         ));
+        assert!(
+            matches!(parse("!acct.set node=k3x9a2 key=abc", &c), Some(Command::Bad(w)) if w.contains("one-time link"))
+        );
     }
 
     #[test]
@@ -762,13 +788,26 @@ mod tests {
                 under: Some("acme~ab12cd".into())
             })
         );
-        assert_eq!(parse("!secure", &c), Some(Command::Secure));
+        // !secure is gone: there is one command center.
+        assert!(matches!(parse("!secure", &c), Some(Command::Bad(_))));
         assert_eq!(parse("hello", &c), None);
         assert!(matches!(parse("!frobnicate", &c), Some(Command::Bad(_))));
-        assert!(
-            matches!(parse("!create project", &c), Some(Command::Bad(w)) if w.contains("usage: !create <kind> <name…> [under <parent>]")),
-            "{:?}",
-            parse("!create project", &c)
+        // A command that misses something opens the form instead of "usage:".
+        assert_eq!(
+            parse("!create project", &c),
+            Some(Command::Form {
+                action: "space.create".into(),
+                input: json!({"kind": "project"}),
+                missing: vec!["name".into()]
+            })
+        );
+        assert!(matches!(
+            parse("!create", &c),
+            Some(Command::Form { missing, .. }) if missing == vec!["kind".to_owned(), "name".to_owned()]
+        ));
+        assert_eq!(
+            usage(&c.get("space.create").unwrap()),
+            "!create <kind> <name…> [under <parent>]"
         );
         assert!(
             matches!(parse("!archive a~k3x9z2 b~k3x9z3", &c), Some(Command::Bad(w)) if w.contains("too many"))

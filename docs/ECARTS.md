@@ -531,3 +531,17 @@ before any code. Each line: what changed, why, and where it is decided.
   before another branch's build found that branch's artifacts fresh and failed to compile (fields `from_parents`,
   `link` "not found": the crates of the other branch). The workspace's crates are compiled again at each build, the
   dependencies stay cached.
+
+## stroma-16-centre (command center, Impulse, generic form, secrets by link)
+
+- **Own widgets for the socle's actions** (Julien's decision 4): not delivered; the socle goes through the generic
+  Actions widget, and a received action that declares `widget` gets its own in the command center (D196).
+- **Forms in memory**: a restart of the daemon drops the forms in progress (30 minutes at most); the thread asks only
+  the required fields that are missing (D193).
+- **The command center's widgets** are written when it is created, and once per start of the daemon for an older one:
+  a capability enabled or an action received later shows at the next start (D192).
+- **Polls** use the unstable MSC3381 types (those today's clients send and show) (D194).
+- **device = true of a received action** is still ignored (D197).
+- The command rooms imported (D68) no longer run anything: they point to the command center (D190).
+- Element X: the thread and the polls are the reference form; checked on the bench with matrix-js-sdk (Element Web's
+  code), not with Element X itself (no Element X on the bench).

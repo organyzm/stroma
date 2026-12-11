@@ -13,6 +13,10 @@
 //!   the people with a role on the ancestors gained or lost, in the rooms of
 //!   the moved subtree.
 //!
+//! A role given also tells the person's own rooms with Stroma ([`Arrivals`],
+//! stroma-16): their command center and Impulse are opened when they have
+//! none, and Impulse says what they received.
+//!
 //! New rooms get their members from the projection (`Access::audience`).
 //! Adopted rooms keep their own members: their admins decide. Leaving a room
 //! never removes a role (the model keeps "every root has an owner"; anyone can
@@ -20,8 +24,10 @@
 //! (federation: designed for, not tested).
 
 use std::collections::BTreeSet;
+use std::fmt;
 use std::sync::Arc;
 
+use async_trait::async_trait;
 use serde_json::{Value, json};
 use stroma_graph::{ChangeEvent, Hydration, NodeKey, RoomId, RoomOrigin, UserId};
 use stroma_matrix::{MatrixApi, StateEvent};
@@ -48,11 +54,20 @@ fn matrix_err(e: stroma_matrix::MatrixError) -> AuthzError {
     }
 }
 
+/// What happens for a person who receives a role (stroma-16: their command
+/// center opened, the news in Impulse). Called in a task of its own: it never
+/// holds the membership worker.
+#[async_trait]
+pub trait Arrivals: Send + Sync + fmt::Debug {
+    async fn granted(&self, user: &UserId, node: &NodeKey, role: &str, by: Option<&UserId>);
+}
+
 /// The room membership worker.
 #[derive(Debug, Clone)]
 pub struct Rooms {
     authz: Arc<Authz>,
     matrix: Arc<dyn MatrixApi>,
+    arrivals: Option<Arc<dyn Arrivals>>,
 }
 
 /// What one step did.
@@ -66,7 +81,17 @@ pub struct RoomsReport {
 
 impl Rooms {
     pub fn new(authz: Arc<Authz>, matrix: Arc<dyn MatrixApi>) -> Self {
-        Self { authz, matrix }
+        Self {
+            authz,
+            matrix,
+            arrivals: None,
+        }
+    }
+
+    /// Tells `arrivals` of every role given.
+    pub fn with_arrivals(mut self, arrivals: Arc<dyn Arrivals>) -> Self {
+        self.arrivals = Some(arrivals);
+        self
     }
 
     /// One step: up to `limit` entries of the log, then of the outbox. Stops
@@ -78,6 +103,26 @@ impl Rooms {
             if let Some(user) = c.user() {
                 self.apply(c.node(), &BTreeSet::from([user.clone()]), &mut report)
                     .await?;
+            }
+            if let (
+                Some(a),
+                crate::store::AuthzChange::RoleGranted {
+                    node,
+                    user,
+                    role,
+                    by,
+                    ..
+                },
+            ) = (&self.arrivals, &c)
+            {
+                let (a, node, user, role, by) = (
+                    a.clone(),
+                    node.clone(),
+                    user.clone(),
+                    role.clone(),
+                    by.clone(),
+                );
+                tokio::spawn(async move { a.granted(&user, &node, &role, by.as_ref()).await });
             }
             self.authz.store().log_ack(ROOMS, seq).await?;
             report.changes += 1;

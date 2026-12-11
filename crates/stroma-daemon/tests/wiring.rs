@@ -362,6 +362,7 @@ async fn requests_wire_a_device_gate_the_vouch_and_the_verification_page() {
     assert!(plain.processor.is_none());
     c.requests = Some(wiring::RequestsWiring {
         handle: stroma_requests::DeviceHandle::new(),
+        links: stroma_requests::SecretLinks::new(None),
         store: Arc::new(stroma_requests::MemRequestStore::default()),
         mode: stroma_requests::IdentityMode::Verified,
         verify_code: "a-long-verify-code".into(),

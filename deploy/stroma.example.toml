@@ -75,7 +75,8 @@ store_path = "/var/lib/stroma/requests"
 identity = "verified"
 # Sign-in code of the verification page (HTTP Basic, user "stroma"), at least 12 characters; or STROMA_VERIFY_CODE.
 # verify_code_file = "/run/secrets/stroma_verify_code"
-room_name = "Stroma (secure)"
+room_name = "Command center"         # the encrypted room of each person with Stroma (stroma-16)
+impulse_name = "Impulse"              # their second room: approvals asked and news
 
 # Human approval (stroma-approval): the actions listed under `approvals:` in the model wait for someone who holds
 # the right, asked in their encrypted command room by a flow (default stroma/default/approval).

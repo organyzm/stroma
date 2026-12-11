@@ -5,7 +5,7 @@
 //! - `GET /capabilities/at/{node}`: what holds on a space (needs `view`): each instance, enabled or not,
 //!   where it was enabled, its settings, and where its account was set with the field names. Never a value.
 //! - `GET /capabilities/{name}/where`: the spaces the caller sees where `name` is enabled (each instance's
-//!   installation): a widget opened in a command room lets the person pick one.
+//!   installation): a widget opened in a command center lets the person pick one.
 //! - `GET /accounts`: the caller's own accounts (capability, field names, when).
 //! - `POST /accounts/{capability}/connect`: `{ authorize_url }` to connect one's account by OAuth.
 //! - `GET /accounts/callback?state&code`: the provider's redirect; the account is stored through the write

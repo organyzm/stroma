@@ -3,8 +3,8 @@
 //!
 //! A capability may offer a widget (`[widget]` of its manifest). The Matrix
 //! projection asks this port which widgets belong in the room of a node (the
-//! capabilities enabled there, on the node or above) and in a command room
-//! (direct message with Stroma, no node); stroma-capabilities answers it. A
+//! capabilities enabled there, on the node or above) and in a command center
+//! (no node); stroma-capabilities answers it. A
 //! widget never does more than the person: it signs in with their OpenID token
 //! and calls the API like any client.
 
@@ -42,7 +42,7 @@ pub trait Widgets: Send + Sync + fmt::Debug {
     /// above), in a stable order.
     async fn at(&self, node: &NodeKey) -> Result<Vec<WidgetSpec>, String>;
 
-    /// The widgets of a command room (direct message with Stroma): every
+    /// The widgets of a command center: every
     /// capability offering one, without a node (the widget lets the person
     /// pick a space where it is enabled).
     fn everywhere(&self) -> Vec<WidgetSpec>;

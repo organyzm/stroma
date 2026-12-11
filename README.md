@@ -4,9 +4,9 @@
 
 > **Status: early development.** The first deliverable works: `stroma-graph`, the tree of spaces
 > (kinds, stable IDs, moves with preview, archive), stored in Postgres and mirrored as Matrix spaces,
-> with commands to `@stroma` in a direct message, the "Tree" widget and the HTTP API `/_stroma/v0`.
+> with commands in each person's encrypted command center, the "Tree" and "Actions" widgets and the HTTP API `/_stroma/v1`.
 > Permissions come from the model (`stroma/default`, roles inherited down the tree, OpenFGA optional) and
-> room membership follows roles. Requests sent from a person's device in their encrypted command room are checked
+> room membership follows roles. Requests sent from a person's device in their command center are checked
 > by Stroma before they run (rule R3, verification by emojis on `/_stroma/verify`). Actions the model marks for
 > approval wait until someone who holds the right approves from a verified device. Capabilities (actions on the outside world,
 > any language, a manifest and a signed HTTP endpoint) run through the same path, with sealed accounts
@@ -30,7 +30,8 @@ Matrix gives you accounts, sign-in, discussion rooms, end-to-end encryption and 
 - **Actions.** Everything a user can do is an action checked against the model: the built-in ones (view, create, move, write, invite…) and your **capabilities**, actions on the outside world (open an issue, send an e-mail, create an invoice), served by your own HTTP endpoints.
 - **Moves.** Reorganise freely. IDs, links and history survive, and permissions follow the new place.
 - **Human approval.** Sensitive actions wait for someone who holds the right.
-- **Requests the server can't forge.** A request reaches Stroma as an end-to-end encrypted message from the user's own device, in their **command room** with Stroma. Stroma checks where it came from before it acts, with the keys Matrix already manages.
+- **A command center per person.** Each member gets a private, encrypted room with Stroma where every action starts: `!create`, `!move`… Written alone, a command opens its form, a thread of questions (polls for the choices, a one-time link for a secret) or the Actions widget in Element Web; a second room, **Impulse**, brings the approvals asked of them and their news.
+- **Requests the server can't forge.** A request reaches Stroma as an end-to-end encrypted message from the user's own device, in their **command center** with Stroma. Stroma checks where it came from before it acts, with the keys Matrix already manages.
 - **Any Matrix client.** Launch and approve actions from Element or any other client, not only from your own front end.
 - **Agents.** An MCP server lets an AI agent act on behalf of a Matrix user: never beyond that user's rights, and only within what the user delegated.
 
@@ -38,7 +39,7 @@ You write capabilities, and adjust the model if the default doesn't fit. Stroma 
 
 ### A discreet bot
 
-Stroma is a Matrix application service with one account, **`@stroma`**. It creates and administers the rooms of your spaces and is a member of each of them: your own front end can hide it, Element shows it. It has **no device** in those rooms, so it never receives the keys of your discussions. The only conversation encrypted for Stroma is each person's command room, where requests and approvals are sent.
+Stroma is a Matrix application service with one account, **`@stroma`**. It creates and administers the rooms of your spaces and is a member of each of them: your own front end can hide it, Element shows it. It has **no device** in those rooms, so it never receives the keys of your discussions. The only conversation encrypted for Stroma is each person's command center, where requests and approvals are sent.
 
 ---
 
@@ -138,7 +139,7 @@ server_name = "acme.example"                     # the domain in Matrix IDs
 # Postgres holds the tree, roles and history; or STROMA_DATABASE_URL
 url_file = "/run/secrets/stroma_database_url"
 
-[requests]       # requests from devices: Stroma's device in each person's encrypted command room
+[requests]       # requests from devices: Stroma's device in each person's command center
 enabled = true
 identity = "verified"                            # or "tofu"
 verify_code_file = "/run/secrets/stroma_verify_code"
@@ -220,22 +221,22 @@ await lea.withDevice(commandRoom({ client, room, ns, stroma })).approvals.approv
 await tom.wait(req.call_id);                                    // → { status: "done", output: { sent: true } }
 ```
 
-The request is announced in the space's room, and each approver receives it in their command room. Approvals expire after 7 days unless you set `expires`.
+The request is announced in the space's room, and each approver receives it in their **Impulse** room, with a poll to answer. Approvals expire after 7 days unless you set `expires`.
 
 ### 7. From Element, without your front end
 
-Tom writes in his **command room**, a direct encrypted conversation with `@stroma`:
+Tom writes in his **command center**, his encrypted room with Stroma (opened when Lea gave him his role):
 
 > **Tom:** write-copy~k3x9a2 mail.send to=contact@bakery.fr subject="Your homepage" text="First draft is ready."
 > **Stroma:** Waiting for an owner's approval.
 
-Lea gets it in her own command room:
+Lea gets it in **Impulse**, her second room with Stroma, followed by a poll (✅ Approve / ⛔ Reject):
 
 > **Stroma:** Tom asks `mail.send` in "Write copy" (to contact@bakery.fr, "Your homepage"). Reply **approve** or **reject** to this message.
 > **Lea** *(replying, from her phone)*: approve
 > **Stroma:** Sent. Asked by Tom, approved by Lea.
 
-It's the same request, checked the same way: the messages are encrypted and come from Tom's and Lea's devices. Approvals are replies, never reactions, because Matrix doesn't encrypt reactions and the server could forge them. Stroma never needs to read the discussions of "Write copy" itself.
+It's the same request, checked the same way: the messages are encrypted and come from Tom's and Lea's devices. Approvals are replies or poll answers, never reactions, because Matrix doesn't encrypt reactions and the server could forge them. A command written alone (`!create`) asks what it needs in a thread, one question at a time; in Element Web the **Actions** widget of the command center is the same form. Stroma never needs to read the discussions of "Write copy" itself.
 
 ### 8. Reorganise
 
@@ -268,12 +269,12 @@ await tom.withDevice(commandRoom({ client, room, ns, stroma })).call("delegation
 }, { via: "device" });
 ```
 
-(the same structured request from any Matrix client in his encrypted command room; asked through the API, it waits for
-his confirmation there).
+(the same structured request from any Matrix client in his command center; asked through the API, it waits for
+his confirmation in Impulse).
 
 > **Tom:** open an issue for the homepage copy
 > **Agent:** *calls `github.createIssue` in "Write copy" for @tom* → waiting for your approval.
-> *Tom replies "approve" in his command room, on his phone* → issue #12 created.
+> *Tom answers the poll in Impulse, on his phone* → issue #12 created.
 > **Tom:** and e-mail Ms Dupont about it
 > **Agent:** I can't: `mail.send` isn't in what you delegated to me.
 
@@ -324,7 +325,7 @@ actions:                 # the permission asked on each node an action names
 
 ## Requests the server can't forge
 
-Matrix proves who wrote an encrypted message **to the people who receive it**. Each person has a command room with Stroma, where Stroma is a recipient: every request, approval and delegation reaches Stroma there as an encrypted message, so the homeserver can delay or block it but can't invent it. There are three levels of proof.
+Matrix proves who wrote an encrypted message **to the people who receive it**. Each person has a command center with Stroma, where Stroma is a recipient: every request, approval and delegation reaches Stroma there as an encrypted message, so the homeserver can delay or block it but can't invent it. There are three levels of proof.
 
 ### Level 1: Stroma checks the device (always on)
 
@@ -358,7 +359,7 @@ Levels 1 and 2 convince those who were there. Matrix encryption is deliberately 
 
 ## Concepts
 
-Spaces, IDs, kinds, the model, roles, actions, capabilities, accounts, requests, command rooms, identities, approvals,
+Spaces, IDs, kinds, the model, roles, actions, capabilities, accounts, requests, command centers, identities, approvals,
 flows, agents and widgets: [introduction and concepts](docs/introduction.md).
 
 ## Interfaces
@@ -368,7 +369,7 @@ flows, agents and widgets: [introduction and concepts](docs/introduction.md).
   (`!create`, `!move`, `!grant`…; `!help` lists the main ones, `!help expert` the others). Reading is an action too
   (`!view`, `!list`, `!tree`). Add your own as a package (`action.create`: made of other actions, or served by a
   capability; no code runs from a package) ([actions](docs/actions.md)).
-- **Matrix**: any client can launch and approve actions from its command room, and follow them in a space's room. State events use the `me.organyzm.stroma.*` namespace (kept in 0.1; it may be renamed once before 1.0, with a migration).
+- **Matrix**: any client can launch and approve actions from its command center, and follow them in a space's room. State events use the `me.organyzm.stroma.*` namespace (kept in 0.1; it may be renamed once before 1.0, with a migration).
 - **SDK**: [`@matrix-stroma/sdk`](sdk) (TypeScript), to build front ends and scripts (typed calls, generated from the OpenAPI description and the action schemas) and to serve capabilities (`capability()`, `serve()`). Requests that need the person's own device go through their Matrix client (`commandRoom`).
 - **Command line**: `stroma`: `init`, `nodes`, `search`, `grant`, `can`, `enable`, `approvals`, `calls`, `call <any action>`, and next to the daemon `install` (a capability's manifest) and `rebuild` (what Postgres derives).
 - **Widgets**: the "Tree" widget, the widgets of capabilities (`[widget]` in a manifest: shown where the capability is enabled), and `@matrix-stroma/widget-sdk` to write your own ([widgets](docs/widgets.md)).
@@ -382,7 +383,7 @@ flows, agents and widgets: [introduction and concepts](docs/introduction.md).
 - **Postgres is the source of truth**: the tree, roles and a table of ancestors. Matrix is a projection: `@stroma` writes Stroma's own structure state events and copies `m.space.child` / `m.space.parent` so Element shows the tree; a reconciler corrects any drift. Rooms are created by `@stroma` (so no human holds the creator's unlimited power) or adopted from existing rooms.
 - **One write path**: every action, Stroma's own, a capability's or one added as a package, goes through the same pipeline: catalog → input schema → kinds → authorization → gate (allow, deny or hold for approval) → executor → log and change feed.
 - Permissions are evaluated from your model on the ancestors table; OpenFGA can evaluate the model instead. Matrix room membership is kept in sync with them, and only `@stroma` can change the structure (power levels).
-- Stroma reads only the messages addressed to it, in command rooms. Encrypted discussions work unchanged; the structure lives in state events, which are never encrypted.
+- Stroma reads only the messages addressed to it, in command centers and Impulse rooms. Encrypted discussions work unchanged; the structure lives in state events, which are never encrypted.
 - Transactions from the homeserver are idempotent: a replayed transaction does nothing twice.
 - Users from other homeservers are designed to hold roles like anyone else, with full Matrix IDs everywhere and their requests checked the same way, without trusting their server.
 
@@ -393,7 +394,7 @@ flows, agents and widgets: [introduction and concepts](docs/introduction.md).
 | 01 | repository | Workspace, CI, daemon skeleton (`/healthz`, configuration, structured logs). **Done.** |
 | 03 | `stroma-graph`, `stroma-store`, `stroma-actions`, `stroma-matrix`, `stroma-api` | The tree: spaces, stable IDs, kinds, moves with preview, archive, projection onto Matrix, "Tree" widget, HTTP API v0. **Done: first usable deliverable** ([install](deploy/README.md), [events](docs/events.md), [API](docs/api.md)). |
 | 04 | `stroma-authz` | The model, roles, inheritance, visibility, room membership ([authorization](docs/authz.md)). **Done.** |
-| 05 | `stroma-requests` | Command rooms, device checks, identities ([requests](docs/requests.md)). **Done.** |
+| 05 | `stroma-requests` | Command centers, device checks, identities ([requests](docs/requests.md)). **Done.** |
 | 06 | `stroma-approval` | Suspended actions and human approval ([approval](docs/approval.md)). **Done.** |
 | 07 | `stroma-capabilities` | HTTP capabilities and accounts ([capabilities](docs/capabilities.md)). **Done.** |
 | 08 | `widgets/sdk` | `@matrix-stroma/widget-sdk`, capabilities' widgets in their rooms, the Tree widget on it ([widgets](docs/widgets.md)). **Done.** |

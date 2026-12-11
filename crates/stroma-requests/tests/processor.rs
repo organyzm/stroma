@@ -68,6 +68,9 @@ async fn setup() -> (Processor, MemStore, MemRequestStore) {
         store: Arc::new(requests.clone()),
         mode: IdentityMode::Verified,
         agents: Arc::new(stroma_actions::NoAgents),
+        forms: Arc::new(stroma_requests::Forms::new()),
+        links: stroma_requests::SecretLinks::new(Some("https://stroma.acme.example".into())),
+        packages: None,
     };
     (p, store, requests)
 }
@@ -78,7 +81,84 @@ fn text(event: &str, body: &str) -> Incoming {
         event_id: event.into(),
         sender: alice(),
         content: json!({ "msgtype": "m.text", "body": body }),
+        files: Vec::new(),
     }
+}
+
+/// stroma-16: a command without its fields opens a form in a thread; the
+/// answer, the recap's poll, then the call. Impulse takes no command.
+#[tokio::test]
+async fn a_form_asks_in_a_thread_and_the_poll_confirms() {
+    let (p, store, requests) = setup().await;
+    let out = p
+        .handle_all(&text("$cmd", "create organization"), &verified())
+        .await;
+    let bodies: Vec<String> = out
+        .iter()
+        .map(|o| o.content["body"].as_str().unwrap_or_default().to_owned())
+        .collect();
+    assert!(
+        bodies.iter().any(|b| b.starts_with("❓ name")),
+        "{bodies:?}"
+    );
+    assert!(
+        out.iter()
+            .all(|o| o.content["m.relates_to"]["event_id"] == "$cmd"),
+        "every message of the form is in the thread of the command"
+    );
+    let mut answer = text("$a1", "Thread Org");
+    answer.content["m.relates_to"] = json!({"rel_type": "m.thread", "event_id": "$cmd"});
+    // Unchecked by R3: refused, nothing taken.
+    let refused = p.handle_all(&answer, &Evidence::default()).await;
+    assert!(
+        refused[0].content["body"]
+            .as_str()
+            .unwrap()
+            .contains("refused"),
+        "{refused:?}"
+    );
+    let out = p.handle_all(&answer, &verified()).await;
+    let poll = out
+        .iter()
+        .find(|o| o.event_type == stroma_requests::form::POLL_START)
+        .expect("the recap's poll");
+    assert!(
+        out[0].content["body"]
+            .as_str()
+            .unwrap()
+            .contains("name = Thread Org"),
+        "{out:?}"
+    );
+    let confirm = poll.content[stroma_requests::form::POLL_START]["answers"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let vote = Incoming {
+        room_id: ROOM.into(),
+        event_id: "$vote".into(),
+        sender: alice(),
+        content: json!({ stroma_requests::form::POLL_RESPONSE: {"answers": [confirm]},
+                         "m.relates_to": {"rel_type": "m.reference", "event_id": "$poll"} }),
+        files: Vec::new(),
+    };
+    let out = p.handle_all(&vote, &verified()).await;
+    assert_eq!(out.len(), 1);
+    assert_eq!(out[0].content[response_key()]["status"], "done", "{out:?}");
+    assert_eq!(out[0].content["m.relates_to"]["event_id"], "$cmd");
+    assert!(store.nodes().iter().any(|n| n.name == "Thread Org"));
+    // Impulse: a command is not run there.
+    requests
+        .set_impulse("!impulse:acme.example", &alice())
+        .await
+        .unwrap();
+    let mut cmd = text("$i", "create organization Nope");
+    cmd.room_id = "!impulse:acme.example".into();
+    let out = p.handle_all(&cmd, &verified()).await;
+    assert!(
+        out[0].content["body"].as_str().unwrap().contains("Impulse"),
+        "{out:?}"
+    );
+    assert!(!store.nodes().iter().any(|n| n.name == "Nope"));
 }
 
 fn response(a: &stroma_requests::Answer) -> Value {
@@ -182,6 +262,7 @@ async fn the_same_request_id_runs_once() {
             event_id: event.into(),
             sender: alice(),
             content,
+            files: Vec::new(),
         }
     };
     let first = p.handle(&msg("$a"), &verified()).await.unwrap();

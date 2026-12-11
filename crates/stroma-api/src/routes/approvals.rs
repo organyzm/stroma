@@ -5,7 +5,7 @@
 //! who may decide it.
 //!
 //! Deciding is an action, `approval.decide`, sent from the person's own
-//! verified device (their encrypted command room): a session (the API) may
+//! verified device (their command center): a session (the API) may
 //! read here, never decide (stroma-06, rule R3).
 
 use axum::Json;

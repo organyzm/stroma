@@ -79,7 +79,8 @@ Matrix as Stroma's account (with `--apply`, Stroma joins the rooms it cannot rea
 - **Accounts** of capabilities (a space's, inherited below it, or a person's) are sealed with the daemon's key
   (`[capabilities] secrets_key_file`) before they are written; only their field names are readable.
 - **Command rooms** (D68): rooms where a person talks to Stroma — for Organyzm, the account rooms its core account
-  made for each person. Stroma answers there as in a direct message it was invited to.
+  made for each person. Since stroma-16 nothing runs there: a command written there is answered with the link to the
+  person's command center (the encrypted room with Stroma's device).
 - The one-time import of v0 power levels (stroma-authz) is marked done by any import with nodes, so that a daemon
   started after the import never turns everyone in an imported room into a member.
 
@@ -93,7 +94,7 @@ account's MAS sessions are revoked; it is neither deactivated nor locked (the ap
 
 The crypto store of Stroma's device belongs to one account (the file `user_id` next to it): if the sender or the
 device's localpart changes on an installation that already ran, the daemon says so once at start-up — "the crypto
-store … belongs to …, this configuration runs Stroma's device as …" — and the device stays off (`!secure` says why)
+store … belongs to …, this configuration runs Stroma's device as …" — and the device stays off (the command centers answer nothing; the log says why)
 until the store is moved away or `[requests] store_path` points to an empty directory.
 
 ## For Organyzm (oz-stroma-08)

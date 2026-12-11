@@ -224,7 +224,7 @@ struct RawModel {
     #[serde(default)]
     openfga_types: Vec<serde_json::Value>,
     /// Actions that only run from a checked device (stroma-requests): an
-    /// encrypted request in the person's command room, rule R3. Patterns
+    /// encrypted request in the person's command center, rule R3. Patterns
     /// `role.*` allowed.
     #[serde(default)]
     device: Vec<String>,

@@ -21,7 +21,7 @@ with any homeserver that supports application services and room version 12 (Syna
 - **Postgres is the source of truth**: the tree, roles, history. Matrix is a projection: `@stroma` creates the spaces
   and rooms, holds their structure (power levels, links, names) and corrects any drift.
 - `@stroma` is a member of every room it created but has **no device**: it never receives the keys of your
-  discussions. The only conversation encrypted for Stroma is each person's **command room**, with `@stroma_device`.
+  discussions. The only conversations encrypted for Stroma are each person's **command center** and **Impulse** room, with `@stroma_device`.
 - People sign in to Stroma's API with an OpenID token checked by **their own** homeserver.
 
 ## Concepts
@@ -38,12 +38,13 @@ with any homeserver that supports application services and room version 12 (Syna
 | **Capability** | Your actions on the outside world: an HTTP service with a manifest (inputs, permission, approval, account) ([capabilities](capabilities.md)). |
 | **Account** | Credentials a capability uses: per space (inherited) or per person (OAuth). Write-only, sealed. |
 | **Request** | One call of an action. From the API, the command line, a widget, a Matrix command, or an encrypted message from a device. |
-| **Command room** | A person's encrypted direct conversation with Stroma's device: requests, approvals, delegations ([requests](requests.md)). |
+| **Command center** | A person's encrypted room with Stroma's device, opened when they get a role: every action starts there (`!create`…; a command alone opens its form in a thread), with the Tree and Actions widgets ([requests](requests.md)). |
+| **Impulse** | A person's second encrypted room with Stroma: the approvals asked of them (a reply or a poll) and their news. |
 | **Identity** | The master key Stroma trusts for a person: verified by emojis or a vouch, or pinned on first use. |
 | **Approval** | A call held until someone who holds a permission (or the person themself, for an agent) decides, from a verified device ([approval](approval.md)). |
 | **Flow** | Who is asked, reminders, deadlines of a held call. It orchestrates, never decides. |
 | **Agent** | An account that acts for people through MCP, within their **delegations**: which actions, where, until when ([agents and MCP](mcp.md)). |
-| **Widget** | A screen in a Matrix client: the Tree, and capabilities' screens ([widgets](widgets.md)). |
+| **Widget** | A screen in a Matrix client: the Tree, Actions (the generic form of every action), capabilities' and received actions' screens, in the command center ([widgets](widgets.md)). |
 
 ## Where to go next
 
