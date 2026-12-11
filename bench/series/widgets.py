@@ -117,8 +117,8 @@ def prepare():
         tree_c = widget(bob, center, "stroma-tree") if center else {}
         layout_c = (bob.state(center, LAYOUT_TYPE) or {}) if center else {}
         s_c, body_c = bob.mx("GET", "/rooms/%s/state" % g.enc(center)) if center else (0, [])
-        writers = {e.get("sender") for e in (body_c if isinstance(body_c, list) else [])
-                   if isinstance(e, dict) and e.get("type") == WIDGET_TYPE}
+        events_c = body_c.get("value", body_c) if isinstance(body_c, dict) else (body_c or [])
+        writers = {e.get("sender") for e in events_c if isinstance(e, dict) and e.get("type") == WIDGET_TYPE}
         center_url = w.get("url", "")
         check("W1", "Bob's command center, opened by Stroma's device when Alice gave him his role, carries the widgets "
               "(written by @stroma_device): the Tree, Actions (the generic form), the E-mail widget without a space; "
@@ -303,7 +303,7 @@ def finish_checks(plan, facts, alice, carla):
     # W11: disabled: the API no longer offers it there; the room of the space keeps the Tree only.
     s, out = alice.call("capability.disable", {"node": clients, "capability": "mail"})
     s_at, at = alice.api("GET", "/capabilities/at/" + dupont)
-    names = [c.get("name") or c.get("capability") for c in (at.get("capabilities", []) if isinstance(at, dict) else [])]
+    names = [c.get("capability") for c in (at.get("capabilities", []) if isinstance(at, dict) else []) if c.get("enabled")]
     layout = alice.state(droom, LAYOUT_TYPE) or {}
     check("W11", "Alice disables mail on Clients: the API no longer offers it at Dupont; Dupont's room keeps the Tree "
           "only", s == 200 and s_at == 200 and "mail" not in names and set(layout.get("widgets", {})) == {"stroma-tree"}
