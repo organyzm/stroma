@@ -24,19 +24,12 @@ pub const MEMBER_VOUCH: &str = "member.vouch";
 /// Name of the executor in the catalog.
 pub const EXECUTOR: &str = "requests";
 
-pub const SCHEMAS: [(&str, &str); 1] = [(
-    MEMBER_VOUCH,
-    include_str!("../../../schemas/actions/member.vouch.json"),
-)];
+pub const SCHEMAS: [&str; 1] = [MEMBER_VOUCH];
 
 /// Adds the actions of stroma-requests to a catalog.
-pub fn register(catalog: &mut Catalog) -> Result<(), CatalogError> {
-    for (name, text) in SCHEMAS {
-        let schema: Value = serde_json::from_str(text).map_err(|e| CatalogError::Schema {
-            action: name.to_owned(),
-            message: e.to_string(),
-        })?;
-        catalog.register(schema, ExecutorRef(EXECUTOR.to_owned()))?;
+pub fn register(catalog: &Catalog) -> Result<(), CatalogError> {
+    for name in SCHEMAS {
+        catalog.register_socle(name, ExecutorRef(EXECUTOR.to_owned()))?;
     }
     Ok(())
 }

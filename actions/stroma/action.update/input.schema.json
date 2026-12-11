@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "SPDX-License-Identifier: Apache-2.0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "node",
+    "upload"
+  ],
+  "properties": {
+    "node": {
+      "type": "string",
+      "description": "The organisation (a top-level space) whose owner changes the action.",
+      "pattern": "^([a-z0-9]+(-[a-z0-9]+)*~)?[0-9a-hjkmnp-tv-z]{4,16}$"
+    },
+    "upload": {
+      "type": "string",
+      "pattern": "^up_[0-9a-z]{16,40}$",
+      "description": "A package sent before (POST /_stroma/v1/action-packages): a zip of the action's folder."
+    }
+  }
+}

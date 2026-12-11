@@ -140,8 +140,14 @@ pub fn parse_date_ms(s: &str) -> Option<i64> {
 }
 
 /// An action name matches a pattern: `*` (every action), `prefix.*` or the
-/// exact name.
+/// exact name; an action renamed also matches by its former name (a delegation
+/// of `capability.enable` still covers `action.enable`).
 pub fn matches(pattern: &str, action: &str) -> bool {
+    matches_name(pattern, action)
+        || stroma_actions::former_names(action).any(|f| matches_name(pattern, f))
+}
+
+fn matches_name(pattern: &str, action: &str) -> bool {
     if pattern == "*" {
         return true;
     }

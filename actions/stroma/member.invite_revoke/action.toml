@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: Apache-2.0
+id = "member.invite_revoke"
+version = 1
+command = "uninvite"
+aliases = ["desinviter", "désinviter"]
+category = "expert"
+summary = "Withdraw a pending invitation: its link stops working."
+executor = "builtin"
+mutates = true
+input = "input.schema.json"
+args = ["node", "invitation"]
+
+# The permission asked on each input field naming a space (the model may set another one).
+[targets]
+node = "grant"

@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: Apache-2.0
+id = "delegation.grant"
+version = 1
+command = "delegate"
+aliases = ["deleguer", "déléguer"]
+category = "expert"
+summary = "Let one of your agents (an AI agent with its own Matrix account) call these actions for you on this space and below, until a deadline. Never more than your own rights, checked at every call; what you did not delegate waits for your approval. Only from your own verified device."
+executor = "builtin"
+mutates = true
+input = "input.schema.json"
+args = ["agent", "node"]
+
+# The permission asked on each input field naming a space (the model may set another one).
+[targets]
+node = "delegate"

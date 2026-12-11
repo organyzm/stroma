@@ -1,29 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Commands sent to @stroma in a direct message (the person's command room).
 //!
-//! Generated from the catalog: `!<action> field=value …` runs any action of
-//! the catalog (`!space.rename node=dupont~k3x9z2 name="Dupont SA"`), and
-//! short aliases cover the usual ones. Every command goes through the write
-//! path (`Pipeline::call`) as the person who sent it; `!tree` and `!help`
-//! only read. Answers are notices with an HTML body; rooms are linked with
-//! matrix.to.
-//!
-//! | alias | action |
-//! |---|---|
-//! | `!new <kind> <name…> [under <node>]` | space.create |
-//! | `!move <node> under <node or top> [from <node>]` | space.move |
-//! | `!open <node>` | space.hydrate |
-//! | `!archive <node>`, `!restore <node>` | space.archive, space.restore |
-//! | `!kind <node> <kind>` | space.set_kind |
-//! | `!rename <node> <name…>` | space.rename |
-//! | `!adopt <room> <kind> [under <node>]` | space.adopt (room and its children) |
-//! | `!grant <node> <@user:server> <role>`, `!revoke <node> <@user:server>` | role.grant, role.revoke (stroma-authz) |
-//! | `!visibility <node> private\|internal\|public` | space.set_visibility (stroma-authz) |
-//! | `!vouch <node> <@user:server> <master key>` | member.vouch (stroma-requests) |
-//! | `!tree [node]`, `!help` | read only |
-//! | `!secure` | opens the person's encrypted command room with Stroma's device |
-//!
-//! French keywords are accepted too (`sous`, `racine`, `depuis`); `!create` is `!new`.
+//! Every command comes from the catalog: each action has a `!command` word
+//! (and aliases) in its manifest (`actions/<namespace>/<id>/action.toml`), with
+//! the positional words it takes (`args`) and its keywords (`under <node>`):
+//! `!create project "Dupont SA" under clients~k3x9z2`, `!move <node> under <node or top>`,
+//! `!tree`, `!help`, `!help expert`. The action's full name works too, with
+//! `field=value` pairs (`!space.rename node=dupont~k3x9z2 name="Dupont SA"`).
+//! Reading is an action as well (`!view`, `!list`, `!tree`, `!help`): every
+//! command goes through the write path (`Pipeline::call`) as the person who
+//! sent it. Two commands are not actions: `!adopt` (it walks a room and its
+//! children, then calls `space.adopt` for each) and `!secure`. Answers are
+//! notices with an HTML body; rooms are linked with matrix.to.
 //!
 //! Where a command comes from decides how far it is trusted: here (an
 //! unencrypted direct message with @stroma, D13) the homeserver vouches for the
@@ -31,40 +19,19 @@
 //! the encrypted command room (stroma-requests) are checked from the person's
 //! device (rule R3). Actions listed in the model's `device:` need the latter.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use serde_json::{Map, Value, json};
-use stroma_actions::{CallOutcome, CallRequest, Catalog, Pipeline};
-use stroma_graph::actions::{
-    SPACE_ARCHIVE, SPACE_CREATE, SPACE_HYDRATE, SPACE_MOVE, SPACE_RENAME, SPACE_RESTORE,
-    SPACE_SET_KIND,
-};
-use stroma_graph::{Actor, KindName, Node, NodeKey, NodeRef, UserId};
+use stroma_actions::reads::{ACTION_LIST, SPACE_LIST, SPACE_TREE, SPACE_VIEW};
+use stroma_actions::{ActionDescriptor, CallOutcome, CallRequest, Catalog, Pipeline};
+use stroma_graph::actions::{SPACE_ADOPT, SPACE_HYDRATE};
+use stroma_graph::{Actor, KindName, NodeRef};
 
 use crate::{MatrixCtx, SyncError, adopt, describe_failure};
-
-/// Aliases and the action each one runs.
-pub const ALIASES: [(&str, &str); 11] = [
-    ("new", SPACE_CREATE),
-    ("move", SPACE_MOVE),
-    ("open", SPACE_HYDRATE),
-    ("archive", SPACE_ARCHIVE),
-    ("restore", SPACE_RESTORE),
-    ("kind", SPACE_SET_KIND),
-    ("rename", SPACE_RENAME),
-    // Actions of stroma-authz (registered in the catalog by the daemon).
-    ("grant", "role.grant"),
-    ("revoke", "role.revoke"),
-    ("visibility", "space.set_visibility"),
-    // Action of stroma-requests.
-    ("vouch", "member.vouch"),
-];
 
 /// A parsed command.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {
-    Help,
-    Tree(Option<String>),
     Call {
         action: String,
         input: Value,
@@ -80,9 +47,7 @@ pub enum Command {
     Bad(String),
 }
 
-const UNDER: [&str; 5] = ["under", "sous", "to", "vers", "in"];
-const NEW_UNDER: [&str; 3] = ["under", "sous", "dans"];
-const FROM: [&str; 2] = ["from", "depuis"];
+/// Words that mean "at the top level" for a field that may be null (`to` of a move).
 const TOP: [&str; 4] = ["top", "racine", "-", "null"];
 
 /// Splits on spaces, keeping "quoted strings" together.
@@ -112,17 +77,167 @@ pub fn tokenize(s: &str) -> Vec<String> {
     out
 }
 
-fn split_at_keyword<'a>(
-    args: &'a [String],
-    words: &[&str],
-) -> (&'a [String], Option<&'a [String]>) {
-    match args
-        .iter()
-        .position(|a| words.contains(&a.to_lowercase().as_str()))
-    {
-        Some(i) => (&args[..i], Some(&args[i + 1..])),
-        None => (args, None),
+/// How a command of `d` is written: `!create <kind> <name…> [under <parent>]`.
+pub fn usage(d: &ActionDescriptor) -> String {
+    let word = d.command.as_deref().unwrap_or(&d.name);
+    let required: Vec<&str> = d
+        .input_schema
+        .get("required")
+        .and_then(Value::as_array)
+        .map(|r| r.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
+    let mut out = format!("!{word}");
+    for a in &d.args {
+        let (f, rest) = match a.strip_suffix("...") {
+            Some(f) => (f, "…"),
+            None => (a.as_str(), ""),
+        };
+        if required.contains(&f) {
+            out.push_str(&format!(" <{f}{rest}>"));
+        } else {
+            out.push_str(&format!(" [{f}{rest}]"));
+        }
     }
+    // One keyword per field (the first one, in English).
+    let mut by_field: BTreeMap<&str, &str> = BTreeMap::new();
+    for (k, f) in &d.keywords {
+        let e = by_field.entry(f.as_str()).or_insert(k.as_str());
+        if ["under", "from"].contains(&k.as_str()) {
+            *e = k.as_str();
+        }
+    }
+    for (f, k) in by_field {
+        if required.contains(&f) {
+            out.push_str(&format!(" {k} <{f}>"));
+        } else {
+            out.push_str(&format!(" [{k} <{f}>]"));
+        }
+    }
+    out
+}
+
+/// A word typed for field `f`, as the schema wants it: `null` for "top" where null is
+/// allowed, lowercase for a choice or a role, a number or a boolean where one is expected.
+fn value_for(d: &ActionDescriptor, f: &str, word: &str) -> Value {
+    let schema = d
+        .input_schema
+        .get("properties")
+        .and_then(|p| p.get(f))
+        .cloned()
+        .unwrap_or(Value::Null);
+    let type_of = |s: &Value| -> Vec<String> {
+        match s.get("type") {
+            Some(Value::String(t)) => vec![t.clone()],
+            Some(Value::Array(a)) => a
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect(),
+            _ => Vec::new(),
+        }
+    };
+    let mut types = type_of(&schema);
+    for k in ["anyOf", "oneOf"] {
+        for alt in schema
+            .get(k)
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            types.extend(type_of(alt));
+        }
+    }
+    let lower = word.to_lowercase();
+    if types.iter().any(|t| t == "null") && TOP.contains(&lower.as_str()) {
+        return Value::Null;
+    }
+    if types.iter().any(|t| t == "boolean") && (lower == "true" || lower == "false") {
+        return Value::Bool(lower == "true");
+    }
+    if types.iter().any(|t| t == "integer")
+        && let Ok(n) = word.parse::<i64>()
+    {
+        return json!(n);
+    }
+    if schema.get("enum").is_some() || f == "role" {
+        return Value::String(lower);
+    }
+    Value::String(word.to_owned())
+}
+
+/// The input of a command of `d`: `field=value` pairs, or its positional words and keywords.
+fn input_of(d: &ActionDescriptor, args: &[String]) -> Result<Value, String> {
+    let props = d.input_schema.get("properties").and_then(Value::as_object);
+    let named = |a: &String| {
+        a.split_once('=')
+            .is_some_and(|(k, _)| props.is_some_and(|p| p.contains_key(k)))
+    };
+    if !args.is_empty() && args.iter().all(|a| a.contains('=')) {
+        return generic_input(args);
+    }
+    let mut m = Map::new();
+    let mut positional: Vec<&String> = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        let a = &args[i];
+        if let Some(f) = d.keywords.get(&a.to_lowercase()) {
+            let Some(v) = args.get(i + 1) else {
+                return Err(format!("{a} needs a value — usage: {}", usage(d)));
+            };
+            m.insert(f.clone(), value_for(d, f, v));
+            i += 2;
+            continue;
+        }
+        if named(a) {
+            let (k, v) = a.split_once('=').unwrap_or_default();
+            let v = match serde_json::from_str::<Value>(v) {
+                Ok(v @ (Value::Null | Value::Bool(_) | Value::Array(_) | Value::Object(_))) => v,
+                _ => value_for(d, k, v),
+            };
+            m.insert(k.to_owned(), v);
+        } else {
+            positional.push(a);
+        }
+        i += 1;
+    }
+    let mut rest = positional.into_iter();
+    for spec in &d.args {
+        match spec.strip_suffix("...") {
+            Some(f) => {
+                let words: Vec<String> = rest.by_ref().cloned().collect();
+                if !words.is_empty() {
+                    m.insert(f.to_owned(), value_for(d, f, &words.join(" ")));
+                }
+            }
+            None => {
+                if let Some(w) = rest.next() {
+                    m.insert(spec.clone(), value_for(d, spec, w));
+                }
+            }
+        }
+    }
+    if let Some(extra) = rest.next() {
+        return Err(format!("too many words ({extra}…) — usage: {}", usage(d)));
+    }
+    let missing: Vec<&str> = d
+        .input_schema
+        .get("required")
+        .and_then(Value::as_array)
+        .map(|r| {
+            r.iter()
+                .filter_map(Value::as_str)
+                .filter(|f| !m.contains_key(*f))
+                .collect()
+        })
+        .unwrap_or_default();
+    if !missing.is_empty() {
+        return Err(format!(
+            "usage: {} (missing {})",
+            usage(d),
+            missing.join(", ")
+        ));
+    }
+    Ok(Value::Object(m))
 }
 
 /// Parses a message; `None` when it is not a command (does not start with `!`).
@@ -132,151 +247,41 @@ pub fn parse(body: &str, catalog: &Catalog) -> Option<Command> {
     let tokens = tokenize(rest);
     let (head, args) = tokens.split_first()?;
     let head = head.to_lowercase();
-    let need = |n: usize, usage: &str| -> Result<(), Command> {
-        if args.len() < n {
-            Err(Command::Bad(format!("usage: {usage}")))
-        } else {
-            Ok(())
-        }
+    if matches!(head.as_str(), "secure" | "securise" | "sécurisé") {
+        return Some(Command::Secure);
+    }
+    let Some(name) = catalog.command(&head) else {
+        return Some(Command::Bad(format!("unknown command !{head}: try !help")));
     };
-    let cmd = match head.as_str() {
-        "help" | "aide" => Command::Help,
-        "tree" | "arbre" => Command::Tree(args.first().cloned()),
-        "secure" | "securise" | "sécurisé" => Command::Secure,
-        "new" | "nouveau" | "create" | "creer" | "créer" => {
-            if let Err(e) = need(2, "!new <kind> <name> [under <node>]") {
-                return Some(e);
-            }
-            let (name, under) = split_at_keyword(&args[1..], &NEW_UNDER);
-            let mut input = json!({ "kind": args[0], "name": name.join(" ") });
-            if let Some(p) = under.and_then(|u| u.first()) {
-                input["parent"] = json!(p);
-            }
-            Command::Call {
-                action: SPACE_CREATE.into(),
-                input,
-            }
+    let d = catalog.get(&name)?;
+    if d.name == SPACE_ADOPT && !args.iter().all(|a| a.contains('=')) {
+        // Adopting walks the room and its children: not one call.
+        if args.len() < 2 {
+            return Some(Command::Bad(format!("usage: {}", usage(&d))));
         }
-        "move" | "deplacer" | "déplacer" => {
-            if let Err(e) = need(3, "!move <node> under <node or top> [from <node>]") {
-                return Some(e);
-            }
-            let (before_from, from) = split_at_keyword(args, &FROM);
-            let (node, to) = split_at_keyword(before_from, &UNDER);
-            let (Some(node), Some(to)) = (node.first(), to.and_then(|t| t.first())) else {
-                return Some(Command::Bad(
-                    "usage: !move <node> under <node or top> [from <node>]".into(),
-                ));
-            };
-            let mut input = json!({ "node": node });
-            input["to"] = if TOP.contains(&to.to_lowercase().as_str()) {
-                Value::Null
-            } else {
-                json!(to)
-            };
-            if let Some(f) = from.and_then(|f| f.first()) {
-                input["from"] = json!(f);
-            }
-            Command::Call {
-                action: SPACE_MOVE.into(),
-                input,
-            }
-        }
-        "open" | "ouvrir" | "archive" | "archiver" | "restore" | "restaurer" => {
-            if let Err(e) = need(1, &format!("!{head} <node>")) {
-                return Some(e);
-            }
-            let action = match head.as_str() {
-                "open" | "ouvrir" => SPACE_HYDRATE,
-                "archive" | "archiver" => SPACE_ARCHIVE,
-                _ => SPACE_RESTORE,
-            };
-            Command::Call {
-                action: action.into(),
-                input: json!({ "node": args[0] }),
-            }
-        }
-        "kind" | "genre" => {
-            if let Err(e) = need(2, "!kind <node> <kind>") {
-                return Some(e);
-            }
-            Command::Call {
-                action: SPACE_SET_KIND.into(),
-                input: json!({ "node": args[0], "kind": args[1] }),
-            }
-        }
-        "rename" | "renommer" => {
-            if let Err(e) = need(2, "!rename <node> <name>") {
-                return Some(e);
-            }
-            Command::Call {
-                action: SPACE_RENAME.into(),
-                input: json!({ "node": args[0], "name": args[1..].join(" ") }),
-            }
-        }
-        "grant" | "donner" => {
-            if let Err(e) = need(3, "!grant <node> <@user:server> <role>") {
-                return Some(e);
-            }
-            Command::Call {
-                action: "role.grant".into(),
-                input: json!({ "node": args[0], "user": args[1], "role": args[2].to_lowercase() }),
-            }
-        }
-        "revoke" | "retirer" => {
-            if let Err(e) = need(2, "!revoke <node> <@user:server>") {
-                return Some(e);
-            }
-            Command::Call {
-                action: "role.revoke".into(),
-                input: json!({ "node": args[0], "user": args[1] }),
-            }
-        }
-        "visibility" | "visibilite" | "visibilité" => {
-            if let Err(e) = need(2, "!visibility <node> private|internal|public") {
-                return Some(e);
-            }
-            Command::Call {
-                action: "space.set_visibility".into(),
-                input: json!({ "node": args[0], "visibility": args[1].to_lowercase() }),
-            }
-        }
-        "vouch" | "attester" => {
-            if let Err(e) = need(3, "!vouch <node> <@user:server> <master key>") {
-                return Some(e);
-            }
-            Command::Call {
-                action: "member.vouch".into(),
-                input: json!({ "node": args[0], "user": args[1], "master_key": args[2] }),
-            }
-        }
-        "adopt" | "adopter" => {
-            if let Err(e) = need(2, "!adopt <room> <kind> [under <node>]") {
-                return Some(e);
-            }
-            let (_, under) = split_at_keyword(&args[2..], &UNDER);
-            Command::Adopt {
-                room: args[0].clone(),
-                kind: args[1].clone(),
-                under: under.and_then(|u| u.first()).cloned(),
-            }
-        }
-        name => match catalog.get(name) {
-            Some(_) => match generic_input(args) {
-                // A message stays in the room's history: secrets go through the API.
-                Ok(input) if catalog.redact(name, &input) != input => Command::Bad(format!(
-                    "!{name}: secrets are never sent in a message (they would stay in the room); set them through the API (POST /_stroma/v0/actions/{name})"
-                )),
-                Ok(input) => Command::Call {
-                    action: name.to_owned(),
-                    input,
-                },
-                Err(e) => Command::Bad(e),
-            },
-            None => Command::Bad(format!("unknown command !{name}: try !help")),
+        let under = args[2..]
+            .iter()
+            .position(|a| d.keywords.contains_key(&a.to_lowercase()))
+            .and_then(|i| args.get(i + 3))
+            .cloned();
+        return Some(Command::Adopt {
+            room: args[0].clone(),
+            kind: args[1].clone(),
+            under,
+        });
+    }
+    Some(match input_of(&d, args) {
+        // A message stays in the room's history: secrets go through the API.
+        Ok(input) if catalog.redact(&d.name, &input) != input => Command::Bad(format!(
+            "!{head}: secrets are never sent in a message (they would stay in the room); set them through the API (POST /_stroma/v1/actions/{})",
+            d.name
+        )),
+        Ok(input) => Command::Call {
+            action: d.name.clone(),
+            input,
         },
-    };
-    Some(cmd)
+        Err(e) => Command::Bad(format!("!{head}: {e}")),
+    })
 }
 
 /// `field=value` pairs; `null`, `true`, `false`, a JSON array or object
@@ -352,57 +357,180 @@ pub fn escape(s: &str) -> String {
         .replace('"', "&quot;")
 }
 
-/// The help, generated from the catalog.
-pub fn help(catalog: &Catalog) -> Reply {
-    let mut body = String::from("Stroma commands (any action: !<action> field=value …)\n");
-    let mut html = String::from(
-        "<p><b>Stroma commands</b> (any action: <code>!&lt;action&gt; field=value …</code>)</p><ul>",
-    );
-    for d in catalog.list() {
-        let alias = ALIASES
-            .iter()
-            .find(|(_, a)| *a == d.name)
-            .map(|(al, _)| format!(" (!{al})"))
-            .unwrap_or_default();
-        let required: BTreeSet<&str> = d
-            .input_schema
-            .get("required")
-            .and_then(Value::as_array)
-            .map(|r| r.iter().filter_map(Value::as_str).collect())
-            .unwrap_or_default();
-        let fields: Vec<String> = d
-            .input_schema
-            .get("properties")
-            .and_then(Value::as_object)
-            .map(|p| {
-                p.keys()
-                    .map(|k| {
-                        if required.contains(k.as_str()) {
-                            k.clone()
-                        } else {
-                            format!("[{k}]")
-                        }
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+/// `!help` from the answer of `action.list`: each action's command, how it is written and its summary.
+pub fn render_help(output: &Value) -> Reply {
+    let category = output["category"].as_str().unwrap_or("main");
+    let mut body = String::from("Stroma: what you can launch here\n");
+    let mut html = String::from("<p><b>Stroma: what you can launch here</b></p><ul>");
+    for a in output["actions"].as_array().into_iter().flatten() {
+        let name = a["name"].as_str().unwrap_or_default();
+        let word = a["command"].as_str().unwrap_or(name);
+        let args: Vec<String> = a["args"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(|s| format!("<{}>", s.replace("...", "…")))
+            .collect();
+        let summary = a["summary"].as_str().unwrap_or_default();
+        let expert = if a["category"] == "expert" {
+            " (expert)"
+        } else {
+            ""
+        };
         body.push_str(&format!(
-            "!{}{alias} {} — {}\n",
-            d.name,
-            fields.join(" "),
-            d.summary
+            "!{word} {} — {summary} [{name}]{expert}\n",
+            args.join(" ")
         ));
         html.push_str(&format!(
-            "<li><code>!{}</code>{} <code>{}</code> — {}</li>",
-            escape(&d.name),
-            escape(&alias),
-            escape(&fields.join(" ")),
-            escape(&d.summary)
+            "<li><code>!{} {}</code> — {}{} <i>{}</i></li>",
+            escape(word),
+            escape(&args.join(" ")),
+            escape(summary),
+            escape(expert),
+            escape(name)
         ));
     }
-    body.push_str("!tree [node] — the tree; !adopt <room> <kind> [under <node>] — bring an existing room in; !secure — your encrypted command room\n");
-    html.push_str("<li><code>!tree [node]</code> — the tree</li><li><code>!adopt &lt;room&gt; &lt;kind&gt; [under &lt;node&gt;]</code> — bring an existing room (and its children) in</li><li><code>!secure</code> — your encrypted command room with Stroma, where requests are checked from your device</li></ul>");
+    html.push_str("</ul>");
+    let more = if category == "main" {
+        "More: !help expert. Any action also takes field=value (!space.rename node=… name=…). !adopt <room> <kind> [under <node>] brings an existing room in; !secure opens your encrypted command room."
+    } else {
+        "Any action also takes field=value (!space.rename node=… name=…). !adopt <room> <kind> [under <node>] brings an existing room in; !secure opens your encrypted command room."
+    };
+    body.push_str(more);
+    html.push_str(&format!("<p>{}</p>", escape(more)));
     Reply { body, html }
+}
+
+fn room_link(via: &str, room: Option<&str>, name: &str) -> (String, String) {
+    match room {
+        Some(r) => (
+            format!(" https://matrix.to/#/{r}?via={via}"),
+            format!(
+                "<a href=\"https://matrix.to/#/{}?via={}\">{}</a>",
+                escape(r),
+                escape(via),
+                escape(name)
+            ),
+        ),
+        None => (String::new(), escape(name)),
+    }
+}
+
+/// The answer of a read (`space.tree`, `space.list`, `space.view`, `action.list`) as a
+/// notice; `None` for any other action.
+pub fn render_read(via: &str, action: &str, output: &Value) -> Option<Reply> {
+    match action {
+        ACTION_LIST => Some(render_help(output)),
+        SPACE_TREE | SPACE_LIST => {
+            let spaces = output["spaces"].as_array().cloned().unwrap_or_default();
+            if spaces.is_empty() {
+                return Some(Reply::text(
+                    "Nothing to show: the tree is empty, or you have no role in it yet. !create <kind> <name> creates a space.",
+                ));
+            }
+            let mut body = String::new();
+            let mut html = String::from("<ul>");
+            for s in &spaces {
+                if body.len() > TREE_BODY_BUDGET || html.len() > TREE_HTML_BUDGET {
+                    body.push_str("… (more: ask for a part, e.g. !tree <space>)\n");
+                    html.push_str(
+                        "<li>… (more: ask for a part, e.g. <code>!tree &lt;space&gt;</code>)</li>",
+                    );
+                    break;
+                }
+                let depth = usize::try_from(s["depth"].as_u64().unwrap_or(0)).unwrap_or(0);
+                let name = s["name"].as_str().unwrap_or_default();
+                let kind = s["kind"].as_str().unwrap_or_default();
+                let id = s["id"].as_str().unwrap_or_default();
+                let archived = if s["archived"] == true {
+                    " [archived]"
+                } else {
+                    ""
+                };
+                let (text_link, html_name) = room_link(via, s["room"].as_str(), name);
+                body.push_str(&format!(
+                    "{}• {name} ({kind}) {id}{archived}{text_link}\n",
+                    "  ".repeat(depth)
+                ));
+                html.push_str(&format!(
+                    "<li>{}{html_name} <i>{}</i> <code>{}</code>{archived}</li>",
+                    "&nbsp;&nbsp;".repeat(depth),
+                    escape(kind),
+                    escape(id)
+                ));
+            }
+            if output["truncated"] == true {
+                body.push_str("… (more: ask for a part, e.g. !tree <space>)\n");
+                html.push_str(
+                    "<li>… (more: ask for a part, e.g. <code>!tree &lt;space&gt;</code>)</li>",
+                );
+            }
+            html.push_str("</ul>");
+            Some(Reply { body, html })
+        }
+        SPACE_VIEW => {
+            let name = output["name"].as_str().unwrap_or_default();
+            let (text_link, html_name) = room_link(via, output["room"].as_str(), name);
+            let mut body = format!(
+                "{name} ({}) {}{}{text_link}\n",
+                output["kind"].as_str().unwrap_or_default(),
+                output["id"].as_str().unwrap_or_default(),
+                if output["archived"] == true {
+                    " [archived]"
+                } else {
+                    ""
+                }
+            );
+            let mut html = format!(
+                "<p><b>{html_name}</b> <i>{}</i> <code>{}</code></p>",
+                escape(output["kind"].as_str().unwrap_or_default()),
+                escape(output["id"].as_str().unwrap_or_default())
+            );
+            if let Some(d) = output["description"].as_str() {
+                body.push_str(&format!("{d}\n"));
+                html.push_str(&format!("<p>{}</p>", escape(d)));
+            }
+            let parents: Vec<String> = output["parents"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|p| {
+                    format!(
+                        "{} {}",
+                        p["name"].as_str().unwrap_or_default(),
+                        p["id"].as_str().unwrap_or_default()
+                    )
+                })
+                .collect();
+            if !parents.is_empty() {
+                body.push_str(&format!("under: {}\n", parents.join(", ")));
+                html.push_str(&format!("<p>under: {}</p>", escape(&parents.join(", "))));
+            }
+            let children = output["children"].as_array().cloned().unwrap_or_default();
+            if !children.is_empty() {
+                body.push_str("below:\n");
+                html.push_str("<ul>");
+                for c in &children {
+                    let n = c["name"].as_str().unwrap_or_default();
+                    body.push_str(&format!(
+                        "  • {n} ({}) {}\n",
+                        c["kind"].as_str().unwrap_or_default(),
+                        c["id"].as_str().unwrap_or_default()
+                    ));
+                    html.push_str(&format!(
+                        "<li>{} <i>{}</i> <code>{}</code></li>",
+                        escape(n),
+                        escape(c["kind"].as_str().unwrap_or_default()),
+                        escape(c["id"].as_str().unwrap_or_default())
+                    ));
+                }
+                html.push_str("</ul>");
+            }
+            Some(Reply { body, html })
+        }
+        _ => None,
+    }
 }
 
 /// Runs a command for `actor` and returns the answer.
@@ -413,20 +541,9 @@ pub async fn run(
     cmd: Command,
 ) -> Result<Reply, SyncError> {
     Ok(match cmd {
-        Command::Help => help(pipeline.catalog()),
         Command::Bad(why) => Reply::text(why),
         Command::Secure => {
             Reply::text("Requests checked from your device are not enabled on this Stroma.")
-        }
-        Command::Tree(root) => {
-            let root = match root.as_deref() {
-                None => None,
-                Some(text) => match ref_of(ctx, text).await? {
-                    Ok(r) => Some(r),
-                    Err(e) => return Ok(Reply::text(e)),
-                },
-            };
-            render_tree(ctx, &actor.user, root.as_ref(), 300).await?
         }
         Command::Call { action, input } => {
             let req = CallRequest {
@@ -435,7 +552,15 @@ pub async fn run(
                 input,
             };
             match pipeline.call(req).await {
-                Ok(CallOutcome::Done { node, changes, .. }) => {
+                Ok(CallOutcome::Done {
+                    node,
+                    changes,
+                    output,
+                    ..
+                }) => {
+                    if let Some(r) = render_read(ctx.matrix.via(), &action, &output) {
+                        return Ok(r);
+                    }
                     let id = node.map(|n| n.to_string()).unwrap_or_default();
                     let extra = if action == SPACE_HYDRATE {
                         " — its room is being created; you will be invited"
@@ -499,152 +624,23 @@ async fn ref_of(ctx: &MatrixCtx, text: &str) -> Result<Result<NodeRef, String>, 
     })
 }
 
-/// The tree (or the subtree of `root`) as text and HTML, at most `max` lines.
-pub async fn render_tree(
-    ctx: &MatrixCtx,
-    user: &UserId,
-    root: Option<&NodeRef>,
-    max: usize,
-) -> Result<Reply, SyncError> {
-    let mut tx = ctx.store.begin().await?;
-    let (tops, mut all) = match root {
-        Some(r) => {
-            let Some(res) = tx.resolve(r).await? else {
-                tx.rollback().await?;
-                return Ok(Reply::text(format!("no space {r}")));
-            };
-            let Some(top) = tx.node(&res.key).await? else {
-                tx.rollback().await?;
-                return Ok(Reply::text(format!("no space {r}")));
-            };
-            let below = tx.nodes_below(&res.key).await?;
-            (vec![top], below)
-        }
-        None => {
-            let roots = tx.roots().await?;
-            let mut below = Vec::new();
-            for r in &roots {
-                below.extend(tx.nodes_below(&r.key).await?);
-            }
-            (roots, below)
-        }
-    };
-    tx.rollback().await?;
-    all.extend(tops.iter().cloned());
-    // Only what the person may view (D25 closed by stroma-authz): a node
-    // whose parents are all hidden is shown at the top.
-    let keys: Vec<NodeKey> = all.iter().map(|n| n.key.clone()).collect();
-    let seen = ctx
-        .access
-        .visible(user, &keys)
-        .await
-        .map_err(|e| SyncError::Other(e.to_string()))?;
-    all.retain(|n| seen.contains(&n.key));
-    let by_key: BTreeMap<NodeKey, Node> = all.into_iter().map(|n| (n.key.clone(), n)).collect();
-    let tops: Vec<Node> = by_key
-        .values()
-        .filter(|n| !n.parents.iter().any(|p| by_key.contains_key(p)))
-        .cloned()
-        .collect();
-    let mut children: BTreeMap<NodeKey, Vec<&Node>> = BTreeMap::new();
-    for n in by_key.values() {
-        for p in &n.parents {
-            children.entry(p.clone()).or_default().push(n);
-        }
-    }
-    for v in children.values_mut() {
-        v.sort_by_key(|n| n.name.to_lowercase());
-    }
-    let via = ctx.matrix.via().to_owned();
-    let mut body = String::new();
-    let mut html = String::from("<ul>");
-    let mut lines = 0;
-    #[allow(clippy::too_many_arguments)]
-    fn walk(
-        n: &Node,
-        depth: usize,
-        children: &BTreeMap<NodeKey, Vec<&Node>>,
-        via: &str,
-        body: &mut String,
-        html: &mut String,
-        lines: &mut usize,
-        max: usize,
-        path: &mut Vec<NodeKey>,
-    ) {
-        if *lines >= max
-            || body.len() > TREE_BODY_BUDGET
-            || html.len() > TREE_HTML_BUDGET
-            || path.contains(&n.key)
-        {
-            return;
-        }
-        *lines += 1;
-        let archived = if n.archived { " [archived]" } else { "" };
-        let room = n.hydration.room_id();
-        body.push_str(&format!(
-            "{}• {} ({}) {}{}{}\n",
-            "  ".repeat(depth),
-            n.name,
-            n.kind,
-            n.id(),
-            archived,
-            room.map(|r| format!(" https://matrix.to/#/{r}?via={via}"))
-                .unwrap_or_default()
-        ));
-        let name = match room {
-            Some(r) => format!(
-                "<a href=\"https://matrix.to/#/{}?via={}\">{}</a>",
-                escape(r.as_str()),
-                escape(via),
-                escape(&n.name)
-            ),
-            None => escape(&n.name),
-        };
-        html.push_str(&format!(
-            "<li>{name} <i>{}</i> <code>{}</code>{}",
-            escape(n.kind.as_str()),
-            escape(&n.id().to_string()),
-            archived
-        ));
-        if let Some(cs) = children.get(&n.key) {
-            html.push_str("<ul>");
-            path.push(n.key.clone());
-            for c in cs {
-                walk(c, depth + 1, children, via, body, html, lines, max, path);
-            }
-            path.pop();
-            html.push_str("</ul>");
-        }
-        html.push_str("</li>");
-    }
-    // Live spaces first, then archived ones; by name.
-    let mut tops = tops;
-    tops.sort_by_key(|n| (n.archived, n.name.to_lowercase()));
-    for t in &tops {
-        let mut path = Vec::new();
-        walk(
-            t, 0, &children, &via, &mut body, &mut html, &mut lines, max, &mut path,
-        );
-    }
-    html.push_str("</ul>");
-    if tops.is_empty() {
-        return Ok(Reply::text(
-            "Nothing to show: the tree is empty, or you have no role in it yet. !new <kind> <name> creates a space.",
-        ));
-    }
-    if lines >= max || body.len() > TREE_BODY_BUDGET || html.len() > TREE_HTML_BUDGET {
-        body.push_str("… (more: ask for a part, e.g. !tree <space>)\n");
-        html.push_str("<p>… (more: ask for a part, e.g. <code>!tree &lt;space&gt;</code>)</p>");
-    }
-    Ok(Reply { body, html })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn catalog() -> Catalog {
-        Catalog::builtin().unwrap()
+        let c = Catalog::builtin().unwrap();
+        stroma_actions::reads::register(&c).unwrap();
+        for (n, e) in [
+            ("role.grant", "authz"),
+            ("role.revoke", "authz"),
+            ("member.vouch", "requests"),
+            ("space.set_visibility", "authz"),
+        ] {
+            c.register_socle(n, stroma_actions::ExecutorRef(e.into()))
+                .unwrap();
+        }
+        c
     }
 
     #[test]
@@ -672,7 +668,7 @@ mod tests {
 
     #[test]
     fn secrets_are_never_taken_from_a_message() {
-        let mut c = catalog();
+        let c = catalog();
         c.register(
             json!({"title": "acct.set", "type": "object",
                    "properties": {"node": {"type": "string"}, "key": {"type": "string", "writeOnly": true}},
@@ -690,14 +686,24 @@ mod tests {
     }
 
     #[test]
-    fn aliases_become_catalog_calls() {
+    fn commands_come_from_the_catalog() {
         let c = catalog();
+        let create = Some(Command::Call {
+            action: "space.create".into(),
+            input: json!({"kind": "project", "name": "Dupont SA", "parent": "clients~k3x9z2"}),
+        });
+        assert_eq!(
+            parse("!create project Dupont SA under clients~k3x9z2", &c),
+            create
+        );
+        // Former words still work.
         assert_eq!(
             parse("!new project Dupont SA under clients~k3x9z2", &c),
-            Some(Command::Call {
-                action: "space.create".into(),
-                input: json!({"kind": "project", "name": "Dupont SA", "parent": "clients~k3x9z2"})
-            })
+            create
+        );
+        assert_eq!(
+            parse("!créer project Dupont SA sous clients~k3x9z2", &c),
+            create
         );
         assert_eq!(
             parse("!move dupont~k3x9z2 sous beta~ab12cd", &c),
@@ -734,9 +740,72 @@ mod tests {
                 input: json!({"node": "acme~ab12cd", "user": "@carla:other.example", "master_key": "b64key"})
             })
         );
+        assert_eq!(
+            parse("!grant acme~ab12cd @bob:example.org Member", &c),
+            Some(Command::Call {
+                action: "role.grant".into(),
+                input: json!({"node": "acme~ab12cd", "user": "@bob:example.org", "role": "member"})
+            })
+        );
+        assert_eq!(
+            parse("!visibility acme~ab12cd PUBLIC", &c),
+            Some(Command::Call {
+                action: "space.set_visibility".into(),
+                input: json!({"node": "acme~ab12cd", "visibility": "public"})
+            })
+        );
+        assert_eq!(
+            parse("!adopt !room:example.org project under acme~ab12cd", &c),
+            Some(Command::Adopt {
+                room: "!room:example.org".into(),
+                kind: "project".into(),
+                under: Some("acme~ab12cd".into())
+            })
+        );
         assert_eq!(parse("!secure", &c), Some(Command::Secure));
         assert_eq!(parse("hello", &c), None);
         assert!(matches!(parse("!frobnicate", &c), Some(Command::Bad(_))));
+        assert!(
+            matches!(parse("!create project", &c), Some(Command::Bad(w)) if w.contains("usage: !create <kind> <name…> [under <parent>]")),
+            "{:?}",
+            parse("!create project", &c)
+        );
+        assert!(
+            matches!(parse("!archive a~k3x9z2 b~k3x9z3", &c), Some(Command::Bad(w)) if w.contains("too many"))
+        );
+    }
+
+    #[test]
+    fn reading_is_an_action() {
+        let c = catalog();
+        assert_eq!(
+            parse("!tree", &c),
+            Some(Command::Call {
+                action: "space.tree".into(),
+                input: json!({})
+            })
+        );
+        assert_eq!(
+            parse("!help expert", &c),
+            Some(Command::Call {
+                action: "action.list".into(),
+                input: json!({"category": "expert"})
+            })
+        );
+        assert_eq!(
+            parse("!view k3x9z2", &c),
+            Some(Command::Call {
+                action: "space.view".into(),
+                input: json!({"node": "k3x9z2"})
+            })
+        );
+        assert_eq!(
+            parse("!list", &c),
+            Some(Command::Call {
+                action: "space.list".into(),
+                input: json!({})
+            })
+        );
     }
 
     #[test]
@@ -752,11 +821,37 @@ mod tests {
                 input: json!({"node": "k3x9z2", "name": "Dupont SA", "keep_slug": true})
             })
         );
-        let h = help(&c);
-        for d in c.list() {
-            assert!(h.body.contains(&d.name), "{} in help", d.name);
-        }
-        assert!(h.body.contains("(!move)"));
+        assert_eq!(
+            parse("!rename k3x9z2 Dupont SA keep_slug=true", &c),
+            Some(Command::Call {
+                action: "space.rename".into(),
+                input: json!({"node": "k3x9z2", "name": "Dupont SA", "keep_slug": true})
+            })
+        );
+    }
+
+    #[test]
+    fn help_shows_the_main_actions_by_their_command() {
+        let out = json!({"category": "main", "actions": [
+            {"name": "space.create", "command": "create", "category": "main", "summary": "Create a space.", "args": ["kind", "name..."]}
+        ]});
+        let h = render_help(&out);
+        assert!(
+            h.body
+                .contains("!create <kind> <name…> — Create a space. [space.create]"),
+            "{}",
+            h.body
+        );
+        assert!(h.body.contains("!help expert"));
+        let tree = json!({"spaces": [{"id": "acme~ab12cd", "name": "Acme", "kind": "org", "depth": 0, "room": "!r:x"},
+                                      {"id": "web~cd34ef", "name": "Web", "kind": "project", "depth": 1, "room": null}]});
+        let r = render_read("example.org", "space.tree", &tree).unwrap();
+        assert!(
+            r.body
+                .contains("• Acme (org) acme~ab12cd https://matrix.to/#/!r:x?via=example.org")
+        );
+        assert!(r.body.contains("  • Web (project) web~cd34ef"));
+        assert!(render_read("example.org", "space.create", &json!({})).is_none());
     }
 
     #[test]

@@ -66,18 +66,23 @@ actions:
   member.join: {node: view}
   role.grant: {node: grant}
   role.revoke: {node: manage}
-  # Declared for the chantiers that add them (requests, approval, capabilities, MCP).
+  # Reading is an action too (stroma-15): not journaled when it goes through.
   space.view: {node: view}
   space.list: {node: view}
+  space.tree: {node: view}
   member.invite: {node: grant}
   member.invite_resend: {node: grant}
   member.invite_revoke: {node: grant}
-  member.remove: {node: manage}
   member.vouch: {node: manage}
   message.read: {node: view}
   message.write: {node: contribute}
-  capability.enable: {node: manage}
-  capability.disable: {node: manage}
+  # Formerly capability.enable / capability.disable (both names are accepted, here too).
+  action.enable: {node: manage}
+  action.disable: {node: manage}
+  # Add, replace or remove a received action (a package): the organisation's owners.
+  action.create: {node: manage}
+  action.update: {node: manage}
+  action.revoke: {node: manage}
   account.set: {node: manage}
   # Ask the holders of grant for a right (stroma-08: a widget in read-only); grants nothing by itself.
   access.request: {node: view}

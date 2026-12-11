@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: Apache-2.0
+id = "space.set_kind"
+version = 1
+command = "kind"
+aliases = ["genre"]
+category = "expert"
+summary = "Change the kind of a space. Its id, room, members and history stay; every parent must allow the new kind and the new kind must allow every child."
+executor = "builtin"
+mutates = true
+input = "input.schema.json"
+args = ["node", "kind"]
+
+# The permission asked on each input field naming a space (the model may set another one).
+[targets]
+node = "manage"

@@ -28,7 +28,7 @@ const clients  = await s.spaces.create({ name: &quot;Clients&quot;, kind: &quot;
 const dupont   = await s.spaces.create({ name: &quot;Dupont Bakery&quot;, kind: &quot;project&quot;, parent: clients.id });
 const redesign = await s.spaces.create({ name: &quot;Website redesign&quot;, kind: &quot;project&quot;, parent: dupont.id });
 const homepage = await s.spaces.create({ name: &quot;Homepage&quot;, kind: &quot;deliverable&quot;, parent: redesign.id });
-const copy     = await s.spaces.create({ name: &quot;Write copy&quot;, kind: &quot;task&quot;, parent: homepage.id });</code></pre><p>The same from Element: <code>!new task Write copy under homepage~d9rjpq</code> in the command room, or the Tree widget's <b>New space</b>.</p></section><nav class="pager" aria-label="Features"><a href="index.html"><span>Back to</span>All features</a><a class="next" href="permissions.html"><span>Next</span>Permissions that flow</a></nav></div>
+const copy     = await s.spaces.create({ name: &quot;Write copy&quot;, kind: &quot;task&quot;, parent: homepage.id });</code></pre><p>The same from Element: <code>!create task Write copy under homepage~d9rjpq</code> in the command room, or the Tree widget's <b>New space</b>.</p></section><nav class="pager" aria-label="Features"><a href="index.html"><span>Back to</span>All features</a><a class="next" href="permissions.html"><span>Next</span>Permissions that flow</a></nav></div>
 </main>
 <footer class="foot"><div class="wrap">
 <p>Stroma is open source: the server under AGPL-3.0-or-later, the SDKs under Apache-2.0. <a href="https://github.com/organyzm/stroma">organyzm/stroma</a>.</p>

@@ -74,7 +74,7 @@ function object(s: Record<string, any>, defs: Record<string, Schema>, indent: st
   return out + indent + "}";
 }
 
-/** One action of a catalog: its name and input schema (`GET /actions` or `schemas/actions/*.json`). */
+/** One action of a catalog: its name and input schema (`GET /actions` or `actions/stroma/<id>/input.schema.json`). */
 export interface CatalogAction {
   name: string;
   summary?: string;

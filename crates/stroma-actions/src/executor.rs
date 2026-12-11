@@ -22,6 +22,10 @@ pub struct ExecCall {
     pub action: String,
     pub input: Value,
     pub now_ms: i64,
+    /// Journal the call when it succeeds (false: a read whose manifest says
+    /// `journal = false`; an executor of actions that change something
+    /// always journals).
+    pub journal: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

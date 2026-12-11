@@ -62,7 +62,7 @@ async fn create(p: &Pipeline, name: &str, kind: &str, parent: Option<&NodeKey>) 
 #[test]
 fn catalog_has_every_builtin_action_with_a_schema() {
     let c = Catalog::builtin().unwrap();
-    let names: Vec<&str> = c.list().map(|d| d.name.as_str()).collect();
+    let names: Vec<String> = c.list().map(|d| d.name.clone()).collect();
     let mut expected = BUILTIN_ACTIONS.to_vec();
     expected.sort_unstable();
     assert_eq!(names, expected);

@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "SPDX-License-Identifier: Apache-2.0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "node",
+    "invitation",
+    "email"
+  ],
+  "properties": {
+    "node": {
+      "$ref": "#/$defs/nodeRef"
+    },
+    "invitation": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$",
+      "description": "The invitation (its id, in the output of member.invite)."
+    },
+    "email": {
+      "type": "string",
+      "format": "email",
+      "maxLength": 320,
+      "description": "The address the link is sent to (kept only as a fingerprint)."
+    }
+  },
+  "$defs": {
+    "nodeRef": {
+      "type": "string",
+      "description": "A node: slug~key (any current or former slug) or the key alone. The key decides.",
+      "pattern": "^([a-z0-9]+(-[a-z0-9]+)*~)?[0-9a-hjkmnp-tv-z]{4,16}$"
+    }
+  }
+}

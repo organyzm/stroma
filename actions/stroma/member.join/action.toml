@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: Apache-2.0
+id = "member.join"
+version = 1
+command = "take"
+aliases = ["prendre"]
+category = "internal"
+summary = "Take a role on a space by yourself, where the model opens an entry for it (joins:): at once (mode open) or once someone who holds the right approves (mode request). Only on a space you see by its visibility (internal or public); never the owner role."
+executor = "builtin"
+mutates = true
+input = "input.schema.json"
+args = ["node", "role"]
+
+# The permission asked on each input field naming a space (the model may set another one).
+[targets]
+node = "view"

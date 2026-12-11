@@ -160,6 +160,7 @@ impl KindCapabilities {
                     "enabled": true, "by_kind": kind.as_str(),
                 })),
                 at_ms,
+                parent_call: None,
             };
             match self.store.write(&w, &entry).await {
                 Ok(()) => {

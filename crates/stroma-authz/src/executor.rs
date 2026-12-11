@@ -30,37 +30,18 @@ pub use crate::invitations::MEMBER_INVITE;
 pub const EXECUTOR: &str = "authz";
 
 /// Schemas of the actions of this crate, embedded at build time.
-pub const AUTHZ_SCHEMAS: [(&str, &str); 5] = [
-    (
-        ROLE_GRANT,
-        include_str!("../../../schemas/actions/role.grant.json"),
-    ),
-    (
-        ROLE_REVOKE,
-        include_str!("../../../schemas/actions/role.revoke.json"),
-    ),
-    (
-        SPACE_SET_VISIBILITY,
-        include_str!("../../../schemas/actions/space.set_visibility.json"),
-    ),
-    (
-        SPACE_JOIN,
-        include_str!("../../../schemas/actions/space.join.json"),
-    ),
-    (
-        MEMBER_JOIN,
-        include_str!("../../../schemas/actions/member.join.json"),
-    ),
+pub const AUTHZ_SCHEMAS: [&str; 5] = [
+    ROLE_GRANT,
+    ROLE_REVOKE,
+    SPACE_SET_VISIBILITY,
+    SPACE_JOIN,
+    MEMBER_JOIN,
 ];
 
 /// Adds the actions of roles and visibility to a catalog.
-pub fn register(catalog: &mut Catalog) -> Result<(), CatalogError> {
-    for (name, text) in AUTHZ_SCHEMAS {
-        let schema: Value = serde_json::from_str(text).map_err(|e| CatalogError::Schema {
-            action: name.to_owned(),
-            message: e.to_string(),
-        })?;
-        catalog.register(schema, ExecutorRef(EXECUTOR.to_owned()))?;
+pub fn register(catalog: &Catalog) -> Result<(), CatalogError> {
+    for name in AUTHZ_SCHEMAS {
+        catalog.register_socle(name, ExecutorRef(EXECUTOR.to_owned()))?;
     }
     Ok(())
 }

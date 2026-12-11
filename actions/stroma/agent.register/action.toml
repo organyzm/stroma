@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: Apache-2.0
+id = "agent.register"
+version = 1
+command = "agent"
+category = "expert"
+summary = "Declare your own account an agent account (an AI agent's own Matrix account): people may then delegate actions to it. An agent never approves anything and is never asked to."
+executor = "builtin"
+mutates = true
+input = "input.schema.json"
+args = ["note..."]

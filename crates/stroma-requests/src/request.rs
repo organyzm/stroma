@@ -337,11 +337,6 @@ impl Processor {
         let (request_id, action, input) = match parsed {
             Parsed::Ignore => return None,
             Parsed::Bad(why) => return Some(simple(&msg.event_id, "bad", &why)),
-            Parsed::Read(Command::Help) => {
-                let mut a = simple(&msg.event_id, "read", "");
-                a.reply = dm_commands::help(self.pipeline.catalog());
-                return Some(a);
-            }
             Parsed::Read(Command::Secure) => {
                 return Some(simple(
                     &msg.event_id,
@@ -349,7 +344,7 @@ impl Processor {
                     "This is your encrypted command room: requests sent here are checked from your device.",
                 ));
             }
-            Parsed::Read(cmd) => return Some(self.read(msg, ev, cmd).await),
+            Parsed::Read(_) => return None,
             Parsed::Call {
                 request_id,
                 action,
@@ -493,21 +488,6 @@ impl Processor {
         }
     }
 
-    async fn read(&self, msg: &Incoming, ev: &Evidence, cmd: Command) -> Answer {
-        let actor = match self.check(msg, ev).await {
-            Ok(a) => a,
-            Err(r) => return refused(&msg.event_id, &r),
-        };
-        let reply = match dm_commands::run(&self.ctx, &self.pipeline, &actor, cmd).await {
-            Ok(r) => r,
-            Err(e) => Reply::text(format!("⛔ {e}")),
-        };
-        Answer {
-            reply,
-            response: json!({ "request_id": msg.event_id, "status": "read" }),
-        }
-    }
-
     async fn run(
         &self,
         msg: &Incoming,
@@ -553,6 +533,8 @@ impl Processor {
                 output,
             }) => {
                 let id = node.as_ref().map(ToString::to_string).unwrap_or_default();
+                // A read answers what it read (the tree, a space, the actions).
+                let read = dm_commands::render_read(self.ctx.matrix.via(), action, &output);
                 let (text, code) = if action == APPROVAL_DECIDE {
                     let held = output["call"].as_str().unwrap_or("?");
                     let what = format!(
@@ -598,7 +580,7 @@ impl Processor {
                     output
                 };
                 let a = Answer {
-                    reply: Reply::text(text),
+                    reply: read.unwrap_or_else(|| Reply::text(text)),
                     response: json!({ "request_id": request_id, "status": "done", "call_id": call_id,
                                       "node": id, "output": output }),
                 };
@@ -621,6 +603,7 @@ impl Processor {
                     CallError::Refused(_) => "refused_by_model",
                     CallError::Denied(_) => "denied",
                     CallError::UnknownAction(_) | CallError::InvalidInput(_) => "invalid",
+                    CallError::Unavailable(_) => "unavailable",
                     CallError::NotFound(_) => "not_found",
                     CallError::KindNotOffered { .. } => "kind",
                     CallError::Rule(_) => "rule",
@@ -640,6 +623,16 @@ impl Processor {
                 )
             }
         };
+        let quiet = status == "done"
+            && self
+                .pipeline
+                .catalog()
+                .get(action)
+                .is_some_and(|d| !d.journal);
+        if quiet {
+            // A read leaves no line in the space's room (nor in the journal).
+            return answer;
+        }
         let node = self.concerned(&msg.sender, &input, node).await;
         self.journal_line(
             node,

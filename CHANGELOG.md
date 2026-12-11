@@ -5,6 +5,15 @@ may change formats, always with a migration and a note here.
 
 ## Unreleased
 
+- **Everything is an action** (stroma-15): every action is a folder `actions/<namespace>/<id>/` (`action.toml`, its input
+  schema, a static widget), Stroma's own in `actions/stroma/`; each has a `!command` (unique: `!create`, `!move`,
+  `!grant`…), a category (main: `!help`; expert: `!help expert`; internal), its dependencies. Reading is an action
+  (`!view`, `!list`, `!tree`, `!help`), not journaled when it goes through. Actions made of actions (executor
+  `actions`, each step checked for who launched it, journaled under it). `action.create`/`action.update`/`action.revoke`
+  add an action from a package (`POST /_stroma/v1/action-packages`; no code runs from a package), served by a capability
+  or made of other actions; its widget on `[widgets] origin`. `capability.enable`/`disable` are now `action.enable`/
+  `disable` (the former names still work). `capability.toml` may give its actions `command`, `aliases`, `args`,
+  `category`. Migration `0019_received_actions`. See `docs/actions.md`.
 - **API**: `POST /_stroma/v1/can` `{checks: [{permission, node}]}`: several checks for the signed-in person in one
   request (at most 100, the answers in order; a space unknown or hidden answers `code: not_found`); SDK `canMany`
   (D121: one `GET /can` per gesture ran a small deployment's database pool dry).

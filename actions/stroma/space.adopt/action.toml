@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: Apache-2.0
+id = "space.adopt"
+version = 1
+command = "adopt"
+aliases = ["adopter"]
+category = "expert"
+summary = "Adopt an existing Matrix room (where @stroma was invited) as a new space under a parent, or at the top level. The room keeps its ID and its own power levels; its structure is shared with its administrators and reconciled."
+executor = "builtin"
+mutates = true
+input = "input.schema.json"
+args = ["room", "kind"]
+keywords = { "under" = "parent", "sous" = "parent" }
+
+# The permission asked on each input field naming a space (the model may set another one).
+[targets]
+parent = "contribute"

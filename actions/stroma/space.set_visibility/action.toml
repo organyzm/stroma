@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: Apache-2.0
+id = "space.set_visibility"
+version = 1
+command = "visibility"
+aliases = ["visibilite", "visibilité"]
+category = "expert"
+summary = "Who sees a space and everything below it besides the people with a role: private (nobody else), internal (the members of its root), public (every signed-in person)."
+executor = "builtin"
+mutates = true
+input = "input.schema.json"
+args = ["node", "visibility"]
+
+# The permission asked on each input field naming a space (the model may set another one).
+[targets]
+node = "manage"

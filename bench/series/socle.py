@@ -218,7 +218,8 @@ def main():
         sk, ok_ = alice.call("space.set_kind", {"node": later, "kind": "circle"})
         circle_echo = b.wait_for(lambda: installed(circle, "echo") == 1, 30, 1)
         later_echo = b.wait_for(lambda: installed(later, "echo") == 1, 30, 1)
-        by_kind = b.sql("SELECT count(*) FROM action_calls WHERE action = 'capability.enable' AND output->>'by_kind' = "
+        by_kind = b.sql("SELECT count(*) FROM action_calls WHERE action IN ('action.enable', 'capability.enable') "
+                        "AND output->>'by_kind' = "
                         "'circle' AND input->>'node' IN (%s, %s)" % (b.q(key(circle)), b.q(key(later))))
         check("S14", "capabilities of a kind: Circle got echo at its creation, Later when it became a circle (journaled "
               "by_kind); Web (team, none listed) has none",

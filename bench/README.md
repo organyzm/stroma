@@ -211,7 +211,7 @@ archive reaches echo as a signed webhook; **C18** the secret nowhere (journal, h
 for his device (202); from his device on Dupont, where he may not manage, refused (no elevation).
 Result in `<home>/state/capabilities-last.json`; the last line is `RESUME CAPABILITIES: n/m ok`.
 
-For people testing by hand: Alice enables mail on a space through the API (`capability.enable` with `account.smtp_url =
+For people testing by hand: Alice enables mail on a space through the API (`action.enable` with `account.smtp_url =
 smtp://stroma-bench-mailpit:1025`, the bench's Mailpit by its own name); Bob writes `!mail.send node=<space> to=client@example.com subject="Hello"`; Alice approves in her encrypted
 command room; the e-mail shows in Mailpit (ssh tunnel to its loopback port).
 

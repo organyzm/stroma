@@ -109,14 +109,25 @@ impl Sessions {
 
     /// Whether the session may call `action` (always, unless bounded).
     pub fn allows(&self, token: &str, action: &str) -> bool {
+        // An action renamed answers to both names (capability.enable, action.enable).
+        let mut names = vec![action];
+        for (former, now) in stroma_actions::RENAMED {
+            if action == former {
+                names.push(now);
+            } else if action == now {
+                names.push(former);
+            }
+        }
         let m = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         m.get(token).is_some_and(|s| match &s.scope {
             None => true,
-            Some(list) => list.iter().any(|p| match p.strip_suffix(".*") {
-                Some(prefix) => action
-                    .strip_prefix(prefix)
-                    .is_some_and(|r| r.starts_with('.')),
-                None => p == action,
+            Some(list) => list.iter().any(|p| {
+                names.iter().any(|action| match p.strip_suffix(".*") {
+                    Some(prefix) => action
+                        .strip_prefix(prefix)
+                        .is_some_and(|r| r.starts_with('.')),
+                    None => p == action,
+                })
             }),
         })
     }

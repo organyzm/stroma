@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "SPDX-License-Identifier: Apache-2.0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "node",
+    "capability"
+  ],
+  "properties": {
+    "node": {
+      "$ref": "#/$defs/nodeRef"
+    },
+    "capability": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,39}$",
+      "description": "The capability's name (its manifest)."
+    },
+    "instance": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_-]{0,39}$",
+      "description": "Which installation (default: \"default\"); several may live side by side."
+    },
+    "settings": {
+      "type": "object",
+      "description": "Settings that are not secret (readable), sent with every call."
+    },
+    "account": {
+      "type": "object",
+      "writeOnly": true,
+      "description": "The account's fields (the manifest's [secrets]): sealed, sent to the capability at call time, never readable back nor journaled.",
+      "additionalProperties": {
+        "type": "string",
+        "maxLength": 4096
+      },
+      "maxProperties": 32
+    }
+  },
+  "$defs": {
+    "nodeRef": {
+      "type": "string",
+      "description": "A node: slug~key (any current or former slug) or the key alone. The key decides.",
+      "pattern": "^([a-z0-9]+(-[a-z0-9]+)*~)?[0-9a-hjkmnp-tv-z]{4,16}$"
+    }
+  }
+}

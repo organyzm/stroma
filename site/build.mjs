@@ -64,7 +64,7 @@ const dupont   = await s.spaces.create({ name: "Dupont Bakery", kind: "project",
 const redesign = await s.spaces.create({ name: "Website redesign", kind: "project", parent: dupont.id });
 const homepage = await s.spaces.create({ name: "Homepage", kind: "deliverable", parent: redesign.id });
 const copy     = await s.spaces.create({ name: "Write copy", kind: "task", parent: homepage.id });
-`) + "<p>The same from Element: <code>!new task Write copy under " + ID.homepage + "</code> in the command room, or the " +
+`) + "<p>The same from Element: <code>!create task Write copy under " + ID.homepage + "</code> in the command room, or the " +
       "Tree widget's <b>New space</b>.</p>"),
     ],
   },

@@ -4,7 +4,7 @@
 name = "mail"
 version = 1
 summary = "Send e-mails from a shared mailbox (SMTP), set on a space and inherited below it."
-# One account per space: an owner sets it with capability.enable (or account.set); spaces below use it.
+# One account per space: an owner sets it with action.enable (or account.set); spaces below use it.
 account = "space"
 
 [secrets]

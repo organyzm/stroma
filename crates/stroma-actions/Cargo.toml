@@ -19,7 +19,9 @@ boon.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+toml.workspace = true
 tracing.workspace = true
+zip.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]

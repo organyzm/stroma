@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: Apache-2.0
+id = "action.revoke"
+version = 1
+command = "revoke-action"
+aliases = ["retirer-action"]
+category = "expert"
+summary = "Remove an action added before. Actions that depend on it become unavailable (the preview lists them). Stroma's own actions cannot be removed."
+executor = "builtin"
+mutates = true
+input = "input.schema.json"
+args = ["node", "action"]
+approval = { by = "manage", when = "agent" }
+
+[targets]
+node = "manage"

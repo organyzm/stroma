@@ -271,8 +271,8 @@ async fn scoped_model_tests_on_postgres_and_openfga() {
 }
 
 fn pipeline(a: &Arc<Authz>, s: &Stores) -> Pipeline {
-    let mut catalog = Catalog::builtin().unwrap();
-    stroma_authz::executor::register(&mut catalog).unwrap();
+    let catalog = Catalog::builtin().unwrap();
+    stroma_authz::executor::register(&catalog).unwrap();
     Pipeline::builder(
         catalog,
         s.graph.clone(),

@@ -591,6 +591,9 @@ impl Model {
         if let Some(s) = self.approvals.get(action) {
             return Some(s);
         }
+        if let Some(s) = stroma_actions::former_names(action).find_map(|f| self.approvals.get(f)) {
+            return Some(s);
+        }
         self.approvals
             .iter()
             .filter_map(|(p, s)| {
@@ -607,6 +610,10 @@ impl Model {
         self.actions
             .get(action)
             .and_then(|t| t.get(target_role))
+            .or_else(|| {
+                stroma_actions::former_names(action)
+                    .find_map(|f| self.actions.get(f).and_then(|t| t.get(target_role)))
+            })
             .map(String::as_str)
     }
 

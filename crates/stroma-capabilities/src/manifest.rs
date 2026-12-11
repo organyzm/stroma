@@ -133,6 +133,17 @@ struct RawAction {
     /// `journal` (default) or `private`: the output goes to the caller only.
     #[serde(default)]
     output: Option<String>,
+    /// Its `!command` in a command room (stroma-15); none: `!<capability>.<action>` only.
+    #[serde(default)]
+    command: Option<String>,
+    #[serde(default)]
+    aliases: Vec<String>,
+    /// `main` (default), `expert` or `internal`.
+    #[serde(default)]
+    category: Option<String>,
+    /// Positional words of its command.
+    #[serde(default)]
+    args: Vec<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -493,11 +504,38 @@ fn action_schema(
     for (f, p) in &node_fields {
         targets.push(json!({ "role": f, "field": f, "permission": p }));
     }
+    let category = a.category.as_deref().unwrap_or("main");
+    if stroma_actions::Category::parse(category).is_none() {
+        return Err(format!("category {category}: main, expert or internal"));
+    }
+    for c in a.command.iter().chain(a.aliases.iter()) {
+        if !stroma_actions::manifest::valid_command(c) {
+            return Err(format!("command {c}: lowercase letters, digits, - and _"));
+        }
+    }
+    for f in &a.args {
+        if !props.contains_key(f.trim_end_matches("...")) {
+            return Err(format!("args: {f} is not an input field"));
+        }
+    }
+    let service = full.split('.').next().unwrap_or_default();
     let mut meta = json!({
         "version": a.version,
         "mutates": a.mutates,
         "targets": targets,
+        "category": category,
+        "executor": "http",
+        "service": service,
     });
+    if let Some(c) = &a.command {
+        meta["command"] = json!(c);
+    }
+    if !a.aliases.is_empty() {
+        meta["aliases"] = json!(a.aliases);
+    }
+    if !a.args.is_empty() {
+        meta["args"] = json!(a.args);
+    }
     if private_output {
         meta["output"] = json!("private");
     }
@@ -552,7 +590,7 @@ text = "string?"
         let a = &m.actions["mail.send"];
         assert_eq!(a.requires, "contribute");
         assert_eq!(a.approval.as_ref().unwrap().by, "manage");
-        let mut c = Catalog::empty();
+        let c = Catalog::empty();
         c.register(a.schema.clone(), ExecutorRef("mail".into()))
             .unwrap();
         let d = c.get("mail.send").unwrap();
@@ -607,7 +645,7 @@ item = "string"
         let mv = &m.actions["memory.move"];
         assert_eq!(mv.node_fields, ["also", "to"]);
         assert!(!mv.private_output && m.actions["memory.read"].private_output);
-        let mut c = Catalog::empty();
+        let c = Catalog::empty();
         c.register(mv.schema.clone(), ExecutorRef("memory".into()))
             .unwrap();
         c.register(

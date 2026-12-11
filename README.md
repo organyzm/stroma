@@ -308,7 +308,7 @@ actions:                 # the permission asked on each node an action names
   space.archive:  {node: manage}
   role.grant:     {node: grant}
   message.write:  {node: contribute}
-  capability.enable: {node: manage}
+  action.enable: {node: manage}
   account.set:    {node: manage}
   delegate:       {node: delegate}
   # …
@@ -364,6 +364,10 @@ flows, agents and widgets: [introduction and concepts](docs/introduction.md).
 ## Interfaces
 
 - **HTTP API**: `/_stroma/v1` ([API](docs/api.md), [OpenAPI](docs/openapi-v1.json)): spaces (the tree in pages, search, resolve id), `can`, the catalog and the generic call of any action, previews, approvals, one's journal, capabilities and accounts. People authenticate with a Matrix OpenID token, checked with their own homeserver.
+- **Actions**: every action is a folder (`actions/stroma/<id>/`: `action.toml` and its input), with its `!command`
+  (`!create`, `!move`, `!grant`…; `!help` lists the main ones, `!help expert` the others). Reading is an action too
+  (`!view`, `!list`, `!tree`). Add your own as a package (`action.create`: made of other actions, or served by a
+  capability; no code runs from a package) ([actions](docs/actions.md)).
 - **Matrix**: any client can launch and approve actions from its command room, and follow them in a space's room. State events use the `me.organyzm.stroma.*` namespace (kept in 0.1; it may be renamed once before 1.0, with a migration).
 - **SDK**: [`@matrix-stroma/sdk`](sdk) (TypeScript), to build front ends and scripts (typed calls, generated from the OpenAPI description and the action schemas) and to serve capabilities (`capability()`, `serve()`). Requests that need the person's own device go through their Matrix client (`commandRoom`).
 - **Command line**: `stroma`: `init`, `nodes`, `search`, `grant`, `can`, `enable`, `approvals`, `calls`, `call <any action>`, and next to the daemon `install` (a capability's manifest) and `rebuild` (what Postgres derives).
@@ -376,7 +380,7 @@ flows, agents and widgets: [introduction and concepts](docs/introduction.md).
 
 - Stroma is a Matrix **application service** (`@stroma`, exclusive namespace `@stroma_*`): it works with any homeserver that supports them. No fork, no patch, no homeserver module.
 - **Postgres is the source of truth**: the tree, roles and a table of ancestors. Matrix is a projection: `@stroma` writes Stroma's own structure state events and copies `m.space.child` / `m.space.parent` so Element shows the tree; a reconciler corrects any drift. Rooms are created by `@stroma` (so no human holds the creator's unlimited power) or adopted from existing rooms.
-- **One write path**: every action, built-in or capability, goes through the same pipeline: catalog → input schema → kinds → authorization → gate (allow, deny or hold for approval) → executor → log and change feed.
+- **One write path**: every action, Stroma's own, a capability's or one added as a package, goes through the same pipeline: catalog → input schema → kinds → authorization → gate (allow, deny or hold for approval) → executor → log and change feed.
 - Permissions are evaluated from your model on the ancestors table; OpenFGA can evaluate the model instead. Matrix room membership is kept in sync with them, and only `@stroma` can change the structure (power levels).
 - Stroma reads only the messages addressed to it, in command rooms. Encrypted discussions work unchanged; the structure lives in state events, which are never encrypted.
 - Transactions from the homeserver are idempotent: a replayed transaction does nothing twice.

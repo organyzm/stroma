@@ -306,14 +306,14 @@ def main():
             listed = [a.get("name") for a in acts.get("actions", [])]
             state["tools"] = names
             check("M5", "tools/list follows the delegation: tickets_open, space_create, role_grant listed; access_request "
-                  "(not delegated), account_*, capability_enable, approval_decide, member_vouch, delegation_* absent; "
+                  "(not delegated), account_*, action_enable (formerly capability_enable), approval_decide, member_vouch, delegation_* absent; "
                   "list_actions has neither account.* nor approval.decide",
                   all(n in names for n in ("tickets_open", "space_create", "role_grant", "call_action", "get_call"))
-                  and not any(n in names for n in ("access_request", "account_set", "account_connect", "capability_enable",
+                  and not any(n in names for n in ("access_request", "account_set", "account_connect", "action_enable", "capability_enable",
                                                    "approval_decide", "member_vouch", "delegation_grant",
                                                    "delegation_revoke", "agent_register"))
                   and "tickets.open" in listed and not any(a.startswith("account.") for a in listed)
-                  and "approval.decide" not in listed and "capability.enable" not in listed,
+                  and "approval.decide" not in listed and "action.enable" not in listed and "capability.enable" not in listed,
                   {"tools": names, "actions": listed})
             r, err, raw = agent.call("tickets_open", {"node": website, "title": "Ticket %s" % RUN})
             state["ticket"] = r

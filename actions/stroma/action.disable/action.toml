@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: Apache-2.0
+id = "action.disable"
+former_ids = ["capability.disable"]
+version = 1
+command = "disable"
+aliases = ["desactiver", "désactiver"]
+category = "expert"
+summary = "Disable a capability on a space and everything below, even if a space above enables it."
+executor = "builtin"
+mutates = true
+input = "input.schema.json"
+args = ["node", "capability"]
+
+# The permission asked on each input field naming a space (the model may set another one).
+[targets]
+node = "manage"

@@ -204,6 +204,7 @@ impl Executor for HttpExecutor {
             .registry
             .of_action(&call.action)
             .ok_or_else(|| ExecError::Unsupported(call.action.clone()))?;
+        let (s, decl) = (&s, &decl);
         let cap = s.manifest.name.clone();
         let node = node_of(self.graph.as_ref(), &call.input).await?;
         let node_id = NodeId::new(node.slug.clone(), node.key.clone());

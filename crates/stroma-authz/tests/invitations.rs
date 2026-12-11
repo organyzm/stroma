@@ -73,9 +73,9 @@ fn setup(s: &Stores, shared: bool) -> (Arc<Authz>, Pipeline, Arc<FakeMailer>) {
     let mailer = Arc::new(FakeMailer::default());
     let slot: Arc<OnceLock<Arc<dyn Mailer>>> = Arc::new(OnceLock::new());
     let _ = slot.set(mailer.clone());
-    let mut catalog = Catalog::builtin().unwrap();
-    stroma_authz::executor::register(&mut catalog).unwrap();
-    invitations::register(&mut catalog).unwrap();
+    let catalog = Catalog::builtin().unwrap();
+    stroma_authz::executor::register(&catalog).unwrap();
+    invitations::register(&catalog).unwrap();
     let p = Pipeline::builder(
         catalog,
         s.graph.clone(),

@@ -122,7 +122,7 @@ def main():
         mail = names.get("mail", {})
         check("C1", "manifests loaded: mail.send and echo.whoami/echo.child in the one catalog (target node, the permission "
               "required); mail: space account, approval by manage; echo: user account by OAuth",
-              s == 200 and "mail.send" in acts and "echo.child" in acts and "capability.enable" in acts
+              s == 200 and "mail.send" in acts and "echo.child" in acts and "action.enable" in acts
               and acts["mail.send"]["input_schema"]["x-stroma"]["targets"][0]["permission"] == "contribute"
               and mail.get("account") == "space" and mail.get("actions", [{}])[0].get("approval", {}).get("by") == "manage"
               and names.get("echo", {}).get("account") == "user" and names.get("echo", {}).get("oauth"),
@@ -312,7 +312,8 @@ def main():
         in_calls = count("SELECT count(*) FROM action_calls WHERE input::text LIKE %s OR coalesce(output::text, '') LIKE %s "
                          "OR coalesce(reason, '') LIKE %s" % (pat, pat, pat))
         in_held = count("SELECT count(*) FROM held_calls WHERE input::text LIKE %s" % pat)
-        redacted = count("SELECT count(*) FROM action_calls WHERE action = 'capability.enable' AND input->>'account' = '[secret]' "
+        redacted = count("SELECT count(*) FROM action_calls WHERE action IN ('action.enable', 'capability.enable') "
+                         "AND input->>'account' = '[secret]' "
                          "AND input->>'node' IN (%s, %s)" % (b.q(clients), b.q(dupont)))
         sealed = count("SELECT count(*) FROM capability_secrets WHERE capability = 'mail' AND position(convert_to(%s, 'UTF8') in "
                        "sealed) > 0" % b.q(SECRET))

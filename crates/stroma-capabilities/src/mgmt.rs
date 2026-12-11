@@ -25,38 +25,24 @@ use crate::store::{CapStore, CapWrite, Install, SealedAccount, SecretScope};
 
 /// Name of this executor.
 pub const EXECUTOR: &str = "capabilities";
-pub const CAPABILITY_ENABLE: &str = "capability.enable";
-pub const CAPABILITY_DISABLE: &str = "capability.disable";
+/// `action.enable` (formerly `capability.enable`, still accepted).
+pub const CAPABILITY_ENABLE: &str = "action.enable";
+/// `action.disable` (formerly `capability.disable`, still accepted).
+pub const CAPABILITY_DISABLE: &str = "action.disable";
 pub const ACCOUNT_SET: &str = "account.set";
 pub const ACCOUNT_CONNECT: &str = "account.connect";
 
-pub const SCHEMAS: [(&str, &str); 4] = [
-    (
-        CAPABILITY_ENABLE,
-        include_str!("../../../schemas/actions/capability.enable.json"),
-    ),
-    (
-        CAPABILITY_DISABLE,
-        include_str!("../../../schemas/actions/capability.disable.json"),
-    ),
-    (
-        ACCOUNT_SET,
-        include_str!("../../../schemas/actions/account.set.json"),
-    ),
-    (
-        ACCOUNT_CONNECT,
-        include_str!("../../../schemas/actions/account.connect.json"),
-    ),
+pub const SCHEMAS: [&str; 4] = [
+    CAPABILITY_ENABLE,
+    CAPABILITY_DISABLE,
+    ACCOUNT_SET,
+    ACCOUNT_CONNECT,
 ];
 
 /// Adds the actions of this executor to a catalog.
-pub fn register(catalog: &mut Catalog) -> Result<(), CatalogError> {
-    for (name, text) in SCHEMAS {
-        let schema: Value = serde_json::from_str(text).map_err(|e| CatalogError::Schema {
-            action: name.to_owned(),
-            message: e.to_string(),
-        })?;
-        catalog.register(schema, ExecutorRef(EXECUTOR.to_owned()))?;
+pub fn register(catalog: &Catalog) -> Result<(), CatalogError> {
+    for name in SCHEMAS {
+        catalog.register_socle(name, ExecutorRef(EXECUTOR.to_owned()))?;
     }
     Ok(())
 }

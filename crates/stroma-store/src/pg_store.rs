@@ -20,7 +20,8 @@ use crate::{ancestors, db_err, decode_err, locks, outbox};
 /// The columns of a journaled call, read by [`row_to_journal`].
 macro_rules! call_select {
     () => {
-        "SELECT call_id, action, actor, actor_kind, input, status, reason, output, at_ms, actor_proof, actor_agent
+        "SELECT call_id, action, actor, actor_kind, input, status, reason, output, at_ms, actor_proof, actor_agent,
+                parent_call
            FROM action_calls"
     };
 }
@@ -516,8 +517,8 @@ impl GraphTx for PgTx {
     async fn journal(&mut self, entry: &JournalEntry) -> Result<(), StoreError> {
         sqlx::query(
             "INSERT INTO action_calls (call_id, action, actor, actor_kind, input, status, reason, output, at_ms,
-               actor_proof, actor_agent)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+               actor_proof, actor_agent, parent_call)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
              ON CONFLICT (call_id) DO UPDATE SET status = EXCLUDED.status, reason = EXCLUDED.reason,
                output = EXCLUDED.output, updated_at = now()",
         )
@@ -536,6 +537,7 @@ impl GraphTx for PgTx {
             serde_json::to_value(&entry.actor.proof).ok()
         })
         .bind(entry.actor.agent.as_ref().map(UserId::as_str))
+        .bind(entry.parent_call.as_deref())
         .execute(self.conn())
         .await
         .map_err(db_err)?;
@@ -841,5 +843,6 @@ fn row_to_journal(r: &PgRow) -> Result<JournalEntry, StoreError> {
         reason: r.try_get("reason").map_err(db_err)?,
         output: r.try_get("output").map_err(db_err)?,
         at_ms: r.try_get("at_ms").map_err(db_err)?,
+        parent_call: r.try_get("parent_call").map_err(db_err)?,
     })
 }

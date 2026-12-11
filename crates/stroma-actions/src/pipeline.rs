@@ -19,13 +19,15 @@ use stroma_graph::preview::{GatePreview, Preview, StructurePreview};
 use stroma_graph::{Actor, ChangeEvent, IdentityTrust, NodeId, NodeKey, NodeRef, RuleViolation};
 
 use crate::catalog::Catalog;
-use crate::descriptor::{ActionDescriptor, ExecutorRef};
+use crate::descriptor::{ActionDescriptor, ExecutorKind, ExecutorRef};
 use crate::executor::{BuiltinExecutor, ExecCall, ExecError, ExecMode, Executor};
 use crate::held::{self as core_held, CORE_EXECUTOR};
 use crate::journal;
+use crate::manifest::MAX_DEPTH;
 use crate::ports::access::Access;
 use crate::ports::authorizer::{Authorizer, AuthzDecision, AuthzRequest, AuthzTarget};
 use crate::ports::gate::{Gate, GateDecision, GateRequest, Hold, OpenGate};
+use crate::reads::{self, READS_EXECUTOR, ReadExecutor};
 
 /// A call, as an entry hands it over (the actor already authenticated).
 #[derive(Debug, Clone, PartialEq)]
@@ -84,6 +86,9 @@ pub enum CallError {
     KindNotOffered { action: String, kind: String },
     #[error("refused: {0}")]
     Refused(String),
+    /// An action it depends on was revoked.
+    #[error("unavailable: {0}")]
+    Unavailable(String),
     #[error("denied: {0}")]
     Denied(String),
     #[error(transparent)]
@@ -101,7 +106,8 @@ impl CallError {
             Self::UnknownAction(_)
             | Self::InvalidInput(_)
             | Self::NotFound(_)
-            | Self::KindNotOffered { .. } => CallStatus::Rejected,
+            | Self::KindNotOffered { .. }
+            | Self::Unavailable(_) => CallStatus::Rejected,
             Self::Refused(_) => CallStatus::Refused,
             Self::Denied(_) => CallStatus::Denied,
             Self::Rule(_) | Self::Store(_) | Self::Executor(_) => CallStatus::Failed,
@@ -172,7 +178,7 @@ pub struct Pipeline {
 /// Builds a [`Pipeline`]. The Authorizer has no default: it must be chosen.
 #[derive(Debug)]
 pub struct PipelineBuilder {
-    catalog: Catalog,
+    catalog: Arc<Catalog>,
     store: Arc<dyn GraphStore>,
     authorizer: Option<Arc<dyn Authorizer>>,
     gate: Arc<dyn Gate>,
@@ -192,6 +198,11 @@ pub enum BuildError {
 }
 
 impl PipelineBuilder {
+    /// The catalog the pipeline will run, shared (executors that change it: received actions).
+    pub fn catalog_handle(&self) -> Arc<Catalog> {
+        self.catalog.clone()
+    }
+
     pub fn authorizer(mut self, a: Arc<dyn Authorizer>) -> Self {
         self.authorizer = Some(a);
         self
@@ -235,8 +246,21 @@ impl PipelineBuilder {
 
     pub fn build(self) -> Result<Pipeline, BuildError> {
         let authorizer = self.authorizer.ok_or(BuildError::NoAuthorizer)?;
-        for d in self.catalog.list() {
-            if d.executor.0 != CORE_EXECUTOR && !self.executors.contains_key(&d.executor) {
+        let catalog = self.catalog;
+        let mut executors = self.executors;
+        executors.insert(
+            ExecutorRef(READS_EXECUTOR.to_owned()),
+            Arc::new(ReadExecutor::new(
+                self.store.clone(),
+                catalog.clone(),
+                self.access.clone(),
+            )),
+        );
+        for d in catalog.list() {
+            if d.executor.0 != CORE_EXECUTOR
+                && d.kind != ExecutorKind::Actions
+                && !executors.contains_key(&d.executor)
+            {
                 return Err(BuildError::MissingExecutor {
                     action: d.name.clone(),
                     executor: d.executor.0.clone(),
@@ -244,12 +268,12 @@ impl PipelineBuilder {
             }
         }
         Ok(Pipeline {
-            catalog: Arc::new(self.catalog),
+            catalog,
             store: self.store,
             authorizer,
             gate: self.gate,
             impacts: self.impacts,
-            executors: self.executors,
+            executors,
             access: self.access,
             clock: self.clock,
             decision_identity: self.decision_identity,
@@ -269,12 +293,16 @@ impl Pipeline {
     /// (`approval.decide`, the decision on a held call) is added to the
     /// catalog.
     pub fn builder(
-        mut catalog: Catalog,
+        catalog: impl Into<Arc<Catalog>>,
         store: Arc<dyn GraphStore>,
         kinds: Arc<dyn KindSource>,
     ) -> PipelineBuilder {
-        if let Err(e) = core_held::register(&mut catalog) {
+        let catalog: Arc<Catalog> = catalog.into();
+        if let Err(e) = core_held::register(&catalog) {
             tracing::error!(error = %e, "the core's actions are not in the catalog");
+        }
+        if let Err(e) = reads::register(&catalog) {
+            tracing::error!(error = %e, "the reads are not in the catalog");
         }
         let mut executors: HashMap<ExecutorRef, Arc<dyn Executor>> = HashMap::new();
         executors.insert(
@@ -298,16 +326,34 @@ impl Pipeline {
         &self.catalog
     }
 
-    /// Runs one call through the whole path. Every call is journaled.
+    /// The catalog, shared (it changes while Stroma runs: received actions).
+    pub fn catalog_handle(&self) -> Arc<Catalog> {
+        self.catalog.clone()
+    }
+
+    /// Runs one call through the whole path. Every call is journaled (a read
+    /// whose manifest says `journal = false` only when it does not go through).
     pub async fn call(&self, req: CallRequest) -> Result<CallOutcome, CallFailure> {
+        self.call_in(req, None, 0).await
+    }
+
+    /// A call, from a composed action (`parent`) at `depth`.
+    pub(crate) async fn call_in(
+        &self,
+        req: CallRequest,
+        parent: Option<String>,
+        depth: usize,
+    ) -> Result<CallOutcome, CallFailure> {
         let req = self.canonical(req).await;
         let call_id = uuid::Uuid::now_v7().to_string();
         let now = self.clock.now_ms();
-        match self.run(&req, &call_id, now).await {
+        let ctx = CallCtx { parent, depth };
+        match self.run(&req, &call_id, now, &ctx).await {
             Ok(outcome) => Ok(outcome),
             Err(error) => {
                 let logged = self.catalog.redact(&req.action, &req.input);
                 let mut e = journal::entry(&call_id, &req.action, &req.actor, &logged, now);
+                e.parent_call = ctx.parent.clone();
                 e.status = error.status();
                 e.reason = Some(error.to_string());
                 if let Err(je) = journal::record(self.store.as_ref(), &e).await {
@@ -323,8 +369,15 @@ impl Pipeline {
         req: &CallRequest,
         call_id: &str,
         now: i64,
+        ctx: &CallCtx,
     ) -> Result<CallOutcome, CallError> {
+        if ctx.depth > MAX_DEPTH {
+            return Err(CallError::Refused(format!(
+                "composed actions nest deeper than {MAX_DEPTH} levels"
+            )));
+        }
         let desc = self.admit(req).await?;
+        let desc = desc.as_ref();
         let (targets, proposed) = self.authorize(desc, req).await?;
         let gate = self
             .gate
@@ -337,7 +390,8 @@ impl Pipeline {
             })
             .await;
         let logged = self.catalog.redact(&req.action, &req.input);
-        let entry = journal::entry(call_id, &req.action, &req.actor, &logged, now);
+        let mut entry = journal::entry(call_id, &req.action, &req.actor, &logged, now);
+        entry.parent_call = ctx.parent.clone();
         let gate = self_hold(gate, proposed.as_ref(), &targets);
         match gate {
             GateDecision::Allow => {}
@@ -363,13 +417,19 @@ impl Pipeline {
         if desc.executor.0 == CORE_EXECUTOR {
             return self.run_core(req, call_id, now).await;
         }
+        if desc.kind == ExecutorKind::Actions {
+            return self
+                .run_composed(desc, req, &req.actor, call_id, entry, ctx.depth)
+                .await;
+        }
         let exec = self.executor_for(desc)?;
         let call = ExecCall {
             call_id: call_id.to_owned(),
             actor: req.actor.clone(),
-            action: req.action.clone(),
+            action: desc.name.clone(),
             input: req.input.clone(),
             now_ms: now,
+            journal: desc.journal,
         };
         let out = exec.execute(&call, ExecMode::Commit, &entry).await?;
         Ok(CallOutcome::Done {
@@ -387,6 +447,7 @@ impl Pipeline {
     pub async fn preview(&self, req: CallRequest) -> Result<Preview, CallError> {
         let req = self.canonical(req).await;
         let desc = self.admit(&req).await?;
+        let desc = desc.as_ref();
         let (targets, proposed) = self.authorize(desc, &req).await?;
         let gate = self
             .gate
@@ -422,7 +483,7 @@ impl Pipeline {
                 })
             }
         };
-        if desc.executor.0 == CORE_EXECUTOR {
+        if desc.executor.0 == CORE_EXECUTOR || desc.kind == ExecutorKind::Actions {
             return Err(CallError::InvalidInput(format!(
                 "{} has no preview",
                 desc.name
@@ -432,9 +493,10 @@ impl Pipeline {
         let call = ExecCall {
             call_id: format!("preview-{}", uuid::Uuid::now_v7()),
             actor: req.actor.clone(),
-            action: req.action.clone(),
+            action: desc.name.clone(),
             input: req.input.clone(),
             now_ms: now_ms(),
+            journal: false,
         };
         let entry = journal::entry(
             &call.call_id,
@@ -525,6 +587,7 @@ impl Pipeline {
         approver: Option<&Actor>,
     ) -> Result<Actor, CallError> {
         let desc = self.admit(req).await?;
+        let desc = desc.as_ref();
         let (_, proposed) = self.authorize(desc, req).await?;
         if proposed.is_none() {
             return Ok(req.actor.clone());
@@ -563,15 +626,21 @@ impl Pipeline {
         at_ms: i64,
     ) -> Result<CallOutcome, CallError> {
         let desc = self.admit(req).await?;
-        let exec = self.executor_for(desc)?;
         let logged = self.catalog.redact(&req.action, &req.input);
-        let entry = journal::entry(call_id, &req.action, &req.actor, &logged, at_ms);
+        let entry = journal::entry(call_id, &desc.name, &req.actor, &logged, at_ms);
+        if desc.kind == ExecutorKind::Actions {
+            return self
+                .run_composed(&desc, req, authority, call_id, entry, 0)
+                .await;
+        }
+        let exec = self.executor_for(&desc)?;
         let call = ExecCall {
             call_id: call_id.to_owned(),
             actor: authority.clone(),
-            action: req.action.clone(),
+            action: desc.name.clone(),
             input: req.input.clone(),
             now_ms: self.clock.now_ms(),
+            journal: desc.journal,
         };
         let out = exec.execute(&call, ExecMode::Commit, &entry).await?;
         let mut output = out.output;
@@ -605,6 +674,8 @@ impl Pipeline {
         let Some(desc) = self.catalog.get(&req.action) else {
             return req;
         };
+        // A former name (capability.enable) is journaled and checked as the action it is now.
+        req.action = desc.name.clone();
         let mut tx = None;
         for t in &desc.targets {
             let Some(text) = req.input.get(&t.field).and_then(Value::as_str) else {
@@ -640,11 +711,14 @@ impl Pipeline {
     }
 
     /// Catalog and input schema.
-    async fn admit(&self, req: &CallRequest) -> Result<&ActionDescriptor, CallError> {
+    async fn admit(&self, req: &CallRequest) -> Result<Arc<ActionDescriptor>, CallError> {
         let desc = self
             .catalog
             .get(&req.action)
             .ok_or_else(|| CallError::UnknownAction(req.action.clone()))?;
+        if let Some(why) = self.catalog.unavailable(&desc.name) {
+            return Err(CallError::Unavailable(format!("{}: {why}", desc.name)));
+        }
         self.catalog
             .validate(&desc.name, &req.input)
             .map_err(CallError::InvalidInput)?;
@@ -730,6 +804,14 @@ impl Pipeline {
             .get(&desc.executor)
             .ok_or_else(|| CallError::Executor(format!("no executor {}", desc.executor.0)))
     }
+}
+
+/// Where a call stands among composed actions.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct CallCtx {
+    /// The composed action's call this one is a step of.
+    pub parent: Option<String>,
+    pub depth: usize,
 }
 
 /// The node a decision is about: the target in the role `node`, else the

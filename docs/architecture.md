@@ -12,9 +12,12 @@ crates/
                    actions.rs (space.* actions + built-in executor), ports/{store,impacts,kinds}.rs
   stroma-store/    Postgres: migrations 0001_nodes 0002_edges 0003_ancestors 0004_slug_history
                    0005_kindsets 0006_outbox 0007_calls 0008_appservice_inbox 0009_matrix 0010_authz
-                   0011_requests 0012_held_calls 0013_capabilities 0014_calls_by_actor 0015_node_aliases; pg_store.rs, ancestors.rs,
+                   0011_requests 0012_held_calls 0013_capabilities 0014_calls_by_actor 0015_node_aliases … 0019_received_actions;
+                   pg_store.rs, packages.rs (received actions), ancestors.rs,
                    locks.rs (advisory lock per root), outbox.rs (cursor per subscriber), rebuild.rs (stroma rebuild)
-  stroma-actions/  catalog.rs, descriptor.rs, pipeline.rs, executor.rs (builtin),
+  stroma-actions/  manifest.rs (action.toml, the socle embedded by build.rs), catalog.rs, descriptor.rs, pipeline.rs,
+                   executor.rs (builtin), reads.rs (space.view/list/tree, action.list), composed.rs (executor actions),
+                   received.rs (action.create/update/revoke, packages),
                    held.rs (held calls: decisions, resume, expiry), journal.rs, ports/{authorizer,gate,access,widgets}.rs
   stroma-matrix/   transport/{mod,appservice}.rs (+ bot.rs later), events.rs,
                    projection/{hydrate,space_links,membership,reconcile}.rs, adopt.rs,
@@ -36,7 +39,7 @@ crates/
                    flows, delays), runner.rs (plays the flows: ask, remind, notify, expire, cancel), access.rs
                    (access.request: the holders of grant told)
   stroma-capabilities/ manifest.rs (capability.toml), registry.rs, executor.rs (HTTP, signed), mgmt.rs
-                   (capability.enable/disable, account.set/connect), gate.rs (enabled here or above, reads), resolve.rs
+                   (action.enable/disable, formerly capability.*, account.set/connect), gate.rs (enabled here or above, reads), resolve.rs
                    (nearest installation, instances), seal.rs (sealed accounts), sign.rs (HMAC signature), store.rs
                    (installs, accounts: Postgres, memory), impacts.rs (secrets), relay.rs (webhooks), oauth.rs, api.rs,
                    widgets.rs (the widgets of capabilities, for the projection)
@@ -45,11 +48,12 @@ crates/
                    and refresh tokens: Postgres, memory), oauth.rs (OAuth 2.1: metadata, registration, PKCE, MAS, any
                    homeserver, token exchange), server.rs (MCP, streamable HTTP), tools.rs (tools from the catalog and the
                    OpenAPI description)
+actions/         stroma/<id>/ (action.toml, input.schema.json): every action Stroma ships, one folder each (Apache-2.0)
 kinds/           simple.yaml, organyzm.yaml
-schemas/         state events, actions, flows, API (Apache-2.0)
+schemas/         state events, flows, import, API (Apache-2.0)
 widgets/tree/    "Tree" widget          widgets/sdk/ (@matrix-stroma/widget-sdk)
 sdk/             @matrix-stroma/sdk (TypeScript, Apache-2.0): client.ts (on the widget SDK's Session), generated.ts (from
-                 docs/openapi-v1.json and schemas/actions), capability.ts + serve.ts, device.ts, cli.ts (stroma-sdk)
+                 docs/openapi-v1.json and actions/stroma/), capability.ts + serve.ts, device.ts, cli.ts (stroma-sdk)
 deploy/          daemon configuration, registration example
 bench/           end-to-end series (run on the VPS)
 docs/            architecture.md, events.md, api.md, ECARTS.md, adr/
@@ -110,7 +114,12 @@ executor → journal + change outbox. Capabilities (07) only add an HTTP executo
 catalog, a Gate around the others (enabled here or above) and the `secrets` impacts. Approval (06) is
 a Gate answering Hold; a flow orchestrates, it never makes a decision.
 
-- **Catalog**: one JSON Schema per action in `schemas/actions/`; its `x-stroma` member gives the
+- **Catalog**: every action is a folder `actions/<namespace>/<id>/` (`action.toml` and its input schema, see
+  `actions.md`); Stroma's own (`actions/stroma/`, the socle) are embedded at build time (`stroma-actions/build.rs`) and
+  registered by the crate that runs them; capabilities' come from `capability.toml` (executor `http`), received ones
+  from their package (`action.create`, executor `http` or `actions`). Each has one `!command` (unique), a category
+  (main, expert, internal), its dependencies; the catalog changes while Stroma runs (shared, locked). Its JSON form
+  is the input schema with `title`, `description` and `x-stroma`; the `x-stroma` member gives the
   version and the `targets` (input fields naming a node, their role, the permission asked).
 - **Authorizer** (`AuthzRequest { actor, action, targets, input }` → Permit | Refuse): no default, the
   daemon must choose one (the model of stroma-authz); `PermitAll` exists for tests only. Fails closed.
@@ -123,6 +132,10 @@ a Gate answering Hold; a flow orchestrates, it never makes a decision.
   capability, signed, with the call ID as idempotency key, then journals `done` with its output.
 - **Secrets**: an action's write-only fields (`writeOnly` in its schema) are journaled as `[secret]`; such an action
   is denied rather than held (a held call keeps its input).
+- **Reads** (`space.view`, `space.list`, `space.tree`, `action.list`) are actions of the same path; one that goes
+  through is not journaled (`journal = false`), one refused is. **Composed actions** (executor `actions`, `composed.rs`)
+  call other actions, each through the whole path for the same actor, journaled under the composed call
+  (`parent_call`), at most 4 deep.
 - **Journal** (`action_calls`): one row per call: `rejected`, `refused`, `denied`, `held`, `done`
   or `failed`, with reason and output. A held call moves to `done`/`failed` once run, or `denied` when
   rejected, expired or cancelled; decisions are calls of their own (`approval.decide`).
@@ -166,8 +179,8 @@ a Gate answering Hold; a flow orchestrates, it never makes a decision.
   recorded, idempotent by transaction and event ID); the client side (`MatrixApi`, `HttpMatrix`) writes as
   `@stroma` with the `as_token`. A bot transport could implement the same port.
 - **Inbox worker** (daemon): events in order of arrival → `inbound.rs`: `@stroma` joins rooms it is invited to;
-  a direct invite opens a **command room**; `!` messages there are commands (`dm_commands.rs`, generated from
-  the catalog, with aliases); in rooms @stroma created, a person without a role who is invited or joins is
+  a direct invite opens a **command room**; `!` messages there are commands (`dm_commands.rs`: each action's
+  `command`, `aliases`, `args` and `keywords` from its manifest); in rooms @stroma created, a person without a role who is invited or joins is
   removed (correction after the fact, `membership.rs`); a structure
   event from someone else triggers the reconciliation of that room. A command is marked processed before it runs
   (never run twice after a crash); other events are retried on transient failures.

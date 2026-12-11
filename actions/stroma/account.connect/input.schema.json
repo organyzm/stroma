@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "SPDX-License-Identifier: Apache-2.0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "capability",
+    "account"
+  ],
+  "properties": {
+    "capability": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,39}$",
+      "description": "The capability's name (its manifest)."
+    },
+    "account": {
+      "type": "object",
+      "writeOnly": true,
+      "description": "The account's fields (the manifest's [secrets]): sealed, sent to the capability at call time, never readable back nor journaled.",
+      "additionalProperties": {
+        "type": "string",
+        "maxLength": 4096
+      },
+      "maxProperties": 32
+    }
+  }
+}

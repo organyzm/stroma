@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: Apache-2.0
+id = "member.vouch"
+version = 1
+command = "vouch"
+aliases = ["attester"]
+category = "expert"
+summary = "Vouch for a person's identity: you checked their master key out of band (in person, by emojis with them); Stroma then trusts that key as verified. Only from your encrypted command room, with an identity Stroma verified. The key must be the one Stroma sees for them now."
+executor = "builtin"
+mutates = true
+input = "input.schema.json"
+args = ["node", "user", "master_key"]
+
+# The permission asked on each input field naming a space (the model may set another one).
+[targets]
+node = "manage"

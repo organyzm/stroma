@@ -75,6 +75,9 @@ impl Rules {
         if let Some(r) = self.rules.get(action) {
             return Some(r);
         }
+        if let Some(r) = stroma_actions::former_names(action).find_map(|f| self.rules.get(f)) {
+            return Some(r);
+        }
         self.rules
             .iter()
             .filter_map(|(p, r)| {

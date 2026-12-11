@@ -121,6 +121,8 @@ model = "stroma/default"                   # or the path of your model (authz.md
 - **OpenFGA** is optional (`[openfga]`): without it, permissions are evaluated on Postgres.
 - **Requests from devices** (`[requests]`, off by default): Stroma's own device in each person's encrypted command
   room, needed for approvals, delegations to agents and every action the model keeps for devices. See below.
+- **Received actions** (`action.create`, [actions.md](actions.md)): their widgets are served only from `[widgets] origin`
+  (another host than `api.public_url`, pointed at the daemon); without it, they are not served.
 - `stroma-daemon --config stroma.toml --check-config` validates the file and exits.
 
 ## 5. Run it

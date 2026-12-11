@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "SPDX-License-Identifier: Apache-2.0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "node",
+    "user",
+    "master_key"
+  ],
+  "properties": {
+    "node": {
+      "$ref": "#/$defs/nodeRef"
+    },
+    "user": {
+      "$ref": "#/$defs/userId"
+    },
+    "master_key": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9+/]{43}=?$",
+      "description": "The person's master cross-signing key (Ed25519, unpadded base64), as their client shows it."
+    }
+  },
+  "$defs": {
+    "nodeRef": {
+      "type": "string",
+      "description": "A node: slug~key (any current or former slug) or the key alone. The key decides.",
+      "pattern": "^([a-z0-9]+(-[a-z0-9]+)*~)?[0-9a-hjkmnp-tv-z]{4,16}$"
+    },
+    "userId": {
+      "type": "string",
+      "description": "A full Matrix user ID, from any homeserver: @localpart:server.",
+      "pattern": "^@[^:\\s]+:[^\\s]+$",
+      "maxLength": 255
+    }
+  }
+}

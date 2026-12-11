@@ -37,33 +37,12 @@ pub const INVITE_REVOKE: &str = "member.invite_revoke";
 pub const EXECUTOR: &str = "invitations";
 
 /// Schemas of the invitations' actions, embedded at build time.
-pub const SCHEMAS: [(&str, &str); 4] = [
-    (
-        MEMBER_INVITE,
-        include_str!("../../../schemas/actions/member.invite.json"),
-    ),
-    (
-        MEMBER_ACCEPT,
-        include_str!("../../../schemas/actions/member.accept.json"),
-    ),
-    (
-        INVITE_RESEND,
-        include_str!("../../../schemas/actions/member.invite_resend.json"),
-    ),
-    (
-        INVITE_REVOKE,
-        include_str!("../../../schemas/actions/member.invite_revoke.json"),
-    ),
-];
+pub const SCHEMAS: [&str; 4] = [MEMBER_INVITE, MEMBER_ACCEPT, INVITE_RESEND, INVITE_REVOKE];
 
 /// Adds the invitations' actions to a catalog.
-pub fn register(catalog: &mut Catalog) -> Result<(), CatalogError> {
-    for (name, text) in SCHEMAS {
-        let schema: Value = serde_json::from_str(text).map_err(|e| CatalogError::Schema {
-            action: name.to_owned(),
-            message: e.to_string(),
-        })?;
-        catalog.register(schema, ExecutorRef(EXECUTOR.to_owned()))?;
+pub fn register(catalog: &Catalog) -> Result<(), CatalogError> {
+    for name in SCHEMAS {
+        catalog.register_socle(name, ExecutorRef(EXECUTOR.to_owned()))?;
     }
     Ok(())
 }

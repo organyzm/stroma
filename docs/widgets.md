@@ -38,7 +38,7 @@ Tree widget's session or any other widget's. Only the widget's files need to be 
   lets the person pick among the spaces they see where it is enabled (`GET /capabilities/{name}/where`);
 - not in archived rooms, nor in adopted rooms (Stroma does not write their state).
 
-`capability.enable` and `capability.disable` publish `node.capability_changed` in the change feed: the projection then
+`action.enable` and `action.disable` (formerly `capability.*`) publish `node.capability_changed` in the change feed: the projection then
 brings the room of that space and of every space below it in line (the widget added, or removed with an empty
 content); reconciliation does the same for every room and command room.
 
@@ -85,7 +85,7 @@ not when the call would also wait for someone's approval: then it is refused, to
 ## Secrets
 
 A widget form that sets an account (the e-mail widget's "Mailbox" for owners) calls `account.set` (or
-`capability.enable`) through the API: write-only, journaled as `[secret]`, never answered back, never in a Matrix
+`action.enable`) through the API: write-only, journaled as `[secret]`, never answered back, never in a Matrix
 message.
 
 ## Request access
@@ -105,3 +105,11 @@ manifest's `approval = { by = "manage" }`).
 - **Element X** (mobile) shows few widgets yet: use Element Web or Desktop (ECARTS).
 - Widgets are tested in a real browser on the bench (WIDGETS series) inside a minimal client page that embeds them as
   Element does; Element's own screens are checked by hand.
+
+## Widgets of received actions
+
+An action added as a package (`action.create`, [actions.md](actions.md)) may carry its own screen (`widget/`, static
+files). It is served from **another origin** than the API, set by the operator: `[widgets] origin =
+"https://widgets.acme.example"`, a host pointed at the daemon; `GET /_stroma/v1/action-widgets/<id>/<path>` answers only
+for that host, so a received widget never runs where the API's sessions live. Without `[widgets] origin`, received
+widgets are not served. Placing them in the command rooms comes with the command center (stroma-16).

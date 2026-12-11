@@ -231,6 +231,8 @@ async fn serve(config: Config) -> std::io::Result<()> {
     };
     let components = wiring::Components {
         invitations: Some(invitations),
+        packages: Some(Arc::new(stroma_store::PgPackages::new(db.clone()))),
+        widgets_origin: config.widgets.origin.clone(),
         mcp: Some(wiring::McpWiring {
             store: mcp_store,
             user_prefix: config.matrix.user_prefix.clone(),
@@ -279,6 +281,16 @@ async fn serve(config: Config) -> std::io::Result<()> {
     };
     let assembled = wiring::assemble(&components, wiring::authorizer(&components))
         .map_err(std::io::Error::other)?;
+    if let Some(r) = &assembled.received {
+        match r.load().await {
+            Ok(warnings) => {
+                for w in warnings {
+                    tracing::warn!("{w}");
+                }
+            }
+            Err(e) => tracing::error!(error = %e, "received actions not loaded"),
+        }
+    }
     let device_task = match (requests, assembled.processor.clone()) {
         (Some((w, settings)), Some(processor)) => {
             tracing::info!(device = %settings.user_id, identity = w.mode.as_str(), "requests from devices enabled");

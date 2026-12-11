@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: Apache-2.0
+id = "space.archive"
+version = 1
+command = "archive"
+aliases = ["archiver"]
+category = "main"
+summary = "Archive a space and, with it, everything below it. Nothing can be written in an archived subtree until it is restored."
+executor = "builtin"
+mutates = true
+input = "input.schema.json"
+args = ["node"]
+
+# The permission asked on each input field naming a space (the model may set another one).
+[targets]
+node = "manage"

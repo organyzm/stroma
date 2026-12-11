@@ -150,6 +150,11 @@ allowed_origins = []
 # link = "https://app.acme.example/invite/{token}"
 # ttl_days = 14
 
+# The widgets of actions received as packages (action.create, docs/actions.md) are served from another host than the
+# API, pointed at this daemon: a received widget never runs where the API's sessions live. Unset: not served.
+# [widgets]
+# origin = "https://widgets.example.org"
+
 [log]
 # "json" (default) or "pretty". STROMA_LOG overrides the filter.
 format = "json"

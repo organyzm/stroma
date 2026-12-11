@@ -4,7 +4,7 @@
 //! types. Kept in the repository as `docs/openapi-v1.json` (a test checks
 //! both agree; `STROMA_WRITE_OPENAPI=1 cargo test -p stroma-api` rewrites it).
 //! Action inputs are described by the catalog (`GET /actions`,
-//! `schemas/actions/`): `POST /actions/{name}` is the one generic call.
+//! `actions/stroma/<id>/`): `POST /actions/{name}` is the one generic call.
 
 use axum::Json;
 use serde_json::{Map, Value, json};
@@ -126,6 +126,34 @@ fn ops() -> Vec<Op> {
                 ("404", errors()),
                 ("409", errors()),
                 ("503", errors()),
+            ],
+        },
+        Op {
+            id: "uploadActionPackage",
+            method: "post",
+            path: "/action-packages",
+            auth: true,
+            summary: "Send a package (a zip of an action's folder: multipart field package, or the zip as the body) before action.create or action.update; answers its upload id. Nothing is added until that call goes through",
+            params: vec![],
+            body: None,
+            responses: vec![
+                ("201", ok("ActionUpload")),
+                ("400", errors()),
+                ("401", errors()),
+                ("413", errors()),
+            ],
+        },
+        Op {
+            id: "actionWidgetFile",
+            method: "get",
+            path: "/action-widgets/{id}/{path}",
+            auth: false,
+            summary: "A file of a received action's widget, served on the widgets' origin only ([widgets] origin)",
+            params: vec![("id", "path", s(), true), ("path", "path", s(), true)],
+            body: None,
+            responses: vec![
+                ("200", json!({ "description": "a file" })),
+                ("404", errors()),
             ],
         },
         Op {
@@ -475,7 +503,18 @@ fn schemas() -> Value {
     );
     m.insert("Action".into(), obj(&["name", "version", "summary", "mutates", "input_schema"], json!({
             "name": str_(), "version": int(), "summary": str_(), "mutates": boolean(),
-            "input_schema": json!({ "type": "object", "description": "JSON Schema (2020-12) with x-stroma: version, targets" }),
+            "input_schema": json!({ "type": "object", "description": "JSON Schema (2020-12) with x-stroma: version, targets, command, category…" }),
+            "command": nullable("string"), "aliases": arr(str_()), "former_names": arr(str_()),
+            "category": json!({ "enum": ["main", "expert", "internal"] }), "journal": boolean(),
+            "executor": json!({ "enum": ["builtin", "http", "actions"] }), "socle": boolean(),
+            "depends_on": arr(str_()), "args": arr(str_()),
+        })));
+    m.insert("ActionUpload".into(), obj(&["upload", "size", "action", "files"], json!({
+            "upload": str_(), "size": int(), "files": arr(str_()), "next": str_(),
+            "action": obj(&["id"], json!({
+                "id": str_(), "version": int(), "command": nullable("string"), "category": str_(),
+                "executor": str_(), "depends_on": arr(str_()),
+            })),
         })));
     m.insert(
         "Catalog".into(),

@@ -226,9 +226,9 @@ export class Stroma extends Session {
       this.request<CapabilityWhere>("GET", `/capabilities/${enc(name)}/where`).then((x) => x.spaces),
     /** Enables a capability on a space and below; `account`: its secrets (write-only, never read back). */
     enable: (node: SpaceRef, capability: string, opts: { instance?: string; settings?: Record<string, unknown>; account?: Record<string, string> } = {}) =>
-      this.call("capability.enable", { node: ref(node), capability, ...opts } as ActionInputs["capability.enable"]),
+      this.call("action.enable", { node: ref(node), capability, ...opts } as ActionInputs["action.enable"]),
     disable: (node: SpaceRef, capability: string, opts: { instance?: string } = {}) =>
-      this.call("capability.disable", { node: ref(node), capability, ...opts } as ActionInputs["capability.disable"]),
+      this.call("action.disable", { node: ref(node), capability, ...opts } as ActionInputs["action.disable"]),
     setAccount: (node: SpaceRef, capability: string, account: Record<string, string>, opts: { instance?: string } = {}) =>
       this.call("account.set", { node: ref(node), capability, account, ...opts } as ActionInputs["account.set"]),
   };

@@ -27,7 +27,7 @@ signing_secret_file = "/run/secrets/mail_signing"           # the same secret as
 An owner enables it on a space with the mailbox (through the API: secrets never go in a Matrix message):
 
 ```bash
-curl -X POST $STROMA/_stroma/v0/actions/capability.enable -H "Authorization: Bearer $TOKEN" -d '{
+curl -X POST $STROMA/_stroma/v1/actions/action.enable -H "Authorization: Bearer $TOKEN" -d '{
   "node": "dupont~k3x9a2", "capability": "mail",
   "settings": {"from": "studio@acme.example"},
   "account": {"smtp_url": "smtp://studio:password@mail.acme.example:587"}}'
