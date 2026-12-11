@@ -207,6 +207,20 @@ impl DeviceHandle {
     }
 }
 
+/// The layout of a command center: the Tree, Actions, then the first other
+/// widget (a capability's), side by side at the top (three at most).
+fn center_layout(widgets: &[(String, Value)]) -> Value {
+    use stroma_matrix::events::{ACTIONS_WIDGET_ID, TREE_WIDGET_ID, widget_layout};
+    let mut ids: Vec<&str> = vec![ACTIONS_WIDGET_ID];
+    ids.extend(
+        widgets
+            .iter()
+            .map(|(id, _)| id.as_str())
+            .filter(|id| *id != TREE_WIDGET_ID && *id != ACTIONS_WIDGET_ID),
+    );
+    widget_layout(&ids)
+}
+
 /// The poll that follows a solicitation: approve / reject that call.
 fn approval_poll(content: &Value) -> Option<(String, Value)> {
     let key = format!("{}.approval.v1", stroma_graph::ns::EVENT_NS);
@@ -655,8 +669,7 @@ impl DeviceClient {
                 return;
             }
         }
-        let layout =
-            stroma_matrix::events::widget_layout(&[stroma_matrix::events::ACTIONS_WIDGET_ID]);
+        let layout = center_layout(&widgets);
         let _ = room
             .send_state_event_raw(stroma_matrix::events::WIDGET_LAYOUT_TYPE, "", &layout)
             .await;
@@ -1121,8 +1134,7 @@ impl DeviceClient {
             }
         }
         if !widgets.is_empty() {
-            let layout =
-                stroma_matrix::events::widget_layout(&[stroma_matrix::events::ACTIONS_WIDGET_ID]);
+            let layout = center_layout(widgets);
             let ev = json!({ "type": stroma_matrix::events::WIDGET_LAYOUT_TYPE, "state_key": "", "content": layout });
             if let Ok(raw) = Raw::from_json_string(ev.to_string()) {
                 req.initial_state.push(raw);

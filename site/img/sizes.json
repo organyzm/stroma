@@ -43,6 +43,39 @@
   ],
   "cropped": true
  },
+ "center-lea": {
+  "part": [
+   1600,
+   1000
+  ],
+  "full": [
+   1600,
+   1000
+  ],
+  "cropped": false
+ },
+ "form-thread": {
+  "part": [
+   1600,
+   1000
+  ],
+  "full": [
+   1600,
+   1000
+  ],
+  "cropped": false
+ },
+ "form-widget": {
+  "part": [
+   1600,
+   1000
+  ],
+  "full": [
+   1600,
+   1000
+  ],
+  "cropped": false
+ },
  "nesting-element": {
   "part": [
    1150,
@@ -97,6 +130,17 @@
    1000
   ],
   "cropped": true
+ },
+ "impulse-lea": {
+  "part": [
+   1600,
+   1000
+  ],
+  "full": [
+   1600,
+   1000
+  ],
+  "cropped": false
  },
  "approval-lea-asked": {
   "part": [

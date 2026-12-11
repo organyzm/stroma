@@ -14,7 +14,7 @@ Alice owns the run's tree (Widgets > Clients (folder) > Dupont (project)); Bob i
 role. Alice enables mail (examples/capabilities/send-email, whose manifest has a [widget]) on Clients.
   W1  the command center (stroma-16): Bob's, opened by Stroma's device when Alice gave him a role, carries the
       widgets (im.vector.modular.widgets, written by @stroma_device): the Tree, Actions (the generic form) and the
-      E-mail widget (on mail.<domain>, stroma_api and capability, no space); the Tree and Actions pinned
+      E-mail widget (on mail.<domain>, stroma_api and capability, no space); the three pinned
   W2  the rooms of spaces keep the Tree only: no capability widget pinned in Dupont's room nor in the root's
   W3  Dan (no role) is not in Dupont's room: he cannot read its widgets (403), the API hides the space (404)
   W4  the widget is served on its own origin (mail.<domain>/widget/, CSP naming Stroma only), the capability's
@@ -122,11 +122,12 @@ def prepare():
         center_url = w.get("url", "")
         check("W1", "Bob's command center, opened by Stroma's device when Alice gave him his role, carries the widgets "
               "(written by @stroma_device): the Tree, Actions (the generic form), the E-mail widget without a space; "
-              "the Tree and Actions pinned",
+              "the three pinned",
               center and center_url.startswith(MAIL_ORIGIN + "/widget/index.html?stroma_api=")
               and "capability=mail" in center_url and "node=" not in center_url
               and "/widgets/action/index.html" in actions_w.get("url", "") and tree_c.get("url")
-              and set(layout_c.get("widgets", {})) == {"stroma-tree", "stroma-actions"} and writers == {rq.DEVICE},
+              and set(layout_c.get("widgets", {})) == {"stroma-tree", "stroma-actions", "stroma-cap-mail"}
+              and writers == {rq.DEVICE},
               {"center": center, "widget": w, "actions": actions_w, "layout": layout_c, "writers": writers})
         # The E-mail widget of Dupont, as the browser part opens it: the command center's URL with Dupont's key.
         url = center_url + ("&node=%s" % key if center_url else "")

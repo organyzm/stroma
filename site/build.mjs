@@ -108,6 +108,14 @@ no: @dupont:bakery.fr has guest on Homepage (1 level above); contribute needs me
       "<code>mail.send</code> capability to e-mail the client: the model lets a member ask, and the capability's " +
       "manifest says an owner approves before it leaves.</p>",
       shot("approval-tom-asks", "Element Web as Tom: his command center; he typed mail.send with the node, recipient, subject and text; Stroma answers that it is held, waiting for Lea.", { eager: true }),
+      "<p>The command center is opened for each person when they get a role. The <b>Tree</b> and <b>Actions</b> widgets " +
+      "sit above the conversation with Stroma: Actions lists what the person may launch and builds each form from the " +
+      "action's input.</p>",
+      shot("center-lea", "Element Web as Lea: her command center; the Tree widget (Acme Studio and its spaces) and the Actions widget (!archive, !ask, !create…) above Stroma's welcome."),
+      pair(
+        shot("form-thread", "Element Web as Lea: she wrote !create alone; in its thread Stroma asked kind, then name, then showed the recap with a poll Run it? Confirm or Cancel."),
+        shot("form-widget", "Element Web as Lea: the Actions widget open on !rename, the space picked among hers, the new name typed."),
+      ),
       "<p>Every call, built-in or capability, leaves a line in the room of the space it concerns: who, which action, " +
       "the outcome, from which device, and the call's ID. Never the input.</p>",
       shot("actions-journal", "Element Web as Lea: the Write copy room; Stroma's lines say mail.send by Tom, held, and approval.decide by Lea, done, with device and call IDs."),
