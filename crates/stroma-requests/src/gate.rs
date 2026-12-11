@@ -7,7 +7,7 @@
 //!
 //! With [`DeviceGate::confirm_with`] (stroma-08: widgets and API clients),
 //! such a call from a person is not refused but **held until the person
-//! confirms it from their own verified device** (their encrypted command room):
+//! confirms it from their own verified device** (their command center):
 //! the device proof comes later, before anything runs. Never for an agent,
 //! never for the actions whose executor needs the proof itself
 //! ([`NEVER_CONFIRMED`]), and never when the call would also wait for
@@ -84,7 +84,7 @@ impl Gate for DeviceGate {
         if self.needs_device(&request.action) && !request.actor.is_device_checked() {
             let refuse = GateDecision::Deny {
                 reason: format!(
-                    "{} only runs from a checked device: send it in your encrypted command room with Stroma (!secure)",
+                    "{} only runs from a checked device: send it from your command center with Stroma",
                     request.action
                 ),
             };
@@ -97,7 +97,7 @@ impl Gate for DeviceGate {
             return match self.inner.check(request).await {
                 GateDecision::Allow => GateDecision::Hold(Hold {
                     reason: format!(
-                        "{} needs your own device: confirm it in your encrypted command room with Stroma (reply approve)",
+                        "{} needs your own device: confirm it in your Impulse room with Stroma (reply approve, or its poll)",
                         request.action
                     ),
                     by: Approver::User(request.actor.user.clone()),

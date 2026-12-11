@@ -11,9 +11,10 @@ core account in production): the rooms are made beforehand with that account's o
   X5  a room created by Stroma's account imports as "created": levels rewritten by the projection (users from the
       roles, D69: Alice 100 -> 50, invite 50), the discussion's join rule restricted -> invite, its node state
   X6  a room created by Alice imports as "adopted": her levels untouched
-  X7  an alias (a former identifier, with i and u) resolves the node: API /nodes/{alias}, !tree <alias>
+  X7  an alias (a former identifier, with i and u) resolves the node: API /nodes/{alias}, space.tree <alias>
   X8  no secret anywhere: the mailbox is sealed (field names only), not in the journal nor in the daemon's logs
-  X9  Alice's account room (created by Stroma's account) is her command room (D68): !help answered there
+  X9  Alice's account room (created by Stroma's account), imported as a command room (D68): a command there points
+      to her command center (stroma-16)
   X10 refused: a file with a cycle, a file with a kind not allowed: the report says why, nothing written
   X11 allowed: three more nodes under the organisation by its alias, in Alice's tree
   X12 stroma rebuild: the ancestors table and the OpenFGA tuples agree with Postgres (0 differences)
@@ -238,9 +239,9 @@ def main():
 
     # X7: aliases.
     n_api = g.node(alice, ids["org"])
-    dm = g.command_room(alice)
-    tree = g.ask(alice, dm, "!tree " + ids["org"], "Dossier 01", 60)
-    check("X7", "a former identifier (with i and u) resolves: GET /nodes/%s, !tree %s" % (ids["org"], ids["org"]),
+    s_tree, tree = alice.call("space.tree", {"node": ids["org"]})
+    tree = s_tree == 200 and "Dossier 01" in json.dumps(tree)
+    check("X7", "a former identifier (with i and u) resolves: GET /nodes/%s, space.tree (!tree) %s" % (ids["org"], ids["org"]),
           n_api.get("key") == keys.get(ids["org"]) and n_api.get("slug_match") == "alias" and tree,
           (n_api, bool(tree)))
 
@@ -254,10 +255,11 @@ def main():
           % (ACCOUNT["capability"], ACCOUNT["field"]),
           in_calls == 0 and sealed == ACCOUNT["field"] and SECRET not in logs, (in_calls, sealed, SECRET in logs))
 
-    # X9: Alice's account room answers.
-    helped = g.ask(alice, account_room, "!help", "space.create", 60)
-    check("X9", "Alice's account room (made by %s) is her command room: !help answered there (D68)" % b.STROMA,
-          helped, account_room)
+    # X9: Alice's account room, imported as a command room (D68): since stroma-16 commands are read only in the
+    # encrypted command center; the account room answers with the way to it.
+    helped = g.ask(alice, account_room, "!help", "not run here", 60)
+    check("X9", "Alice's account room (made by %s), imported as a command room (D68): a command there points to her "
+          "command center (stroma-16)" % b.STROMA, helped and "not run here" in helped.get("body", ""), account_room)
 
     # X10: refused files.
     cyc = {"format": "stroma.import.v1", "nodes": [

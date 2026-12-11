@@ -12,7 +12,7 @@ Eve is an agent ([agents] users) whose identity Alice vouches for (every run, ke
 people test with by hand), so that rule R3 lets her through and the core itself judges her decision.
   P1  set-up: Alice and Bob verified by Stroma, Eve vouched for by Alice
   P2  Bob asks to archive Dupont from his verified device: held, waiting for Alice
-  P3  Alice is asked in her encrypted command room (reply approve or reject)
+  P3  Alice is asked in her Impulse room (stroma-16), not her command center (reply approve or reject)
   P4  Eve (agent) answers yes: refused by the core (an agent never approves)
   P5  a yes from a device of Alice she did not verify: refused by R3 (device_unsigned), no decision
   P6  Alice replies oui to Stroma's message from her verified device: approved, Dupont archived
@@ -27,6 +27,7 @@ people test with by hand), so that rule R3 lets her through and the core itself 
   P14 Postgres: the rename solicited, reminded, expired (journaled denied), the name unchanged
   P15 dry run: Bob's preview of an archive says it will be held and that Alice will be asked
   P16 journal in the space: the decision's line in Dupont's room (approval.decide by Alice, done, approved), no input
+  P17 Impulse: a request comes with a poll; Alice approves by answering it (encrypted poll response, rule R3)
 
 Prints one line per check, then RESUME; exit 0 only when every check passes. Result in
 <STROMA_BENCH_HOME>/state/approval-last.json.

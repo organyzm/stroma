@@ -22,7 +22,7 @@ The documentation is plain Markdown: read it here or on any Markdown viewer. Sta
 - [Actions](actions.md): every action is a folder; commands, categories, reads, composed actions, adding your own
 - [Architecture](architecture.md): crates, the single write path, the graph, the Matrix projection
 - [Authorization model](authz.md): roles, permissions, visibility, OpenFGA, room membership
-- [Requests and trust](requests.md): command rooms, rule R3, verifying Stroma
+- [Requests and trust](requests.md): command centers, rule R3, verifying Stroma
 - [Approval and flows](approval.md): held calls, deciders, the flow format
 - [Capabilities](capabilities.md): manifests, accounts, signed calls, webhooks
 - [Widgets](widgets.md): the Tree, capabilities' screens, `@matrix-stroma/widget-sdk`

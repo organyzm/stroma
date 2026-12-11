@@ -179,17 +179,18 @@ a Gate answering Hold; a flow orchestrates, it never makes a decision.
   recorded, idempotent by transaction and event ID); the client side (`MatrixApi`, `HttpMatrix`) writes as
   `@stroma` with the `as_token`. A bot transport could implement the same port.
 - **Inbox worker** (daemon): events in order of arrival → `inbound.rs`: `@stroma` joins rooms it is invited to;
-  a direct invite opens a **command room**; `!` messages there are commands (`dm_commands.rs`: each action's
-  `command`, `aliases`, `args` and `keywords` from its manifest); in rooms @stroma created, a person without a role who is invited or joins is
+  a direct invite to `@stroma` is answered with the link to the person's **command center** (stroma-16); `!`
+  messages there are never run, only pointed there (`dm_commands.rs` reads them: each action's `command`, `aliases`,
+  `args` and `keywords` from its manifest; stroma-requests runs them in the command center); in rooms @stroma created, a person without a role who is invited or joins is
   removed (correction after the fact, `membership.rs`); a structure
   event from someone else triggers the reconciliation of that room. A command is marked processed before it runs
   (never run twice after a crash); other events are retried on transient failures.
 - **Projection** (`projection/`): the `projection` subscriber of the outbox. `hydrate.rs` creates rooms (v12, by
   `@stroma`, power levels of spike stroma-00, invite-only) and attaches them (`node.room_attached`);
   `sync_node` brings a room in line (node state, name, power levels, read-only when archived, links in
-  `space_links.rs`, widgets: the Tree and those of the capabilities holding there, from the `Widgets` port answered by
-  stroma-capabilities; members and moderators from the model in `membership.rs`), writing only what differs: replaying a change writes
-  nothing twice. Command rooms get the Tree and every capability's widget, without a space. Rooms hang under the nearest ancestor that has a space (`topology.rs`).
+  `space_links.rs`, widgets: the Tree only since stroma-16; members and moderators from the model in `membership.rs`),
+  writing only what differs: replaying a change writes nothing twice. The command centers get the Tree, Actions and
+  every capability's widget from Stroma's device (stroma-requests). Rooms hang under the nearest ancestor that has a space (`topology.rs`).
 - **Reconciliation** (`projection/reconcile.rs`): the same comparison over every room, at start-up, every
   `graph.reconcile_interval_secs` and on any structure event from someone else; findings recorded
   (`reconcile_findings`): **fixed**, or **reported** when `@stroma` may not correct (adopted rooms).
@@ -201,9 +202,9 @@ a Gate answering Hold; a flow orchestrates, it never makes a decision.
 ## Entries
 
 All entries build a `CallRequest` with an actor they verified and call `Pipeline::call` / `Pipeline::preview`:
-commands in a direct message (sender as given by the homeserver), `/_stroma/v1` (session from an OpenID token
+`/_stroma/v1` (session from an OpenID token
 checked against the person's homeserver), the Tree widget (through the API), `stroma` (the CLI, through the
-API), the MCP server (stroma-10: through the API in-process, as `Actor::agent_for(person, agent)`) and, since stroma-05, **requests in the encrypted command rooms** (the actor checked from the person's
+API), the MCP server (stroma-10: through the API in-process, as `Actor::agent_for(person, agent)`) and, since stroma-05, **requests in the command centers** (the actor checked from the person's
 device by rule R3: `Actor.proof = Device { device, identity }`; the others carry `Proof::Server`). The Gate
 (`DeviceGate` around `ApprovalGate`) keeps the model's `device:` actions for device-checked actors and holds the
 model's `approvals:`. The daemon wires them in `wiring.rs`: `PgStore` for the store and the feed, `StaticKinds` from

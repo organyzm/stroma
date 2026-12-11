@@ -207,6 +207,30 @@ pub fn widget_content(public_url: &str, node_key: &str, me: &UserId) -> Value {
     })
 }
 
+/// Widget ID (and state key) of the generic action widget of a command center.
+pub const ACTIONS_WIDGET_ID: &str = "stroma-actions";
+
+/// URL of the generic action widget (stroma-16): a form built from an action's
+/// input schema; `action` preselects one. Element fills `$matrix_*`.
+pub fn actions_widget_url(public_url: &str, action: &str) -> String {
+    format!(
+        "{}/_stroma/v0/widgets/action/index.html?action={action}&room=$matrix_room_id&user=$matrix_user_id&widgetId=$matrix_widget_id",
+        public_url.trim_end_matches('/')
+    )
+}
+
+/// State content of the generic action widget.
+pub fn actions_widget_content(public_url: &str, me: &UserId) -> Value {
+    json!({
+        "type": "m.custom",
+        "id": ACTIONS_WIDGET_ID,
+        "name": "Actions",
+        "url": actions_widget_url(public_url, ""),
+        "creatorUserId": me.as_str(),
+        "data": { "title": "Stroma" },
+    })
+}
+
 /// State content of a capability's widget (stroma-08).
 pub fn capability_widget_content(spec: &stroma_actions::WidgetSpec, me: &UserId) -> Value {
     json!({

@@ -233,6 +233,26 @@ try {
   check("B9", "in Bob's command room the E-mail widget lists the spaces he sees where it is enabled (Clients)",
     d.state === "write" && (options || []).includes(plan.clients_name), { d, options });
   await dm.close();
+
+  // B10 (stroma-16) the Actions widget of Bob's command center: the form of space.create built from its schema
+  // (a space picked among those he sees); run through the API, as Bob.
+  if (plan.actions_url) {
+    const name = "Form " + plan.run;
+    const act = await open({ ...person("bob", plan.actions_url.replace("action=&", "action=space.create&"), { widgetId: "stroma-actions" }), room: plan.dm_room }, { width: 1000, height: 720 });
+    d = await act.until(settled);
+    const fields = await act.evaluate("[...document.querySelectorAll('#fields [name]')].map((e) => e.name + ':' + e.tagName)");
+    const parents = await act.evaluate("[...document.getElementById('f-parent')?.options ?? []].map((o) => o.value)");
+    await act.shot("actions-bob-form");
+    await act.evaluate(`(() => { document.getElementById('f-kind').value = 'project'; document.getElementById('f-name').value = ${JSON.stringify(name)};
+      document.getElementById('f-parent').value = ${JSON.stringify(plan.dupont)}; document.getElementById('run').click(); return true; })()`);
+    const d3 = await act.until((x) => x.last);
+    await act.shot("actions-bob-done");
+    facts.actions_call = d3.call;
+    check("B10", "Bob's Actions widget (command center): the form of space.create from its schema (kind, name, a parent among his spaces), run through the API: done",
+      d.state === "ready" && (fields || []).includes("parent:SELECT") && (parents || []).includes(plan.dupont) && d3.last === "done",
+      { d, fields, d3 });
+    await act.close();
+  }
 } catch (e) {
   check("B99", "the browser part ran to the end", false, String(e?.stack ?? e));
 } finally {

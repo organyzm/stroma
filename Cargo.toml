@@ -30,7 +30,7 @@ stroma-daemon = { path = "crates/stroma-daemon" }
 
 # External crates.
 async-trait = "0.1"
-axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio", "multipart"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "form", "tokio", "multipart"] }
 boon = "0.6"
 http-body-util = "0.1"
 # The device of Stroma (stroma-requests, rule R3): end-to-end encryption, crypto store in SQLite.

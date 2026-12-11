@@ -21,7 +21,7 @@ Static pages that present Stroma feature by feature, with real screenshots of El
    generated into `~/.config/stroma-site/bench.json`, never committed);
 4. builds Acme Studio, the README's Quickstart, with `@matrix-stroma/sdk` (`scenario.mjs`), then drives Element Web
    as Lea, Tom and Ms Dupont, one headless Chromium profile each, so each person keeps one device
-   (`element.mjs`, `capture.mjs`): command rooms, verification of Stroma by emojis, requests, approvals by reply,
+   (`element.mjs`, `capture.mjs`): command centers, verification of Stroma by emojis, requests, approvals by reply,
    a move, a delegation; Claude, Tom's agent, talks to the MCP server (`agent.mjs`, a script, no language model);
 5. encodes the screenshots as WebP (`optimize.mjs`, by the same Chromium) and rebuilds the pages;
 6. resets the bench again, so that the demo accounts and their rooms are gone (`--no-final-reset` keeps them for a

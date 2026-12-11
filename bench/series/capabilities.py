@@ -227,10 +227,12 @@ def main():
         # C13: secrets never in a message.
         dm = g.command_room(bob)
         reply = g.ask(bob, dm, '!account.set node=%s capability=mail account={"smtp_url":"smtp://x:dm-secret@y"}' % dupont,
-                      "secrets are never sent", timeout=60)
+                      "not run here", timeout=60)
         sa = facts.get("secret_answer") or {}
-        check("C13", "a secret in a message is refused, in the encrypted room and in the direct message: set it through the API",
-              reply is not None and sa.get("status") == "bad" and "secrets are never sent" in (sa.get("reason") or ""),
+        check("C13", "a secret in a message is refused in the command center (a one-time link instead); in the direct "
+              "message nothing runs at all",
+              reply is not None and "not run here" in reply.get("body", "") and sa.get("status") == "bad"
+              and "secrets are never sent" in (sa.get("reason") or ""),
               {"dm": reply, "encrypted": sa})
 
         # C14: OAuth.

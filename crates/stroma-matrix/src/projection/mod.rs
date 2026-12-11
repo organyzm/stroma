@@ -234,7 +234,7 @@ pub(crate) fn find<'s>(state: &'s [StateEvent], t: &str, k: &str) -> Option<&'s 
     state.iter().find(|e| e.event_type == t && e.state_key == k)
 }
 
-/// The widgets of a command room (direct message with Stroma, D24): the Tree
+/// The widgets of a command center: the Tree
 /// and the widgets of every capability offering one (no node: the widget lets
 /// the person pick a space). Writes only what differs; when Stroma may not
 /// write there (the person kept the power), nothing is added.
@@ -267,7 +267,7 @@ pub async fn sync_command_room(ctx: &MatrixCtx, room: &RoomId) -> Result<usize, 
                 if e.is_transient() {
                     return Err(e.into());
                 }
-                tracing::info!(room = %room, widget = %id, error = %e, "command room: widget not written");
+                tracing::info!(room = %room, widget = %id, error = %e, "command center: widget not written");
                 return Ok(written);
             }
             written += 1;
@@ -509,12 +509,11 @@ async fn sync_room(ctx: &MatrixCtx, key: &NodeKey, members: bool) -> Result<Sync
                 .await?;
             }
         }
-        // The widgets of the capabilities that hold here (none in an archived room).
-        let caps = if archived {
-            Vec::new()
-        } else {
-            ctx.widgets.at(key).await.map_err(SyncError::Other)?
-        };
+        // The widgets of actions and capabilities live in each person's command
+        // center (stroma-16): a room of a space keeps the Tree only, and the
+        // capability widgets pinned there before are removed.
+        let _ = archived;
+        let caps: Vec<stroma_actions::WidgetSpec> = Vec::new();
         sync_capability_widgets(&mut w, &room_id, &state, &caps, ctx.matrix.me()).await?;
         if let Some(url) = &ctx.public_url {
             let want = widget_content(url, key.as_str(), ctx.matrix.me());

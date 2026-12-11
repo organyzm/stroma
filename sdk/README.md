@@ -65,7 +65,7 @@ that adds their inputs to `ActionInputs`.
 ## From the person's device
 
 What the model keeps for devices (approvals, its `device:` actions) is sent from the person's own Matrix client, end
-to end encrypted in their command room with Stroma (rule R3): the API alone cannot. The SDK holds no Matrix keys; give it
+to end encrypted in their command center with Stroma (rule R3): the API alone cannot. The SDK holds no Matrix keys; give it
 your client:
 
 ```ts
@@ -73,7 +73,7 @@ import { commandRoom, fromMatrixJs } from "@matrix-stroma/sdk";
 const { event_ns } = await s.version();
 s.withDevice(commandRoom({ client: fromMatrixJs(matrixClient), room: commandRoomId, ns: event_ns,
                            stroma: "@stroma_device:acme.example" }));
-await s.approvals.approve(callId);   // a structured request in the command room; Stroma's answer
+await s.approvals.approve(callId);   // a structured request in the command center; Stroma's answer
 await s.delegations.grant("@stroma_agent_claude:acme.example", web, ["space.create"], { duration: "8h" });
 ```
 

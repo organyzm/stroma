@@ -13,7 +13,7 @@
 //!   (solicit, wait, remind, notify, expire, cancel), with delays;
 //! - [`Runner`]: runs the flows of held calls; the default flow
 //!   (`stroma/default/approval`, `models/flows/approval.yaml`) asks the
-//!   holders of `by` in their encrypted command rooms, reminds them after 48 h
+//!   holders of `by` in their Impulse rooms, reminds them after 48 h
 //!   and expires the call after 7 days.
 //!
 //! - [`access`]: `access.request` (stroma-08), a person asks the holders of

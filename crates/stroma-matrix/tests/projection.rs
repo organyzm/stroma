@@ -452,7 +452,7 @@ async fn an_adopted_room_is_reconciled_and_commands_answer() {
     };
     assert_eq!(
         inbound.handle(&invite(&dm, true)).await.unwrap(),
-        "command room opened"
+        "direct message: pointed to the command center"
     );
     assert_eq!(
         inbound.handle(&invite(&old, false)).await.unwrap(),
@@ -463,16 +463,32 @@ async fn an_adopted_room_is_reconciled_and_commands_answer() {
         "content": {"msgtype": "m.text", "body": body}})
     };
     assert!(inbound.is_command(&msg("!tree")).await.unwrap());
-    inbound
-        .handle(&msg(&format!("!adopt {old} organization")))
+    // A command in the clear is never run (stroma-16): it points to the command center.
+    assert_eq!(
+        inbound
+            .handle(&msg(&format!("!adopt {old} organization")))
+            .await
+            .unwrap(),
+        "command in the clear: pointed"
+    );
+    let last = w.fake.sent_to(&dm).last().unwrap().2.clone();
+    assert!(
+        last["body"].as_str().unwrap().contains("command center"),
+        "{last}"
+    );
+    assert!(w.store.nodes().is_empty());
+    // The same command from the command center (stroma-requests calls run with the actor checked from the device).
+    let cmd = stroma_matrix::dm_commands::parse(
+        &format!("!adopt {old} organization"),
+        w.pipeline.catalog(),
+    )
+    .unwrap();
+    let alice = stroma_graph::Actor::person(stroma_graph::UserId::parse(ALICE).unwrap());
+    let reply = stroma_matrix::dm_commands::run(&w.ctx, &w.pipeline, &alice, cmd)
         .await
         .unwrap();
     w.settle().await;
-    let last = w.fake.sent_to(&dm).last().unwrap().2.clone();
-    assert!(
-        last["body"].as_str().unwrap().contains("adopted 2 room(s)"),
-        "{last}"
-    );
+    assert!(reply.body.contains("adopted 2 room(s)"), "{reply:?}");
     let adopted = w.store.nodes();
     assert_eq!(adopted.len(), 2);
     assert!(
@@ -523,18 +539,16 @@ async fn an_adopted_room_is_reconciled_and_commands_answer() {
             .any(|f| f.finding == "node_state" && f.outcome == Outcome::Fixed)
     );
 
-    inbound.handle(&msg("!tree")).await.unwrap();
-    let tree = w.fake.sent_to(&dm).last().unwrap().2.clone();
-    assert!(
-        tree["formatted_body"]
-            .as_str()
-            .unwrap()
-            .contains("https://matrix.to/#/"),
-        "{tree}"
-    );
-    inbound.handle(&msg("!help")).await.unwrap();
-    let help = w.fake.sent_to(&dm).last().unwrap().2.clone();
-    assert!(help["body"].as_str().unwrap().contains("space.move"));
+    let cmd = stroma_matrix::dm_commands::parse("!tree", w.pipeline.catalog()).unwrap();
+    let tree = stroma_matrix::dm_commands::run(&w.ctx, &w.pipeline, &alice, cmd)
+        .await
+        .unwrap();
+    assert!(tree.html.contains("https://matrix.to/#/"), "{tree:?}");
+    let cmd = stroma_matrix::dm_commands::parse("!help", w.pipeline.catalog()).unwrap();
+    let help = stroma_matrix::dm_commands::run(&w.ctx, &w.pipeline, &alice, cmd)
+        .await
+        .unwrap();
+    assert!(help.body.contains("space.move"));
     // A structured request in this unencrypted room is never run: answered, with the way to the encrypted room.
     let key = stroma_graph::ns::event_type("request.v1");
     let mut structured = msg("space.create");
@@ -547,7 +561,7 @@ async fn an_adopted_room_is_reconciled_and_commands_answer() {
     let resp = &answer[stroma_graph::ns::event_type("response.v1").as_str()];
     assert_eq!(resp["request_id"], "r1", "{answer}");
     assert_eq!(resp["code"], "unencrypted", "{answer}");
-    assert!(answer["body"].as_str().unwrap().contains("!secure"));
+    assert!(answer["body"].as_str().unwrap().contains("command center"));
     assert_eq!(w.ctx.matrix.me().as_str(), "@stroma:example.org");
 }
 

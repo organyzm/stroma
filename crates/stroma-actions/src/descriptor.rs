@@ -49,7 +49,7 @@ pub struct ActionDescriptor {
     /// never journaled, never written to Matrix, never kept while waiting.
     #[serde(default)]
     pub private_output: bool,
-    /// The word that launches it in a command room (`!create`).
+    /// The word that launches it in a command center (`!create`).
     #[serde(default)]
     pub command: Option<String>,
     /// Other words for it.

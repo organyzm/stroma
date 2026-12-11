@@ -188,6 +188,7 @@ async fn serve(config: Config) -> std::io::Result<()> {
         (
             wiring::RequestsWiring {
                 handle: stroma_requests::DeviceHandle::new(),
+                links: stroma_requests::SecretLinks::new(config.api.public_url.clone()),
                 store: Arc::new(stroma_requests::PgRequestStore::new(db.clone()))
                     as Arc<dyn stroma_requests::RequestStore>,
                 mode: r.identity,
@@ -201,11 +202,14 @@ async fn serve(config: Config) -> std::io::Result<()> {
                 store_path: r.store_path.clone(),
                 store_passphrase: r.store_passphrase.as_ref().map(|s| s.expose().to_owned()),
                 room_name: r.room_name.clone(),
+                impulse_name: r.impulse_name.clone(),
                 verify_url: config
                     .api
                     .public_url
                     .as_ref()
                     .map(|u| format!("{u}/_stroma/verify")),
+                api_url: config.api.public_url.clone(),
+                widgets_origin: config.widgets.origin.clone(),
             },
         )
     });

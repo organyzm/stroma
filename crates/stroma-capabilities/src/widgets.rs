@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! The widgets of capabilities (stroma-08): a capability whose manifest has a
 //! `[widget]` shows it in the rooms of the spaces where it is enabled (on the
-//! space or above, any instance) and in the command rooms. Answers the
+//! space or above, any instance) and in the command centers. Answers the
 //! `Widgets` port of stroma-actions, read by the Matrix projection.
 //!
 //! The URL is the widget's page plus what it needs to find Stroma and its
 //! space: `stroma_api` (the API as browsers reach it), `capability`, `node`
-//! (the space's key; absent in a command room), and the variables the client
+//! (the space's key; absent in a command center), and the variables the client
 //! fills (`$matrix_user_id`, `$matrix_room_id`, `$matrix_widget_id`). The
 //! widget signs in with the person's OpenID token: it never does more than them.
 
@@ -207,7 +207,7 @@ mod tests {
             .unwrap();
         assert_eq!(w.at(&lab).await.unwrap().len(), 1);
 
-        // A command room: every capability with a widget, no node.
+        // A command center: every capability with a widget, no node.
         let dm = w.everywhere();
         assert_eq!(dm.len(), 1);
         assert!(!dm[0].url.contains("node="));

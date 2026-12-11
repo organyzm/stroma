@@ -29,24 +29,21 @@ Tree widget's session or any other widget's. Only the widget's files need to be 
 
 ### Where it shows
 
-`@stroma` puts it in rooms through the projection, as state (`im.vector.modular.widgets`, state key
-`stroma-cap-<capability>`, written by `@stroma`, which alone may write widgets in the rooms it created):
+In each person's **command center** (stroma-16), as state written by Stroma's device, its creator
+(`im.vector.modular.widgets`, state key `stroma-cap-<capability>`): every capability with a widget, without a space;
+the widget lets the person pick among the spaces they see where it is enabled, or, when that space is hidden from
+them, the highest spaces they see below it (`GET /capabilities/{name}/where`). The
+Tree, **Actions** (below) and the first capability widget are pinned at the top (`io.element.widgets.layout`, three at most).
 
-- in the room of **every space where the capability holds**: enabled there or above, by any instance (the nearest
-  installation decides, as for calls); pinned at the top next to the Tree (`io.element.widgets.layout`, three at most);
-- in the **command rooms** (direct message with Stroma, D24): every capability with a widget, without a space; the widget
-  lets the person pick among the spaces they see where it is enabled (`GET /capabilities/{name}/where`);
-- not in archived rooms, nor in adopted rooms (Stroma does not write their state).
-
-`action.enable` and `action.disable` (formerly `capability.*`) publish `node.capability_changed` in the change feed: the projection then
-brings the room of that space and of every space below it in line (the widget added, or removed with an empty
-content); reconciliation does the same for every room and command room.
+The rooms of spaces keep the **Tree** only: since stroma-16 no capability widget is pinned there any more (the
+projection removes those it had put, with an empty content). Organyzm's app shows no widget, so nothing changes for it.
+A command center of before stroma-16 gets its widgets the first time Stroma's device writes there after the update.
 
 ### Its URL
 
 Stroma adds what the widget needs: `stroma_api` (the API as browsers reach it: `[api] public_url` + `/_stroma/v0`, the
 first version's prefix, an alias of `/_stroma/v1` kept for the URLs already in rooms),
-`capability`, `node` (the space's key; absent in a command room) and the variables the client fills:
+`capability`, `node` (the space's key; absent in a command center) and the variables the client fills:
 `room=$matrix_room_id&user=$matrix_user_id&widgetId=$matrix_widget_id`. A widget should talk only to the Stroma it was
 configured for (the example's server fills it from `STROMA_API_URL` and its CSP names it).
 
@@ -73,11 +70,25 @@ cookies. The widget SDK is served to any origin at `/_stroma/v0/widgets/sdk/inde
 
 The Tree widget is written on it (`widgets/tree/app.js` imports `../sdk/index.js`).
 
+## The Actions widget: the generic form (stroma-16)
+
+`widgets/action/`, served by the daemon at `/_stroma/v0/widgets/action/` (the API's origin, like the Tree), pinned in
+each command center: every action the person may launch (main, then expert; never the internal ones), and for each
+one a form **built from its input schema** (`form.js`): a choice is a list, a space is picked among those the person
+sees (the fields the action names as targets), a boolean a box, an object JSON, a **secret** a password field (sent to
+the API only, never in a message), a **package** a file (`POST /action-packages`, then its upload ID). Running it is
+`POST /actions/{name}`: done, held ("you will be told in Impulse") or the refusal with its reason; the command that does
+the same in the command center is shown under the form. `?action=<id>` opens one action. An action with its own widget
+(a received action, `widget` in its folder) shows that one instead, in the command center.
+
+The same form exists as a thread of the command center for clients without widgets (Element X): see
+[requests](requests.md).
+
 ## Confirmation from the person's device
 
 The model's `device:` actions run only from a checked device (rule R3, stroma-requests). Asked from a widget or the API
 (a session the homeserver alone vouches for), such an action is **held until the person confirms it from their own
-verified device**: Stroma asks them in their encrypted command room ("Confirm from this device…"), they reply
+verified device**: Stroma asks them in their Impulse room ("Confirm from this device…"), they reply
 `approve`, and only then does it run (`Pipeline::decide` checks the device, as for any approval). One hour to
 confirm. Never for an agent, never for `approval.decide` and `member.vouch` (their proof is the device itself), and
 not when the call would also wait for someone's approval: then it is refused, to be sent from the device directly.
@@ -91,7 +102,7 @@ message.
 ## Request access
 
 `access.request { node, permission?, reason? }` (needs `view`): Stroma tells the people who hold `grant` on that space,
-in their command rooms, who asks for what; it grants nothing by itself. Journaled with who was asked.
+in their Impulse rooms, who asks for what; it grants nothing by itself. Journaled with who was asked.
 
 ## The e-mail widget (send-email)
 
@@ -112,4 +123,5 @@ An action added as a package (`action.create`, [actions.md](actions.md)) may car
 files). It is served from **another origin** than the API, set by the operator: `[widgets] origin =
 "https://widgets.acme.example"`, a host pointed at the daemon; `GET /_stroma/v1/action-widgets/<id>/<path>` answers only
 for that host, so a received widget never runs where the API's sessions live. Without `[widgets] origin`, received
-widgets are not served. Placing them in the command rooms comes with the command center (stroma-16).
+widgets are not served. Each person's command center shows them (state key `stroma-action-<id>`, with `action` and
+`stroma_api` in the URL), next to the Tree and the generic Actions widget.

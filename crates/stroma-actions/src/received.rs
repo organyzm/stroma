@@ -100,6 +100,38 @@ fn allowed_file(path: &str) -> bool {
     path.starts_with("widget/") && ext.is_some_and(|e| STATIC_EXTENSIONS.contains(&e.as_str()))
 }
 
+/// A package made of files sent one by one (stroma-16: files in a thread of the
+/// command center, from a client that sends no zip): `action.toml` and the
+/// JSON files at the top, every other file under `widget/`. Stored, not
+/// compressed; [`read_package`] checks it as any package.
+pub fn package_from_files(files: &[(String, Vec<u8>)]) -> Result<Vec<u8>, String> {
+    use std::io::Write as _;
+    let mut out = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let opts = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Stored)
+        .unix_permissions(0o644);
+    let mut seen = std::collections::BTreeSet::new();
+    for (name, bytes) in files {
+        let base = name.rsplit(['/', '\\']).next().unwrap_or(name);
+        if base.is_empty() || base.starts_with('.') {
+            return Err(format!("{name}: not a file name"));
+        }
+        let top = base == "action.toml" || base.to_lowercase().ends_with(".json");
+        let path = if top {
+            base.to_owned()
+        } else {
+            format!("widget/{base}")
+        };
+        if !seen.insert(path.clone()) {
+            return Err(format!("{base}: sent twice"));
+        }
+        out.start_file(path.as_str(), opts)
+            .map_err(|e| e.to_string())?;
+        out.write_all(bytes).map_err(|e| e.to_string())?;
+    }
+    Ok(out.finish().map_err(|e| e.to_string())?.into_inner())
+}
+
 /// Reads a zip of an action's folder (its files at the top, or in one folder).
 pub fn read_package(bytes: &[u8]) -> Result<Package, String> {
     if bytes.len() > MAX_PACKAGE_BYTES {

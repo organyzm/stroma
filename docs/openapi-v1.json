@@ -1334,7 +1334,7 @@
             "type": "string"
           },
           "event_ns": {
-            "description": "prefix of Stroma's Matrix events (structured requests in command rooms)",
+            "description": "prefix of Stroma's Matrix events (structured requests in command centers)",
             "type": "string"
           },
           "prefix": {
@@ -2522,6 +2522,27 @@
           }
         ],
         "summary": "The signed-in person"
+      }
+    },
+    "/_stroma/v1/widgets/action/{file}": {
+      "get": {
+        "operationId": "widgetAction",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "file",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "a file"
+          }
+        },
+        "summary": "The Actions widget, the generic form of every action (index.html?action=<id>)"
       }
     },
     "/_stroma/v1/widgets/sdk/{file}": {

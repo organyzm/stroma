@@ -264,7 +264,7 @@ export class Stroma extends Session {
      * Lets `agent` (its own account) call `actions` (names, `prefix.*` or `*`) on `node` and below, for this person,
      * never beyond their rights; until a date or for a duration (30 days by default). Sent from the person's own device
      * when one is given (`withDevice`, or `via: "device"`); through the API otherwise, where it is held until they confirm
-     * it from their device in their encrypted command room.
+     * it from their device in their command center.
      */
     grant: (agent: string, node: SpaceRef, actions: string[],
             opts: { until?: string; duration?: string; note?: string; via?: "api" | "device" } = {}) => {

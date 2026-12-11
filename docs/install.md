@@ -148,7 +148,9 @@ curl -fsS -X POST -H "Authorization: Bearer $(sudo cat secrets/as_token)" \
   http://127.0.0.1:8008/_matrix/client/v3/register
 ```
 
-In Element, open a direct message with `@stroma:acme.example` and send `!help`.
+In Element, open a direct message with `@stroma:acme.example`: Stroma answers with the link to your **command center**
+(an encrypted room with its device; it is also opened for each person who gets a role). Verify Stroma there, then send
+`!help`.
 
 ## 6. Reverse proxy
 
@@ -165,7 +167,7 @@ installation behind Traefik ([`bench/compose.yaml`](../bench/compose.yaml)).
 
 ### Requests from devices and Stroma's device (MSC4190)
 
-`[requests] enabled = true` gives Stroma **one** device, `@stroma_device`, in the encrypted command rooms only
+`[requests] enabled = true` gives Stroma **one** device, `@stroma_device`, in the command centers only
 (`@stroma` itself never has a device: it never receives the keys of your discussions). An application service cannot log in
 through MAS, so the daemon creates that device itself with **MSC4190**: the registration carries
 `io.element.msc4190: true` (recent Synapse reads it; nothing to enable in `homeserver.yaml`). A homeserver without MSC4190

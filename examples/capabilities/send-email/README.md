@@ -33,13 +33,13 @@ curl -X POST $STROMA/_stroma/v1/actions/action.enable -H "Authorization: Bearer 
   "account": {"smtp_url": "smtp://studio:password@mail.acme.example:587"}}'
 ```
 
-A member asks, in their command room with Stroma:
+A member asks, in their command center with Stroma:
 
 ```
 !mail.send node=dupont~k3x9a2 to=contact@bakery.fr subject="Your homepage" text="First draft is ready."
 ```
 
-The call waits; the owners are asked in their encrypted command room; one replies `approve`; the e-mail leaves, once.
+The call waits; the owners are asked in their command center; one replies `approve`; the e-mail leaves, once.
 
 ## Its widget
 

@@ -45,17 +45,20 @@ parents shows in several spaces. A move rewrites only the links of the moved roo
 
 `im.vector.modular.widgets` with state key `stroma-tree` (`type: m.custom`, `name: Tree`,
 `url: <api.public_url>/_stroma/v0/widgets/tree/index.html?node=<key>&…`) and an `io.element.widgets.layout` that
-pins it at the top, in the rooms @stroma created and in command rooms. Element does not show widgets in a
-space's own view (see ECARTS): the widget is reached from rooms and from the command room.
+pins it at the top, in the rooms @stroma created and in command centers (with `stroma-actions`, the generic form,
+and the capabilities' widgets, written there by Stroma's device: stroma-16). Element does not show widgets in a
+space's own view (see ECARTS): the widget is reached from rooms and from the command center.
 
 ## Messages
 
-`@stroma` reads messages only in **command rooms** (a direct message a person opened with it, `is_direct`), and
-only those starting with `!`. It answers with `m.notice` (HTML body, matrix.to links). Nothing in Stroma reads
-the messages of a space's rooms.
+`@stroma` reads messages only in a direct message a person opened with it (`is_direct`), and only those starting
+with `!`: it never runs them (stroma-16) and answers with the link to the person's command center (`m.notice`). Nothing
+in Stroma reads the messages of a space's rooms.
 
-**Encrypted command rooms** (stroma-requests, `requests.md`): Stroma's device `@stroma_device` reads every
-encrypted `m.room.message` of the person the room belongs to. Members of the content (Stroma's own, not types,
+**Command centers and Impulse rooms** (stroma-requests, `requests.md`): Stroma's device `@stroma_device` reads every
+encrypted `m.room.message` of the person the room belongs to, and their poll responses (`org.matrix.msc3381.poll.response`:
+`approve|<call>`, `reject|<call>`, `form|<thread>|<value>`). Stroma sends polls (`org.matrix.msc3381.poll.start`) after a
+solicitation and for a form's choices; a form's questions are in a thread (`m.thread`) of the command. Members of the content (Stroma's own, not types,
 so any client shows the text `body`):
 
 | Member | Sent by | Content |

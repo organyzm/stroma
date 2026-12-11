@@ -32,7 +32,7 @@ if (right.state === "write") {
 
 The widget never decides anything: Stroma checks every call again (the authorization model, the Gate, approvals, and
 the person's own device when the model lists the action under `device:`; such a call answers `held` and the person
-confirms it in their encrypted command room with Stroma).
+confirms it in their command center with Stroma).
 
 ## API
 

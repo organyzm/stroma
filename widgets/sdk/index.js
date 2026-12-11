@@ -209,7 +209,7 @@ export class Session {
     return this.request("GET", `/capabilities/at/${encodeURIComponent(node)}`);
   }
 
-  /** The spaces the person sees where `capability` is enabled (a widget opened in a command room). */
+  /** The spaces the person sees where `capability` is enabled (a widget opened in a command center). */
   async where(capability) {
     return (await this.request("GET", `/capabilities/${encodeURIComponent(capability)}/where`)).spaces ?? [];
   }

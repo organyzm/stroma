@@ -80,7 +80,7 @@ async function main() {
   document.body.dataset.user = session.userId;
   let node = params.node;
   if (!node) {
-    // A command room (direct message with Stroma): pick a space where e-mail is enabled.
+    // A command center (no space in the URL): pick a space where e-mail is enabled.
     const spaces = await session.where(CAPABILITY);
     $("space").replaceChildren(...spaces.map((s) => new Option(s.name, s.node)));
     $("pick").hidden = false;

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! A request: one message in a person's encrypted command room, from received
-//! to answered.
+//! A request: one message in a person's command center (the encrypted room
+//! with Stroma's device), from received to answered.
 //!
 //! received (`request_log`, once per request ID: a replay gets the same answer
 //! and runs nothing) → rule R3 ([`crate::trust`]) → refused (with the reason) |
@@ -23,6 +23,12 @@
 //! structured `EVENT_NS.approval.v1` `{ call_id, decision, note? }`. Never a
 //! reaction (reactions are not encrypted). The core checks the rest: a person,
 //! from a verified identity, holding the right.
+//!
+//! stroma-16: the approvals and the news go to the person's second room,
+//! **Impulse**, where a decision is also an answer to a poll (`approve|<call>`,
+//! `reject|<call>`: a poll response is an encrypted event of their device,
+//! checked by R3 like a message). A command that misses fields opens its form
+//! in a thread ([`crate::form`]); `!adopt` runs here, checked from the device.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -34,6 +40,8 @@ use stroma_graph::{Actor, IdentityTrust, Node, NodeKey, NodeRef, RoomId, UserId}
 use stroma_matrix::dm_commands::{self, Command, Reply};
 use stroma_matrix::{MatrixCtx, describe_failure};
 
+use crate::form::{self, Forms, Question, Step};
+use crate::secret::{SecretLinks, SecretReceived};
 use crate::store::{Begin, Finished, IdentityRecord, Received, RequestStore};
 use crate::trust::{self, Evidence, IdentityMode, Verdict};
 use crate::vouch::MEMBER_VOUCH;
@@ -156,14 +164,47 @@ fn looks_like_call_id(w: &str) -> bool {
         && w.chars().filter(|c| *c == '-').count() == 4
 }
 
+/// A file of a message (decrypted by the device client), for a package.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Attachment {
+    pub name: String,
+    pub bytes: Vec<u8>,
+}
+
 /// A decrypted message, as the device client hands it over.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Incoming {
     pub room_id: String,
     pub event_id: String,
     pub sender: UserId,
-    /// The `m.room.message` content.
+    /// The `m.room.message` content (or a poll response's).
     pub content: Value,
+    /// The file it carries, downloaded (an `m.file` of a form's thread).
+    pub files: Vec<Attachment>,
+}
+
+/// A message Stroma's device sends: its type (`m.room.message`, a poll) and content.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Outgoing {
+    pub event_type: String,
+    pub content: Value,
+}
+
+impl Outgoing {
+    pub fn message(content: Value) -> Self {
+        Self {
+            event_type: "m.room.message".into(),
+            content,
+        }
+    }
+
+    fn notice(text: impl Into<String>, root: Option<&str>) -> Self {
+        let c = json!({ "msgtype": "m.notice", "body": text.into() });
+        Self::message(match root {
+            Some(r) => form::in_thread(c, r),
+            None => c,
+        })
+    }
 }
 
 /// What the message asks.
@@ -171,8 +212,14 @@ pub struct Incoming {
 pub enum Parsed {
     /// Not for Stroma (a reaction, an empty or non-text message).
     Ignore,
-    /// Read only, answered without a call (`help`, `tree`, `secure`).
+    /// A command run here without one call (`!adopt`).
     Read(Command),
+    /// A command that misses fields: its form.
+    Form {
+        action: String,
+        input: Value,
+        missing: Vec<String>,
+    },
     /// An action call.
     Call {
         request_id: Option<String>,
@@ -248,10 +295,16 @@ pub fn parse(content: &Value, catalog: &stroma_actions::Catalog) -> Parsed {
             input,
         },
         Some(Command::Bad(why)) => Parsed::Bad(why),
-        Some(Command::Adopt { .. }) => {
-            Parsed::Bad("!adopt is a command of your direct message with @stroma".into())
-        }
-        Some(cmd) => Parsed::Read(cmd),
+        Some(Command::Form {
+            action,
+            input,
+            missing,
+        }) => Parsed::Form {
+            action,
+            input,
+            missing,
+        },
+        Some(cmd @ Command::Adopt { .. }) => Parsed::Read(cmd),
     }
 }
 
@@ -312,6 +365,31 @@ pub struct Processor {
     /// their calls carry `ActorKind::Agent`, for their own rights only (an
     /// agent acts for a person through MCP, under a delegation).
     pub agents: Arc<dyn stroma_actions::Agents>,
+    /// The forms in progress (stroma-16).
+    pub forms: Arc<Forms>,
+    /// The one-time links of secrets (stroma-16).
+    pub links: Arc<SecretLinks>,
+    /// Where packages sent in a thread are kept (`action.create`); `None`: refused.
+    pub packages: Option<Arc<dyn stroma_graph::ports::packages::PackageStore>>,
+}
+
+use stroma_actions::received::MAX_PACKAGE_BYTES;
+
+fn upload_id() -> String {
+    const ALPHABET: &[u8] = b"0123456789abcdefghijklmnopqrstuvwxyz";
+    let mut out = String::from("up_");
+    let mut x = uuid::Uuid::new_v4().as_u128() ^ uuid::Uuid::new_v4().as_u128().rotate_left(64);
+    for _ in 0..24 {
+        out.push(ALPHABET[(x % 36) as usize] as char);
+        x /= 36;
+    }
+    out
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
 }
 
 /// The node fields an action may name, in the order they are looked at for
@@ -337,14 +415,7 @@ impl Processor {
         let (request_id, action, input) = match parsed {
             Parsed::Ignore => return None,
             Parsed::Bad(why) => return Some(simple(&msg.event_id, "bad", &why)),
-            Parsed::Read(Command::Secure) => {
-                return Some(simple(
-                    &msg.event_id,
-                    "read",
-                    "This is your encrypted command room: requests sent here are checked from your device.",
-                ));
-            }
-            Parsed::Read(_) => return None,
+            Parsed::Read(_) | Parsed::Form { .. } => return None,
             Parsed::Call {
                 request_id,
                 action,
@@ -355,6 +426,326 @@ impl Processor {
                 input,
             ),
         };
+        Some(self.call_path(msg, ev, request_id, action, input).await)
+    }
+
+    /// Every message of a command center or of an Impulse room, with all
+    /// Stroma sends back (an answer, a form's questions and polls…).
+    pub async fn handle_all(&self, msg: &Incoming, ev: &Evidence) -> Vec<Outgoing> {
+        match self.store.room_owner(&msg.room_id).await {
+            Ok(Some(owner)) if owner == msg.sender => {}
+            Ok(_) => return Vec::new(),
+            Err(e) => {
+                tracing::error!(room = %msg.room_id, error = %e, "request store");
+                return Vec::new();
+            }
+        }
+        // A poll answered: a decision (Impulse) or a form's choice.
+        if let Some((_poll, answer)) = form::poll_answer(&msg.content) {
+            return self.poll_answered(msg, ev, &answer).await;
+        }
+        // A message in the thread of a form in progress.
+        if let Some(root) = form::thread_of(&msg.content).map(str::to_owned)
+            && self.forms.owner(&root).is_some()
+        {
+            return self.form_message(msg, ev, &root).await;
+        }
+        let impulse = self.store.is_impulse(&msg.room_id).await.unwrap_or(false);
+        if impulse && parse_decision(&msg.content).is_none() {
+            if form::thread_of(&msg.content).is_none()
+                && msg.content.get("msgtype").and_then(Value::as_str) == Some("m.text")
+            {
+                return vec![Outgoing::notice(
+                    "Impulse brings you the approvals asked of you and the news of your organisations: answer a request here (reply approve or reject, or the poll). Commands go to your command center.",
+                    None,
+                )];
+            }
+            return Vec::new();
+        }
+        if !msg.files.is_empty() && parse_decision(&msg.content).is_none() {
+            return vec![Outgoing::notice(
+                "A file is read only for an action that asks for one: write !add-action <space> (or !update-action), then send the zip, or the files, in its thread.",
+                None,
+            )];
+        }
+        if parse_decision(&msg.content).is_none() {
+            match parse(&msg.content, self.pipeline.catalog()) {
+                Parsed::Form {
+                    action,
+                    input,
+                    missing,
+                } => return self.form_start(msg, ev, &action, input, missing).await,
+                Parsed::Read(cmd) => {
+                    let actor = match self.check(msg, ev).await {
+                        Ok(a) => a,
+                        Err(r) => {
+                            return vec![Outgoing::message(refused(&msg.event_id, &r).content())];
+                        }
+                    };
+                    let reply = match dm_commands::run(&self.ctx, &self.pipeline, &actor, cmd).await
+                    {
+                        Ok(r) => r,
+                        Err(e) => Reply::text(format!("⛔ {e}")),
+                    };
+                    return vec![Outgoing::message(reply.content())];
+                }
+                _ => {}
+            }
+        }
+        self.handle(msg, ev)
+            .await
+            .map(|a| vec![Outgoing::message(a.content())])
+            .unwrap_or_default()
+    }
+
+    async fn poll_answered(&self, msg: &Incoming, ev: &Evidence, answer: &str) -> Vec<Outgoing> {
+        let decision = answer
+            .strip_prefix(form::POLL_APPROVE)
+            .map(|c| ("approve", c))
+            .or_else(|| {
+                answer
+                    .strip_prefix(form::POLL_REJECT)
+                    .map(|c| ("reject", c))
+            });
+        if let Some((decision, call)) = decision {
+            let input = json!({ "call": call, "decision": decision });
+            let a = self
+                .call_path(
+                    msg,
+                    ev,
+                    msg.event_id.clone(),
+                    APPROVAL_DECIDE.to_owned(),
+                    input,
+                )
+                .await;
+            return vec![Outgoing::message(a.content())];
+        }
+        let Some((root, value)) = form::parse_form_answer(answer) else {
+            return Vec::new();
+        };
+        if let Err(r) = self.check(msg, ev).await {
+            return vec![Outgoing::message(form::in_thread(
+                refused(&msg.event_id, &r).content(),
+                root,
+            ))];
+        }
+        let step = self.forms.choice(root, &msg.sender, value);
+        match step {
+            Some(s) => self.step_out(Some((msg, ev)), &msg.sender, root, s).await,
+            None => Vec::new(),
+        }
+    }
+
+    async fn form_start(
+        &self,
+        msg: &Incoming,
+        ev: &Evidence,
+        action: &str,
+        input: Value,
+        missing: Vec<String>,
+    ) -> Vec<Outgoing> {
+        if let Err(r) = self.check(msg, ev).await {
+            return vec![Outgoing::message(refused(&msg.event_id, &r).content())];
+        }
+        let Some(d) = self.pipeline.catalog().get(action) else {
+            return vec![Outgoing::notice(format!("unknown action {action}"), None)];
+        };
+        let root = msg.event_id.clone();
+        let step = self
+            .forms
+            .start(&root, &msg.sender, &msg.room_id, &d, input, missing);
+        let mut out = vec![Outgoing::notice(
+            format!(
+                "🧾 {} — {}. I ask what is missing in this thread, one question at a time (cancel drops it). In Element Web, the Actions widget of this room is the same form.",
+                d.name, d.summary
+            ),
+            Some(&root),
+        )];
+        out.extend(
+            self.step_out(Some((msg, ev)), &msg.sender, &root, step)
+                .await,
+        );
+        out
+    }
+
+    async fn form_message(&self, msg: &Incoming, ev: &Evidence, root: &str) -> Vec<Outgoing> {
+        if let Err(r) = self.check(msg, ev).await {
+            return vec![Outgoing::message(form::in_thread(
+                refused(&msg.event_id, &r).content(),
+                root,
+            ))];
+        }
+        let mut out = Vec::new();
+        if !msg.files.is_empty() {
+            for f in &msg.files {
+                if let Some(s) = self.forms.file(root, &msg.sender, &f.name, f.bytes.clone()) {
+                    out.extend(self.step_out(Some((msg, ev)), &msg.sender, root, s).await);
+                }
+            }
+            return out;
+        }
+        if msg.content.get("msgtype").and_then(Value::as_str) != Some("m.text") {
+            return out;
+        }
+        let body = msg
+            .content
+            .get("body")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let body = strip_reply_fallback(body.trim());
+        if let Some(s) = self.forms.text(root, &msg.sender, body) {
+            out.extend(self.step_out(Some((msg, ev)), &msg.sender, root, s).await);
+        }
+        out
+    }
+
+    /// A secret posted on its one-time page: the form goes on in the thread.
+    /// Returns the room to write in and what to write.
+    pub async fn secret_received(&self, s: SecretReceived) -> Option<(String, Vec<Outgoing>)> {
+        let step = self.forms.secret(&s.root, &s.user, &s.field, &s.value)?;
+        let mut out = vec![Outgoing::notice(
+            format!(
+                "🔑 {} received from its page, sealed (never in a message).",
+                s.field
+            ),
+            Some(&s.root),
+        )];
+        out.extend(self.step_out(None, &s.user, &s.root, step).await);
+        Some((s.room, out))
+    }
+
+    /// What a step of a form sends.
+    async fn step_out(
+        &self,
+        from: Option<(&Incoming, &Evidence)>,
+        user: &UserId,
+        root: &str,
+        step: Step,
+    ) -> Vec<Outgoing> {
+        match step {
+            Step::Ask(q) => self.question_out(user, root, &q),
+            Step::Again(why, q) => {
+                let mut out = vec![Outgoing::notice(format!("↩ {why}"), Some(root))];
+                if matches!(q, Question::Confirm { .. } | Question::Choice { .. }) {
+                    out.extend(self.question_out(user, root, &q));
+                }
+                out
+            }
+            Step::Received(n) => vec![Outgoing::notice(
+                format!("📎 {n} file(s) received: send more, or write done."),
+                Some(root),
+            )],
+            Step::Cancelled => vec![Outgoing::notice("✖ Dropped: nothing was run.", Some(root))],
+            Step::Upload { field, files } => match self.store_upload(user, files).await {
+                Ok(id) => {
+                    let mut out = vec![Outgoing::notice(
+                        format!("📦 package received ({id})."),
+                        Some(root),
+                    )];
+                    if let Some(s) = self.forms.set(root, user, &field, json!(id)) {
+                        out.extend(Box::pin(self.step_out(from, user, root, s)).await);
+                    }
+                    out
+                }
+                Err(e) => vec![Outgoing::notice(
+                    format!(
+                        "⛔ this package is not taken: {e}. Send it again (a zip, or the files then done)."
+                    ),
+                    Some(root),
+                )],
+            },
+            Step::Run { action, input } => {
+                let Some((msg, ev)) = from else {
+                    return Vec::new();
+                };
+                let a = self
+                    .call_path(msg, ev, msg.event_id.clone(), action, input)
+                    .await;
+                vec![Outgoing::message(form::in_thread(a.content(), root))]
+            }
+        }
+    }
+
+    fn question_out(&self, user: &UserId, root: &str, q: &Question) -> Vec<Outgoing> {
+        let mut out = Vec::new();
+        match q {
+            Question::Text { prompt, .. } | Question::Files { prompt, .. } => {
+                out.push(Outgoing::notice(prompt.clone(), Some(root)));
+            }
+            Question::Choice { prompt, .. } => {
+                out.push(Outgoing::notice(prompt.clone(), Some(root)));
+            }
+            Question::Confirm { recap } => {
+                out.push(Outgoing::notice(recap.clone(), Some(root)));
+            }
+            Question::Secret { field, prompt } => {
+                let (action, room) = self
+                    .forms
+                    .owner(root)
+                    .map(|(_, room)| (self.forms.action_of(root).unwrap_or_default(), room))
+                    .unwrap_or_default();
+                match self.links.issue(user, &action, field, root, &room) {
+                    Some(url) => out.push(Outgoing::notice(
+                        format!(
+                            "{prompt}: a secret is never written in a message. Open this one-time link (valid 10 minutes) and type it there: {url}"
+                        ),
+                        Some(root),
+                    )),
+                    None => {
+                        self.forms.drop_form(root);
+                        out.push(Outgoing::notice(
+                            format!("{prompt}: this Stroma has no public address for its secret page ([api] public_url): set it through the API. The form is dropped."),
+                            Some(root),
+                        ));
+                    }
+                }
+            }
+        }
+        if let Some((t, c)) = form::form_poll(root, q) {
+            out.push(Outgoing {
+                event_type: t,
+                content: c,
+            });
+        }
+        out
+    }
+
+    /// The files of a package, kept as an upload of `user` (a zip as it is, or files zipped).
+    async fn store_upload(
+        &self,
+        user: &UserId,
+        files: Vec<(String, Vec<u8>)>,
+    ) -> Result<String, String> {
+        let Some(packages) = &self.packages else {
+            return Err("this Stroma takes no packages".into());
+        };
+        let bytes = match files.as_slice() {
+            [(name, b)] if name.to_lowercase().ends_with(".zip") => b.clone(),
+            _ => stroma_actions::received::package_from_files(&files)?,
+        };
+        if bytes.len() > MAX_PACKAGE_BYTES {
+            return Err(format!("a package is at most {MAX_PACKAGE_BYTES} bytes"));
+        }
+        stroma_actions::received::read_package(&bytes)?;
+        let up = stroma_graph::ports::packages::Upload {
+            id: upload_id(),
+            user: user.to_string(),
+            bytes,
+            at_ms: now_ms(),
+        };
+        packages.put_upload(&up).await.map_err(|e| e.to_string())?;
+        Ok(up.id)
+    }
+
+    /// A call from a message: recorded once (idempotence), run, finished.
+    async fn call_path(
+        &self,
+        msg: &Incoming,
+        ev: &Evidence,
+        request_id: String,
+        action: String,
+        input: Value,
+    ) -> Answer {
         let received = Received {
             user: msg.sender.clone(),
             request_id: request_id.clone(),
@@ -365,14 +756,14 @@ impl Processor {
         };
         match self.store.begin(&received).await {
             Ok(Begin::New) => {}
-            Ok(Begin::Seen(done)) => return Some(replayed(&request_id, done)),
+            Ok(Begin::Seen(done)) => return replayed(&request_id, done),
             Err(e) => {
                 tracing::error!(error = %e, "request store");
-                return Some(simple(
+                return simple(
                     &request_id,
                     "failed",
                     "Stroma could not record this request; try again later",
-                ));
+                );
             }
         }
         let answer = self.run(msg, ev, &request_id, &action, input).await;
@@ -397,7 +788,7 @@ impl Processor {
             status = %f.status, code = f.code.as_deref().unwrap_or(""),
             call_id = f.call_id.as_deref().unwrap_or(""), "request"
         );
-        Some(answer)
+        answer
     }
 
     /// R3, then the actor checked from the device.

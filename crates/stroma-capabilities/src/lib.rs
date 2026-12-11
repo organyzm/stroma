@@ -17,7 +17,7 @@
 //! - [`relay`]: changes of the graph relayed to subscribed capabilities by
 //!   signed webhooks.
 //! - [`widgets`]: the widgets of capabilities, in the rooms of the spaces
-//!   where they are enabled and in the command rooms (stroma-08).
+//!   where they are enabled and in the command centers (stroma-08).
 //! - [`api`]: `/_stroma/v0/capabilities`, `/_stroma/v0/accounts` (OAuth
 //!   connection of per-user accounts).
 //!

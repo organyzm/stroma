@@ -115,6 +115,61 @@ export class Person {
     throw new Error(this.user + ": no invitation from " + userId);
   }
 
+  /**
+   * Waits for a room of Stroma's device by its name (stroma-16: "Command center" and "Impulse", opened when the person
+   * received a role) and joins it; the room ID.
+   */
+  async waitRoomFrom(userId, name, timeout = 120000) {
+    const t0 = Date.now();
+    while (Date.now() - t0 < timeout) {
+      const id = await this.client(async (c, [who, n]) => {
+        const me = c.getUserId();
+        const r = c.getRooms().find((r) => ["invite", "join"].includes(r.getMyMembership()) && r.name === n
+          && (r.currentState.getMember(me)?.events?.member?.getSender() === who
+              || r.currentState.getMember(who)?.membership === "join"));
+        if (r) { if (r.getMyMembership() === "invite") await c.joinRoom(r.roomId); return r.roomId; }
+        return null;
+      }, [userId, name]);
+      if (id) return id;
+      await this.page.waitForTimeout(2000);
+    }
+    throw new Error(this.user + ": no room " + name + " from " + userId);
+  }
+
+  /** Sends a message in the thread of root (a form's answer), with the person's own client. */
+  async sendInThread(roomId, root, text) {
+    return this.client((c, [rid, r, t]) => c.sendMessage(rid, r, { msgtype: "m.text", body: t }).then((x) => x.event_id),
+                       [roomId, root, text]);
+  }
+
+  /** Stroma's messages (and polls) in the thread of root, oldest first: [{id, type, body}]. */
+  async threadMessages(roomId, root, sender) {
+    return this.client((c, [rid, r, who]) => {
+      const room = c.getRoom(rid);
+      const evs = [...(room?.getLiveTimeline().getEvents() || []), ...(room?.getThread(r)?.events || [])];
+      const seen = new Set();
+      return evs.filter((e) => e.getSender() === who && e.threadRootId === r && !seen.has(e.getId()) && seen.add(e.getId()))
+        .map((e) => ({ id: e.getId(), type: e.getType(), body: e.getContent().body || e.getContent()["org.matrix.msc1767.text"] || "",
+                       answers: (e.getContent()["org.matrix.msc3381.poll.start"]?.answers || []).map((a) => a.id) }));
+    }, [roomId, root, sender]);
+  }
+
+  /** Answers a poll as Element's poll buttons do (an encrypted poll response). */
+  async vote(roomId, pollId, answerId) {
+    return this.client((c, [rid, p, a]) => c.sendEvent(rid, "org.matrix.msc3381.poll.response",
+      { "org.matrix.msc3381.poll.response": { answers: [a] }, "m.relates_to": { rel_type: "m.reference", event_id: p } })
+      .then((x) => x.event_id), [roomId, pollId, answerId]);
+  }
+
+  /** Opens the thread of root in Element's right panel. */
+  async openThread(roomId, root) {
+    await this.page.evaluate((h) => { window.location.hash = h; }, "#/room/" + roomId + "/" + root);
+    await this.page.waitForTimeout(2000);
+    const summary = this.page.locator('[data-event-id="' + root + '"] .mx_ThreadSummary').first();
+    if (await summary.count()) await summary.click().catch(() => {});
+    await this.page.waitForTimeout(2500);
+  }
+
   /** The ID of a joined room by its name (names are unique in the scenario). */
   async roomId(name, anyMembership = false) {
     return this.client((c, [n, any]) => c.getRooms().find((r) => r.name === n && (any || r.getMyMembership() === "join"))?.roomId || null,
@@ -232,7 +287,7 @@ export class Person {
   }
 
   /**
-   * Verifies Stroma by emojis: Element on one side (the member Stroma of the command room, Verify), Stroma's
+   * Verifies Stroma by emojis: Element on one side (the member Stroma of the command center, Verify), Stroma's
    * verification page on the other (served by Stroma over HTTPS, a code of the Stroma host). onEmojis(page, vpage)
    * runs while both show the emojis, before anyone confirms.
    */

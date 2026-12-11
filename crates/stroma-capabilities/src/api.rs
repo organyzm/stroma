@@ -5,7 +5,7 @@
 //! - `GET /capabilities/at/{node}`: what holds on a space (needs `view`): each instance, enabled or not,
 //!   where it was enabled, its settings, and where its account was set with the field names. Never a value.
 //! - `GET /capabilities/{name}/where`: the spaces the caller sees where `name` is enabled (each instance's
-//!   installation): a widget opened in a command room lets the person pick one.
+//!   installation): a widget opened in a command center lets the person pick one.
 //! - `GET /accounts`: the caller's own accounts (capability, field names, when).
 //! - `POST /accounts/{capability}/connect`: `{ authorize_url }` to connect one's account by OAuth.
 //! - `GET /accounts/callback?state&code`: the provider's redirect; the account is stored through the write
@@ -125,6 +125,9 @@ async fn at_node(
     Json(json!({ "node": key.as_str(), "capabilities": out })).into_response()
 }
 
+/// The most spaces looked at below a hidden installation (`/where`).
+const WHERE_BELOW_MAX: usize = 5_000;
+
 async fn where_enabled(
     State(s): State<CapApi>,
     Path(name): Path<String>,
@@ -166,6 +169,37 @@ async fn where_enabled(
                 let _ = tx.rollback().await;
                 return store_error(&e);
             }
+        }
+    }
+    // stroma-16: the widget lives in the command center, without a space. A person
+    // with a role only below the space where it is enabled (that space hidden from
+    // her) picks among the highest spaces she sees below it, where it holds too.
+    for i in rows.iter().filter(|i| !seen.contains(&i.node)) {
+        let below = match tx.nodes_below(&i.node).await {
+            Ok(b) => b,
+            Err(e) => {
+                let _ = tx.rollback().await;
+                return store_error(&e);
+            }
+        };
+        let below: Vec<_> = below
+            .into_iter()
+            .filter(|n| !n.archived)
+            .take(WHERE_BELOW_MAX)
+            .collect();
+        let keys: Vec<stroma_graph::NodeKey> = below.iter().map(|n| n.key.clone()).collect();
+        let vis = match s.api.access.visible(&who.user, &keys).await {
+            Ok(v) => v,
+            Err(e) => return error(StatusCode::SERVICE_UNAVAILABLE, "access", e.to_string()),
+        };
+        for n in below
+            .iter()
+            .filter(|n| vis.contains(&n.key) && !n.parents.iter().any(|p| vis.contains(p)))
+        {
+            out.push(json!({
+                "node": n.key.as_str(), "id": n.id().to_string(), "name": n.name,
+                "kind": n.kind.as_str(), "instance": i.instance,
+            }));
         }
     }
     let _ = tx.rollback().await;

@@ -642,6 +642,8 @@ struct RawRequests {
     verify_code_file: Option<PathBuf>,
     #[serde(default = "default_room_name")]
     room_name: String,
+    #[serde(default = "default_impulse_name")]
+    impulse_name: String,
 }
 
 impl Default for RawRequests {
@@ -657,6 +659,7 @@ impl Default for RawRequests {
             verify_code: None,
             verify_code_file: None,
             room_name: default_room_name(),
+            impulse_name: default_impulse_name(),
         }
     }
 }
@@ -674,11 +677,14 @@ fn default_identity() -> String {
     "verified".into()
 }
 fn default_room_name() -> String {
-    "Stroma (secure)".into()
+    "Command center".into()
+}
+fn default_impulse_name() -> String {
+    "Impulse".into()
 }
 
-/// Requests from devices (stroma-requests): the encrypted command rooms with
-/// Stroma's device, rule R3, the verification page.
+/// Requests from devices (stroma-requests): each person's command center and
+/// Impulse room with Stroma's device, rule R3, the verification page.
 #[derive(Debug, Clone)]
 pub struct RequestsConfig {
     /// `@<device_localpart>:<server_name>`, in the exclusive namespace.
@@ -691,7 +697,10 @@ pub struct RequestsConfig {
     pub identity: stroma_requests::IdentityMode,
     /// Sign-in code of `/_stroma/verify` (or `STROMA_VERIFY_CODE`).
     pub verify_code: Secret,
+    /// Name of the command centers (default "Command center").
     pub room_name: String,
+    /// Name of the Impulse rooms (default "Impulse").
+    pub impulse_name: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1180,6 +1189,7 @@ impl Config {
                 identity,
                 verify_code,
                 room_name: r.room_name,
+                impulse_name: r.impulse_name,
             })
         } else {
             None

@@ -3925,6 +3925,7 @@ dependencies = [
  "matrix-sdk",
  "matrix-sdk-crypto",
  "reqwest",
+ "ring",
  "serde",
  "serde_json",
  "sqlx",
@@ -3937,6 +3938,7 @@ dependencies = [
  "tower",
  "tracing",
  "uuid",
+ "zip",
 ]
 
 [[package]]
