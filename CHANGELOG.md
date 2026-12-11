@@ -5,6 +5,12 @@ may change formats, always with a migration and a note here.
 
 ## Unreleased
 
+- **Example**: `examples/capabilities/mcp-client`, the tools of a remote MCP server (Streamable HTTP) as a capability:
+  one generic service (Python, standard library only), a fiche per server (manifest with `<name>.read` private and never
+  held, `<name>.write` held for the person when her agent asks, `<name>.tools`; `mcp.toml` with the frozen list of its
+  tools, class and fingerprint); a tool new or changed on the server is not exposed until an administrator accepts its
+  fingerprint in the installation's settings. Bench: an overlay's capability may connect accounts by OAuth
+  (`[capability.oauth]` of its `config/capabilities.toml`).
 - **API**: `POST /_stroma/v1/can` `{checks: [{permission, node}]}`: several checks for the signed-in person in one
   request (at most 100, the answers in order; a space unknown or hidden answers `code: not_found`); SDK `canMany`
   (D121: one `GET /can` per gesture ran a small deployment's database pool dry).

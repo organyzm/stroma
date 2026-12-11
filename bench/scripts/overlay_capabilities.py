@@ -8,12 +8,19 @@ in the overlay's compose.overlay.yaml):
     manifest = "organyzm/capabilities/memory/capability.toml"   # relative to bench/ of the deployed copy
     url = "http://oz-cap-memory:8090"                            # where the daemon calls it (bench network)
     public_url = "https://..."                                   # optional: where browsers reach its widget
+    [capability.oauth]                                           # optional: a manifest with [oauth] (account = "user")
+    authorize_url = "https://..."                                # where browsers are sent to consent
+    token_url = "http://..."                                     # where the daemon exchanges the code
+    client_id = "..."
 
 For each one, named by its manifest's `name`: a signing secret (CAPABILITY_<NAME>_SIGNING in the bench's secrets,
 generated once), its copy for the daemon (<run>/stroma/capability_<name>_signing) and for the service
 (<run>/capabilities/<name>/signing_secret, mounted read-only by the overlay's compose file), the manifest installed as
-<run>/stroma/capabilities/<name>.toml, and its [[capabilities.services]] entry in the daemon's configuration. A
-capability of the bench with the same name (e.g. mail, the send-email example) gives way: its entry is removed.
+<run>/stroma/capabilities/<name>.toml, and its [[capabilities.services]] entry in the daemon's configuration. With
+[capability.oauth], an OAuth client secret too (CAPABILITY_<NAME>_OAUTH, generated once): the daemon's copy
+<run>/stroma/capability_<name>_oauth and the provider's <run>/capabilities/<name>/oauth_client_secret (a fake provider of
+the overlay mounts it), and the entry's [capabilities.services.oauth]. A capability of the bench with the same name
+(e.g. mail, the send-email example) gives way: its entry is removed.
 
 Usage: overlay_capabilities.py <rendered capabilities.toml> <bench dir> <run dir> <secrets file> <daemon stroma.toml>
 Prints the names installed, one per line.
@@ -38,8 +45,8 @@ def write(path, text, mode, uid=0, gid=0):
     os.replace(tmp, path)
 
 
-def signing_secret(secrets_file, name):
-    key = "CAPABILITY_%s_SIGNING" % re.sub(r"[^A-Z0-9]", "_", name.upper())
+def signing_secret(secrets_file, name, what="SIGNING"):
+    key = "CAPABILITY_%s_%s" % (re.sub(r"[^A-Z0-9]", "_", name.upper()), what)
     lines = open(secrets_file, encoding="utf-8").read().splitlines() if os.path.exists(secrets_file) else []
     for line in lines:
         if line.startswith(key + "=") and len(line) > len(key) + 1:
@@ -111,6 +118,14 @@ def main():
                  'signing_secret_file = "/config/capability_%s_signing"' % name]
         if e.get("public_url"):
             block.append('public_url = "%s"' % e["public_url"])
+        oauth = e.get("oauth")
+        if oauth:
+            client = signing_secret(secrets_file, name, "OAUTH")
+            write(os.path.join(run, "stroma", "capability_%s_oauth" % name), client, 0o640, 0, DAEMON_GID)
+            write(os.path.join(own, "oauth_client_secret"), client, 0o600)
+            block += ["[capabilities.services.oauth]", 'authorize_url = "%s"' % oauth["authorize_url"],
+                      'token_url = "%s"' % oauth["token_url"], 'client_id = "%s"' % oauth["client_id"],
+                      'client_secret_file = "/config/capability_%s_oauth"' % name]
         blocks.append("\n".join(block))
         installed.append(name)
     text = drop_services(open(daemon_toml, encoding="utf-8").read(),

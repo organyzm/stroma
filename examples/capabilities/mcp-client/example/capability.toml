@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: Apache-2.0
+# A fiche of the MCP client (README.md): the tools of a wiki's MCP server as the capability wiki. Served by server.py
+# with FICHE_DIR pointing at this folder (with mcp.toml, its server and frozen tools). Each person connects her own
+# account by OAuth (the provider's endpoints and client in Stroma's configuration).
+name = "wiki"
+version = 1
+summary = "The wiki through its MCP server: read at once, write with your agreement when your agent asks."
+account = "user"
+
+[oauth]
+scopes = []
+
+[actions.read]
+summary = "Call a reading tool of the wiki (search, fetch): its answer to you only."
+requires = "contribute"
+mutates = false
+output = "private"
+[actions.read.input]
+tool = "string"
+arguments = "object?"
+
+[actions.write]
+summary = "Call a writing tool of the wiki (create, update): an agent's call waits for its person's agreement."
+requires = "contribute"
+approval = { by = "self", when = "agent" }
+[actions.write.input]
+tool = "string"
+arguments = "object?"
+
+[actions.tools]
+summary = "The wiki's tools here: those exposed (read, write) and those waiting for a review (new or changed)."
+requires = "contribute"
+mutates = false
