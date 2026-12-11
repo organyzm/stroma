@@ -17,6 +17,8 @@ may change formats, always with a migration and a note here.
   the device handled one task per message, one at a time per room (a large `!tree` no longer holds its sync).
   `[requests] room_name` now defaults to "Command center", new `impulse_name` ("Impulse"). `GET /actions` gives each
   action's `targets` and `widget`. Migration `0022_impulse`. See `docs/requests.md`, `docs/widgets.md`.
+  Stroma's device asks a person's keys before it accepts their verification (a device that signed in after their
+  command center was made could not read Stroma's emojis).
 - **Everything is an action** (stroma-15): every action is a folder `actions/<namespace>/<id>/` (`action.toml`, its input
   schema, a static widget), Stroma's own in `actions/stroma/`; each has a `!command` (unique: `!create`, `!move`,
   `!grant`…), a category (main: `!help`; expert: `!help expert`; internal), its dependencies. Reading is an action

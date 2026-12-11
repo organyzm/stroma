@@ -31,7 +31,8 @@ Tree widget's session or any other widget's. Only the widget's files need to be 
 
 In each person's **command center** (stroma-16), as state written by Stroma's device, its creator
 (`im.vector.modular.widgets`, state key `stroma-cap-<capability>`): every capability with a widget, without a space;
-the widget lets the person pick among the spaces they see where it is enabled (`GET /capabilities/{name}/where`). The
+the widget lets the person pick among the spaces they see where it is enabled, or, when that space is hidden from
+them, the highest spaces they see below it (`GET /capabilities/{name}/where`). The
 Tree, **Actions** (below) and the first capability widget are pinned at the top (`io.element.widgets.layout`, three at most).
 
 The rooms of spaces keep the **Tree** only: since stroma-16 no capability widget is pinned there any more (the
