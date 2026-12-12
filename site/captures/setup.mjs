@@ -100,15 +100,19 @@ try {
     "the thread lists the actions by category, then asks the organisation's name");
   await shot(lea, "setup-questionnaire", "Element Web: the questionnaire in Impulse's thread: the actions for information, then the name of the organisation");
   await lea.sendInThread(imp, welcome.id, "Acme Studio");
-  let kinds = null;
-  for (let i = 0; i < 60 && !kinds; i++) {
+  let kinds = null, proposed = null;
+  for (let i = 0; i < 60 && !kinds && !proposed; i++) {
     await lea.page.waitForTimeout(1500);
     kinds = (await lea.threadMessages(imp, welcome.id, DEVICE)).find((m) => m.answers.some((a) => a.endsWith("|organyzm")));
+    if (!kinds) proposed = (await lea.messages(imp, DEVICE)).find((m) => /proposes to set up/.test(m.body));
   }
-  check("U5", kinds, "the kinds come as a poll, with their hierarchy");
-  await lea.openThread(imp, welcome.id);
-  await shot(lea, "setup-kinds-poll", "Element Web: the kinds of spaces proposed as a poll, each with its hierarchy");
-  await lea.vote(imp, kinds.id, kinds.answers.find((a) => a.endsWith("|organyzm")));
+  // The bench's model defines its own kinds: then Stroma does not ask them (kinds "model").
+  check("U5", kinds || proposed, "the kinds come as a poll with their hierarchy, or from the model when it defines them (no question)");
+  if (kinds) {
+    await lea.openThread(imp, welcome.id);
+    await shot(lea, "setup-kinds-poll", "Element Web: the kinds of spaces proposed as a poll, each with its hierarchy");
+    await lea.vote(imp, kinds.id, kinds.answers.find((a) => a.endsWith("|organyzm")));
+  }
   const ask = await lea.waitMessage(imp, DEVICE, "proposes to set up", 120000);
   check("U6", /Acme Studio/.test(ask.body), "the last answer proposes the setup: Lea's Impulse asks her approval, with its summary");
   await lea.goRoom(imp);

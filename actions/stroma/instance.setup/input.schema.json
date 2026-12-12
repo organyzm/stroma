@@ -22,11 +22,16 @@
       "description": "how your spaces nest",
       "enum": [
         "simple",
-        "organyzm"
+        "organyzm",
+        "model"
+      ],
+      "x-hidden": [
+        "model"
       ],
       "x-labels": {
         "simple": "Simple: Space › Space or Item › Item",
-        "organyzm": "Organisation › Team, Folder or Project › Deliverable › Task"
+        "organyzm": "Organisation › Team, Folder or Project › Deliverable › Task",
+        "model": "The kinds of the authorization model (Stroma fills it when the model defines them)"
       }
     },
     "owners": {

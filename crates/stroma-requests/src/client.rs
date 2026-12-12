@@ -1175,7 +1175,19 @@ impl DeviceClient {
         let mut changes = std::pin::pin!(req.changes());
         let mut state = req.state();
         let mut ready_since: Option<Instant> = None;
+        let begun = Instant::now();
         loop {
+            // The person's client may start the SAS itself right after accepting (Element Web does):
+            // the crypto machine then holds it, even when the request's state was not seen to change.
+            if let Some(Verification::SasV1(sas)) = self
+                .client
+                .encryption()
+                .get_verification(req.other_user_id(), req.flow_id())
+                .await
+            {
+                self.sas(id, sas).await;
+                return;
+            }
             match state {
                 VerificationRequestState::Transitioned { verification, .. } => {
                     if let Verification::SasV1(sas) = verification {
@@ -1209,16 +1221,13 @@ impl DeviceClient {
                 }
                 _ => {}
             }
-            let next = if ready_since.is_some() {
-                match tokio::time::timeout(Duration::from_secs(5), changes.next()).await {
-                    Ok(n) => n,
-                    Err(_) => Some(req.state()),
-                }
-            } else {
-                match tokio::time::timeout(Duration::from_secs(3600), changes.next()).await {
-                    Ok(n) => n,
-                    Err(_) => return,
-                }
+            // Looked at every 5 s (a change may not be signalled), for an hour at most.
+            if begun.elapsed() >= Duration::from_secs(3600) {
+                return;
+            }
+            let next = match tokio::time::timeout(Duration::from_secs(5), changes.next()).await {
+                Ok(n) => n,
+                Err(_) => Some(req.state()),
             };
             match next {
                 Some(s) => state = s,

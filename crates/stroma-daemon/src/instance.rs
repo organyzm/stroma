@@ -572,6 +572,18 @@ impl InstanceExecutor {
 
     async fn kinds_set(&self, call: &ExecCall, commit: bool) -> Result<Value, ExecError> {
         let name = text(&call.input, "set")?;
+        // "model": the kinds the authorization model defines (the setup on such a model); nothing
+        // changes, the root kind is told for the next steps.
+        if name == "model" {
+            if !self.model_kinds {
+                return Err(ExecError::Invalid(
+                    "set: the authorization model has no kinds of its own: choose a shipped kind set".into(),
+                ));
+            }
+            let set = stroma_graph::ports::kinds::KindSource::kind_set(self.kinds.as_ref());
+            let names: Vec<String> = set.kinds.keys().map(ToString::to_string).collect();
+            return Ok(json!({ "set": "model", "root": root_kind(&set), "kinds": names }));
+        }
         if self.model_kinds {
             return Err(ExecError::Failed(
                 "the authorization model defines its own kinds: change the model instead".into(),

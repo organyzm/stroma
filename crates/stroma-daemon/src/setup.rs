@@ -38,6 +38,8 @@ pub struct SetupWorker {
     pub verify_url: Option<String>,
     /// The default flows of actions the setup starts.
     pub flows: Vec<String>,
+    /// The authorization model defines its own kinds: the questionnaire does not ask them.
+    pub model_kinds: bool,
 }
 
 /// The first sentence of a summary, short.
@@ -170,7 +172,13 @@ impl SetupWorker {
                     }
                     continue;
                 } else {
-                    let input = json!({ "owners": others, "flows": self.flows });
+                    let mut input = json!({ "owners": others, "flows": self.flows });
+                    let mut missing = vec!["name".to_owned()];
+                    if self.model_kinds {
+                        input["kinds"] = json!("model");
+                    } else {
+                        missing.push("kinds".to_owned());
+                    }
                     self.device
                         .start_form(
                             owner,
@@ -178,7 +186,7 @@ impl SetupWorker {
                             Some(&actions_list(&self.pipeline)),
                             SETUP,
                             input,
-                            vec!["name".into(), "kinds".into()],
+                            missing,
                             false,
                             QUESTIONNAIRE_TTL_MS,
                         )

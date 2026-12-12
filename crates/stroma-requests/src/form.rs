@@ -202,10 +202,17 @@ pub fn question(d: &ActionDescriptor, f: &str) -> Question {
             field,
         };
     }
+    // `x-hidden`: values the schema accepts but the poll does not offer (filled by Stroma).
+    let hidden: Vec<&str> = schema
+        .get("x-hidden")
+        .and_then(Value::as_array)
+        .map(|h| h.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
     let options: Vec<String> = match schema.get("enum").and_then(Value::as_array) {
         Some(e) => e
             .iter()
             .filter_map(Value::as_str)
+            .filter(|o| !hidden.contains(o))
             .map(str::to_owned)
             .collect(),
         None if types_of(&schema).iter().any(|t| t == "boolean") => {

@@ -504,7 +504,7 @@ export interface ActionInputs {
     /** the name of your organisation */
     name: string;
     /** how your spaces nest */
-    kinds: "simple" | "organyzm";
+    kinds: "simple" | "organyzm" | "model";
     /** The other owners named at installation (Stroma fills it). */
     owners?: string[];
     /** The default flows to start (Stroma fills it). */

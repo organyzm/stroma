@@ -437,6 +437,7 @@ async fn serve(config: Config) -> std::io::Result<()> {
                     .iter()
                     .map(|(n, _)| (*n).to_owned())
                     .collect(),
+                model_kinds,
             }
             .run(),
         )),
