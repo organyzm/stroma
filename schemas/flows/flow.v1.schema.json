@@ -3,100 +3,7 @@
   "$comment": "SPDX-License-Identifier: Apache-2.0",
   "$id": "https://stroma.invalid/flows/flow.v1.schema.json",
   "title": "stroma.flow.v1",
-  "description": "A Stroma flow (stroma-06): what happens while a call waits for an approval. A flow orchestrates (asks, reminds, notifies, expires, cancels); it never decides: the core accepts a decision only from a person who holds the right, from a device Stroma verified. Only what approval needs; stroma-flows will extend the format.",
-  "type": "object",
-  "additionalProperties": false,
-  "required": [
-    "format",
-    "name",
-    "deadline",
-    "on"
-  ],
-  "properties": {
-    "format": {
-      "const": "stroma.flow.v1"
-    },
-    "name": {
-      "type": "string",
-      "pattern": "^[a-z0-9][a-z0-9_./-]{0,99}$",
-      "description": "How approval rules name it, e.g. stroma/default/approval."
-    },
-    "summary": {
-      "type": "string"
-    },
-    "params": {
-      "type": "object",
-      "description": "Named delays, overridable by the daemon's configuration and by an approval rule.",
-      "additionalProperties": {
-        "$ref": "#/$defs/duration"
-      }
-    },
-    "deadline": {
-      "$ref": "#/$defs/delay",
-      "description": "Time from the hold to the core's deadline: after it, no decision is accepted and the call expires."
-    },
-    "on": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "held": {
-          "description": "Run in order once the call is held; a wait stops the flow until its time comes.",
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/step"
-          }
-        },
-        "settled": {
-          "description": "Run once, when the call is done, failed, rejected, expired or cancelled.",
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/notify"
-          }
-        },
-        "graph": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "changes",
-            "steps"
-          ],
-          "properties": {
-            "changes": {
-              "type": "array",
-              "items": {
-                "enum": [
-                  "node.archived",
-                  "node.moved",
-                  "node.restored",
-                  "node.kind_changed",
-                  "node.parent_added",
-                  "node.parent_removed",
-                  "node.renamed"
-                ]
-              }
-            },
-            "steps": {
-              "type": "array",
-              "items": {
-                "oneOf": [
-                  {
-                    "$ref": "#/$defs/cancel"
-                  },
-                  {
-                    "$ref": "#/$defs/notify"
-                  },
-                  {
-                    "$ref": "#/$defs/solicit"
-                  }
-                ]
-              }
-            }
-          },
-          "description": "Run for each waiting call on the changed space (an archive also covers the spaces below it)."
-        }
-      }
-    }
-  },
+  "description": "A Stroma flow. Two shapes, one format: an approval flow (stroma-06: what happens while a call waits; it orchestrates, it never decides) and a flow of actions (stroma-17: actions with a trigger, run by Stroma with its limited role).",
   "$defs": {
     "duration": {
       "type": "string",
@@ -220,6 +127,198 @@
           "$ref": "#/$defs/expire"
         }
       ]
+    },
+    "approvalFlow": {
+      "description": "An approval flow: what happens while a call waits for an approval (on: held, settled, graph).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "format",
+        "name",
+        "deadline",
+        "on"
+      ],
+      "properties": {
+        "format": {
+          "const": "stroma.flow.v1"
+        },
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_./-]{0,99}$",
+          "description": "How approval rules name it, e.g. stroma/default/approval."
+        },
+        "summary": {
+          "type": "string"
+        },
+        "params": {
+          "type": "object",
+          "description": "Named delays, overridable by the daemon's configuration and by an approval rule.",
+          "additionalProperties": {
+            "$ref": "#/$defs/duration"
+          }
+        },
+        "deadline": {
+          "$ref": "#/$defs/delay",
+          "description": "Time from the hold to the core's deadline: after it, no decision is accepted and the call expires."
+        },
+        "on": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "held": {
+              "description": "Run in order once the call is held; a wait stops the flow until its time comes.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/step"
+              }
+            },
+            "settled": {
+              "description": "Run once, when the call is done, failed, rejected, expired or cancelled.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/notify"
+              }
+            },
+            "graph": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "changes",
+                "steps"
+              ],
+              "properties": {
+                "changes": {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "node.archived",
+                      "node.moved",
+                      "node.restored",
+                      "node.kind_changed",
+                      "node.parent_added",
+                      "node.parent_removed",
+                      "node.renamed"
+                    ]
+                  }
+                },
+                "steps": {
+                  "type": "array",
+                  "items": {
+                    "oneOf": [
+                      {
+                        "$ref": "#/$defs/cancel"
+                      },
+                      {
+                        "$ref": "#/$defs/notify"
+                      },
+                      {
+                        "$ref": "#/$defs/solicit"
+                      }
+                    ]
+                  }
+                }
+              },
+              "description": "Run for each waiting call on the changed space (an archive also covers the spaces below it)."
+            }
+          }
+        }
+      }
+    },
+    "actionFlow": {
+      "description": "A flow of actions (stroma-17): actions with a trigger, run by Stroma (@stroma) through the write path, with its limited role (matrix.reconcile, person.notify). What a flow changes never triggers another flow.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "format",
+        "name",
+        "trigger",
+        "steps"
+      ],
+      "properties": {
+        "format": {
+          "const": "stroma.flow.v1"
+        },
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_./-]{0,99}$",
+          "description": "Its name; stroma/... are Stroma's own."
+        },
+        "summary": {
+          "type": "string"
+        },
+        "params": {
+          "type": "object",
+          "description": "Named values (a duration, a cron expression) the trigger refers to; the daemon's configuration may override them (every: [graph] reconcile_interval_secs for stroma/default/reconcile).",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "trigger": {
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "start": {
+              "type": "string",
+              "description": "Once, this long after Stroma starts (a duration or a parameter)."
+            },
+            "every": {
+              "type": "string",
+              "description": "A period, 10 seconds at least (a duration or a parameter)."
+            },
+            "cron": {
+              "type": "string",
+              "description": "minute hour day month weekday, UTC (*, */n, a-b, a,b), or a parameter."
+            },
+            "matrix": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "structure"
+                ]
+              },
+              "description": "structure: someone else than Stroma wrote a structure event in a room of the tree ({{trigger.node}})."
+            },
+            "roles": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "granted"
+                ]
+              },
+              "description": "granted: a role given ({{trigger.user}}, {{trigger.node}}, {{trigger.role}}, {{trigger.by}})."
+            }
+          }
+        },
+        "steps": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object",
+                "description": "Its input; strings {{trigger.x}} and {{params.x}} are replaced."
+              }
+            }
+          }
+        }
+      }
     }
-  }
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/approvalFlow"
+    },
+    {
+      "$ref": "#/$defs/actionFlow"
+    }
+  ]
 }

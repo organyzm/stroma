@@ -84,8 +84,43 @@ async fn serve(config: Config) -> std::io::Result<()> {
         .await
         .map_err(std::io::Error::other)?;
     tracing::info!("database migrated (graph, outbox, journal, inbox)");
-    let kinds = StaticKinds::from_yaml(&config.graph.kinds_yaml().map_err(std::io::Error::other)?)
+    // The installation by actions (stroma-17): the owners named at installation, the setup's state,
+    // the settings changed by actions (kinds.set, model.set), the flows.
+    let settings = stroma_daemon::instance::Settings::new(db.clone());
+    let owners: Vec<UserId> = config
+        .setup
+        .owners
+        .iter()
+        .filter_map(|o| UserId::parse(o).ok())
+        .collect();
+    let setup_status = settings
+        .setup(!owners.is_empty())
+        .await
         .map_err(std::io::Error::other)?;
+    tracing::info!(setup = setup_status.as_str(), owners = %config.setup.owners.join(","), "installation");
+    let kinds_yaml = match settings.get("kinds").await.map_err(std::io::Error::other)? {
+        Some(v) => {
+            let name = v
+                .get("name")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default();
+            match stroma_daemon::config::BUILTIN_KINDS
+                .iter()
+                .find(|(n, _)| *n == name)
+            {
+                Some((_, y)) => {
+                    tracing::info!(
+                        kinds = name,
+                        "kind set chosen by kinds.set (the configuration's is not used)"
+                    );
+                    (*y).to_owned()
+                }
+                None => config.graph.kinds_yaml().map_err(std::io::Error::other)?,
+            }
+        }
+        None => config.graph.kinds_yaml().map_err(std::io::Error::other)?,
+    };
+    let kinds = StaticKinds::from_yaml(&kinds_yaml).map_err(std::io::Error::other)?;
     let me = UserId::parse(&config.matrix.sender_user_id()).map_err(std::io::Error::other)?;
     let matrix = HttpMatrix::new(
         &config.matrix.homeserver_url,
@@ -94,14 +129,29 @@ async fn serve(config: Config) -> std::io::Result<()> {
         &config.matrix.server_name,
     )
     .map_err(std::io::Error::other)?;
-    let model =
-        stroma_authz::Model::from_yaml(&config.authz.model_yaml().map_err(std::io::Error::other)?)
-            .map_err(std::io::Error::other)?;
-    // The kinds of the model when it has some, else the configured kind set.
+    let model_yaml = match settings.get("model").await.map_err(std::io::Error::other)? {
+        Some(v) if v.get("yaml").and_then(serde_json::Value::as_str).is_some() => {
+            tracing::info!(
+                model = v
+                    .get("name")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("?"),
+                "authorization model chosen by model.set (the configuration's is not used)"
+            );
+            v["yaml"].as_str().unwrap_or_default().to_owned()
+        }
+        _ => config.authz.model_yaml().map_err(std::io::Error::other)?,
+    };
+    let model = stroma_authz::Model::from_yaml(&model_yaml).map_err(std::io::Error::other)?;
+    // The kinds of the model when it has some, else the kind set (kinds.set's, or the configuration's).
+    let model_kinds = model.kinds.is_some();
     let kinds = match model.kinds.clone() {
         Some(k) => StaticKinds::new(k),
         None => kinds,
     };
+    let kinds = Arc::new(stroma_daemon::instance::SwitchKinds::new(
+        (*stroma_graph::ports::kinds::KindSource::kind_set(&kinds)).clone(),
+    ));
     let fga = match &config.openfga {
         None => None,
         Some(o) => Some(
@@ -158,7 +208,7 @@ async fn serve(config: Config) -> std::io::Result<()> {
             fga,
             Some(matrix.clone()),
         )
-        .with_kinds(Arc::new(kinds.clone())),
+        .with_kinds(kinds.clone()),
     );
     tracing::info!(model = %authz.model().name, openfga = authz.fga().is_some(), "authorization model loaded");
     // Remote nodes (stroma-13 part B): the routes the other Stroma calls, and the worker that asks remote parents.
@@ -173,7 +223,7 @@ async fn serve(config: Config) -> std::io::Result<()> {
         store: PgStore::from_pool(db.clone()),
         matrix: matrix.clone(),
         model: Arc::new(authz.model().clone()),
-        kinds: (*stroma_graph::ports::kinds::KindSource::kind_set(&kinds)).clone(),
+        kinds: (*stroma_graph::ports::kinds::KindSource::kind_set(kinds.as_ref())).clone(),
         key: transfer_key,
         trusted: config.transfer.trusted_keys.clone(),
         server_name: config.matrix.server_name.clone(),
@@ -256,7 +306,66 @@ async fn serve(config: Config) -> std::io::Result<()> {
             .clone()
             .map(|a| (a, config.invitations.instance.clone())),
     };
+    // The flows of actions: the default ones (on, unless an owner stopped one), and those added by
+    // flow.create.
+    let registry = Arc::new(stroma_daemon::flows::FlowRegistry::new());
+    let overrides = std::collections::BTreeMap::from([(
+        "every".to_owned(),
+        format!("{}s", config.graph.reconcile_interval_secs),
+    )]);
+    let fresh = setup_status == stroma_daemon::instance::SetupStatus::Pending;
+    for (name, yaml) in stroma_daemon::flows::DEFAULT_FLOWS {
+        let flow = stroma_daemon::flows::TriggerFlow::from_yaml(yaml, &overrides)
+            .map_err(std::io::Error::other)?;
+        let on = settings
+            .default_flow(name, true)
+            .await
+            .map_err(std::io::Error::other)?;
+        registry.add(flow, on, "default");
+    }
+    let mut approval_flows = config
+        .approval
+        .load_flows()
+        .map_err(std::io::Error::other)?;
+    for row in settings.flows().await.map_err(std::io::Error::other)? {
+        let (Some(doc), "created") = (row.document.as_deref(), row.source.as_str()) else {
+            continue;
+        };
+        if stroma_daemon::flows::is_trigger_flow(doc) {
+            match stroma_daemon::flows::TriggerFlow::from_yaml(
+                doc,
+                &std::collections::BTreeMap::new(),
+            ) {
+                Ok(f) => registry.add(f, row.enabled, "created"),
+                Err(e) => {
+                    tracing::warn!(flow = %row.name, error = %e, "a flow added before does not load")
+                }
+            }
+        } else {
+            match stroma_approval::flow::Flow::from_yaml(doc) {
+                Ok(f) => {
+                    if let Err(e) = approval_flows.add(f) {
+                        tracing::warn!(flow = %row.name, error = %e, "an approval flow added before is not taken");
+                    }
+                }
+                Err(e) => {
+                    tracing::warn!(flow = %row.name, error = %e, "an approval flow added before does not load")
+                }
+            }
+        }
+    }
+    let approval_flow_names: Vec<String> = approval_flows.names().cloned().collect();
+    let me_user = UserId::parse(&config.matrix.sender_user_id()).map_err(std::io::Error::other)?;
     let components = wiring::Components {
+        instance: Some(wiring::InstanceWiring {
+            settings: Some(settings.clone()),
+            owners: owners.clone(),
+            stroma: me_user,
+            registry,
+            kinds: kinds.clone(),
+            model_kinds,
+            approval_flows: approval_flow_names,
+        }),
         invitations: Some(invitations),
         packages: Some(Arc::new(stroma_store::PgPackages::new(db.clone()))),
         widgets_origin: config.widgets.origin.clone(),
@@ -269,7 +378,7 @@ async fn serve(config: Config) -> std::io::Result<()> {
         }),
         store: store.clone(),
         feed: store,
-        kinds: Arc::new(kinds),
+        kinds: kinds.clone(),
         matrix,
         state: Arc::new(PgMatrixState::new(db.clone())),
         verifier: Arc::new(
@@ -286,13 +395,11 @@ async fn serve(config: Config) -> std::io::Result<()> {
                 wiring::approval_policy_with(
                     authz.model(),
                     &cap_registry.approvals(),
-                    config
-                        .approval
-                        .load_flows()
-                        .map_err(std::io::Error::other)?,
+                    approval_flows,
                     config.approval.params.clone(),
                 )
-                .map_err(std::io::Error::other)?,
+                .map_err(std::io::Error::other)?
+                .with_owners(owners.clone()),
             ),
             agents: config
                 .agents
@@ -318,11 +425,32 @@ async fn serve(config: Config) -> std::io::Result<()> {
             Err(e) => tracing::error!(error = %e, "received actions not loaded"),
         }
     }
+    let setup_task = match (&requests, fresh && !owners.is_empty()) {
+        (Some((w, s)), true) => Some(tokio::spawn(
+            stroma_daemon::setup::SetupWorker {
+                settings: settings.clone(),
+                owners: owners.clone(),
+                device: w.handle.clone(),
+                pipeline: assembled.pipeline.clone(),
+                verify_url: s.verify_url.clone(),
+                flows: stroma_daemon::flows::DEFAULT_FLOWS
+                    .iter()
+                    .map(|(n, _)| (*n).to_owned())
+                    .collect(),
+                model_kinds,
+            }
+            .run(),
+        )),
+        _ => None,
+    };
     let device_task = match (requests, assembled.processor.clone()) {
-        (Some((w, settings)), Some(processor)) => {
-            tracing::info!(device = %settings.user_id, identity = w.mode.as_str(), "requests from devices enabled");
+        (Some((w, device_settings)), Some(processor)) => {
+            tracing::info!(device = %device_settings.user_id, identity = w.mode.as_str(), "requests from devices enabled");
             Some(tokio::spawn(stroma_requests::run(
-                settings, w.handle, processor, w.store,
+                device_settings,
+                w.handle,
+                processor,
+                w.store,
             )))
         }
         _ => None,
@@ -366,7 +494,12 @@ async fn serve(config: Config) -> std::io::Result<()> {
     )
     .with_graceful_shutdown(shutdown_signal())
     .await?;
-    for t in tasks.into_iter().chain(device_task).chain(remote_task) {
+    for t in tasks
+        .into_iter()
+        .chain(device_task)
+        .chain(remote_task)
+        .chain(setup_task)
+    {
         t.abort();
     }
     tracing::info!("stopped");

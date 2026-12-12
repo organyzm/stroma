@@ -18,6 +18,10 @@ accepts). Your own vocabulary is a YAML file ([kinds/README.md](../../kinds/READ
 
 ## 1. The root
 
+If Lea set the organisation up in Element ([tutorial 1](01-install.md), step 5), Acme Studio exists already: keep its
+ID with `ACME=$(as lea search "Acme Studio" | sed -n 's/^ *"id": "\(.*\)",\{0,1\}$/\1/p' | head -1)` and go to step 2.
+Without the setup, she creates it here (the setup is then no longer offered: spaces exist).
+
 ```bash
 ACME=$(as lea init "Acme Studio" --visibility internal); echo $ACME
 ```

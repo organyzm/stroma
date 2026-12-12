@@ -98,6 +98,26 @@ pub struct Components {
     pub packages: Option<Arc<dyn stroma_graph::ports::packages::PackageStore>>,
     /// The origin the widgets of received actions are served from (`[widgets] origin`).
     pub widgets_origin: Option<String>,
+    /// The installation by actions (stroma-17): the owners named at installation, the instance's
+    /// settings, the flows of actions; `None`: none of it (tests of other parts).
+    pub instance: Option<InstanceWiring>,
+}
+
+/// The parts of the installation by actions chosen by the daemon (stroma-17).
+#[derive(Debug, Clone)]
+pub struct InstanceWiring {
+    /// `None`: no Postgres (tests): the settings' actions fail.
+    pub settings: Option<crate::instance::Settings>,
+    /// The owners named at installation (`[setup] owners`).
+    pub owners: Vec<UserId>,
+    /// Stroma itself (`@stroma`), the actor of the flows.
+    pub stroma: UserId,
+    pub registry: Arc<crate::flows::FlowRegistry>,
+    pub kinds: Arc<crate::instance::SwitchKinds>,
+    /// The model defines its own kinds (`kinds.set` refused).
+    pub model_kinds: bool,
+    /// The approval flows known (they cannot be stopped).
+    pub approval_flows: Vec<String>,
 }
 
 /// Invitations by e-mail (`member.invite`): where they are kept and how they are sent.
@@ -383,6 +403,8 @@ pub struct Assembled {
     pub api: Router,
     /// Received actions (`action.create`), loaded at start; `None`: none taken.
     pub received: Option<Arc<stroma_actions::received::ReceivedActions>>,
+    /// The flows of actions (stroma-17), ticked by a worker; `None`: the reconciliation worker of before.
+    pub flows: Option<Arc<crate::flows::FlowRunner>>,
 }
 
 /// Builds the write path (catalog with the actions of roles, the given
@@ -401,6 +423,9 @@ pub fn assemble(c: &Components, authorizer: Arc<dyn Authorizer>) -> Result<Assem
     }
     if c.packages.is_some() {
         stroma_actions::received::register(&catalog).map_err(|e| e.to_string())?;
+    }
+    if c.instance.is_some() {
+        crate::instance::register(&catalog).map_err(|e| e.to_string())?;
     }
     // Messages to people (approvals, access requests): from Stroma's device.
     let notifier: Arc<dyn Notifier> = match &c.requests {
@@ -512,6 +537,15 @@ pub fn assemble(c: &Components, authorizer: Arc<dyn Authorizer>) -> Result<Assem
             &catalog,
         )));
     }
+    // First of all: Stroma's limited role, the actions of the owners named at installation (stroma-17).
+    if let Some(i) = &c.instance {
+        gate = Arc::new(crate::instance::InstanceGate::new(
+            gate,
+            i.owners.clone(),
+            i.stroma.clone(),
+            i.settings.clone(),
+        ));
+    }
     let mut builder = Pipeline::builder(catalog, c.store.clone(), c.kinds.clone())
         .authorizer(authorizer)
         .gate(gate)
@@ -585,6 +619,24 @@ pub fn assemble(c: &Components, authorizer: Arc<dyn Authorizer>) -> Result<Assem
     }
     if let Some(ex) = delegation_executor {
         builder = builder.executor(ExecutorRef(stroma_mcp::delegation::EXECUTOR.to_owned()), ex);
+    }
+    let instance_executor = c.instance.as_ref().map(|i| {
+        Arc::new(crate::instance::InstanceExecutor {
+            store: c.store.clone(),
+            settings: i.settings.clone(),
+            kinds: i.kinds.clone(),
+            model_kinds: i.model_kinds,
+            model: Arc::new(c.authz.model().clone()),
+            registry: i.registry.clone(),
+            approval_flows: i.approval_flows.clone(),
+            late: std::sync::OnceLock::new(),
+        })
+    });
+    if let Some(ex) = &instance_executor {
+        builder = builder.executor(
+            ExecutorRef(crate::instance::INSTANCE_EXECUTOR.to_owned()),
+            ex.clone(),
+        );
     }
     // Received actions (action.create): served by a capability, or made of other actions.
     let received = c.packages.as_ref().map(|p| {
@@ -663,6 +715,24 @@ pub fn assemble(c: &Components, authorizer: Arc<dyn Authorizer>) -> Result<Assem
     let mut inbound = Inbound::new(ctx.clone(), pipeline.clone());
     let mut processor = None;
     let mut rooms = Rooms::new(c.authz.clone(), c.matrix.clone());
+    // The flows of actions (stroma-17): Stroma's own work, as Stroma, through the write path.
+    let flows = c.instance.as_ref().map(|i| {
+        Arc::new(crate::flows::FlowRunner::new(
+            i.registry.clone(),
+            pipeline.clone(),
+            i.stroma.clone(),
+        ))
+    });
+    if let Some(f) = &flows {
+        inbound = inbound.with_triggers(f.clone());
+    }
+    if let Some(ex) = &instance_executor {
+        let _ = ex.late.set(crate::instance::Late {
+            pipeline: Arc::downgrade(&pipeline),
+            ctx: ctx.clone(),
+            device: c.requests.as_ref().map(|r| r.handle.clone()),
+        });
+    }
     if let Some(r) = &c.requests {
         inbound = inbound.with_secure_rooms(Arc::new(r.handle.clone()));
         processor = Some(Arc::new(Processor {
@@ -680,10 +750,15 @@ pub fn assemble(c: &Components, authorizer: Arc<dyn Authorizer>) -> Result<Assem
             r.verify_code.clone(),
         ));
         api = api.merge(stroma_requests::secret::router(r.links.clone()));
-        rooms = rooms.with_arrivals(Arc::new(CenterArrivals {
-            handle: r.handle.clone(),
-            store: c.store.clone(),
-        }));
+        // A role received: the news flow (stroma/default/news) opens the command center and tells
+        // the person; without the flows, as before.
+        rooms = match &flows {
+            Some(f) => rooms.with_arrivals(f.clone()),
+            None => rooms.with_arrivals(Arc::new(CenterArrivals {
+                handle: r.handle.clone(),
+                store: c.store.clone(),
+            })),
+        };
     }
     // The delegations an account gave and received (stroma-12), with an API session.
     if let Some(m) = &c.mcp {
@@ -741,6 +816,7 @@ pub fn assemble(c: &Components, authorizer: Arc<dyn Authorizer>) -> Result<Assem
         ctx,
         api,
         received,
+        flows,
     })
 }
 

@@ -15,14 +15,19 @@ pub enum By {
     Permission(String),
     /// `self`: the person the caller acts for (an agent's user).
     Requester,
+    /// `owners`: one of the owners the administrator named at installation
+    /// (`[setup] owners`, `stroma init --owner`). Such a call always waits,
+    /// even when an owner asks it: the setup and the instance's own settings
+    /// are approved explicitly, from a verified device.
+    Owners,
 }
 
 impl By {
     pub fn parse(s: &str) -> Self {
-        if s == "self" {
-            Self::Requester
-        } else {
-            Self::Permission(s.to_owned())
+        match s {
+            "self" => Self::Requester,
+            "owners" => Self::Owners,
+            _ => Self::Permission(s.to_owned()),
         }
     }
 }
@@ -102,9 +107,17 @@ pub struct Policy {
     /// Parameters set by the configuration (`[approval.params]`), for every
     /// flow; a rule's own `params` win.
     pub overrides: BTreeMap<String, String>,
+    /// The owners named at installation (`[setup] owners`): who decides `by: owners`.
+    pub owners: Vec<stroma_graph::UserId>,
 }
 
 impl Policy {
+    /// The owners named at installation decide the rules `by: owners`.
+    pub fn with_owners(mut self, owners: Vec<stroma_graph::UserId>) -> Self {
+        self.owners = owners;
+        self
+    }
+
     /// Checks that every rule names a known flow and every delay parses.
     pub fn new(
         rules: Rules,
@@ -115,6 +128,7 @@ impl Policy {
             rules,
             flows: Arc::new(flows),
             overrides,
+            owners: Vec::new(),
         };
         for (action, rule) in p.rules.iter() {
             let name = rule.flow.as_deref().unwrap_or(DEFAULT_FLOW);

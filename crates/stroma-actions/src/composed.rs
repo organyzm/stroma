@@ -123,6 +123,57 @@ impl Pipeline {
                 )));
             }
             let ctx = json!({ "input": req.input, "steps": done, "actor": actor.user.as_str() });
+            if let Some(path) = &step.for_each {
+                // One call per item; the answers are one entry of `steps`.
+                let items = lookup(
+                    &ctx,
+                    path.trim()
+                        .trim_start_matches("{{")
+                        .trim_end_matches("}}")
+                        .trim(),
+                )
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+                let mut answers = Vec::new();
+                for item in items {
+                    let mut c = ctx.clone();
+                    c["item"] = item;
+                    let child = CallRequest {
+                        actor: actor.clone(),
+                        action: name.clone(),
+                        input: fill(&step.input, &c),
+                    };
+                    match self.call_boxed(child, call_id.to_owned(), depth + 1).await {
+                        Ok(CallOutcome::Done {
+                            call_id: c,
+                            node: nd,
+                            changes: ch,
+                            output,
+                        }) => {
+                            answers.push(json!({
+                                "call_id": c, "node": nd.as_ref().map(ToString::to_string), "output": output,
+                            }));
+                            changes.extend(ch);
+                        }
+                        Ok(CallOutcome::Held { call_id: c, reason }) => {
+                            return Err(CallError::Executor(format!(
+                                "step {n} ({name}) waits for an approval (call {c}: {reason}); the steps after it did not run"
+                            )));
+                        }
+                        Err(f) => {
+                            let why = format!("step {n} ({name}), call {}: {}", f.call_id, f.error);
+                            return Err(match f.error {
+                                CallError::Refused(_) => CallError::Refused(why),
+                                CallError::Denied(_) => CallError::Denied(why),
+                                _ => CallError::Executor(why),
+                            });
+                        }
+                    }
+                }
+                done.push(json!({ "action": name, "items": answers }));
+                continue;
+            }
             let child = CallRequest {
                 actor: actor.clone(),
                 action: name.clone(),

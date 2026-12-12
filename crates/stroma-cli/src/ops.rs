@@ -23,7 +23,9 @@ use stroma_store::PgStore;
 pub const USAGE: &str = "       stroma install <capability.toml> --url <service url> [--secret-file <file>] [--public-url <url>]
        stroma rebuild --config <daemon.toml> [--fix]
        stroma import --config <daemon.toml> --file <import.json | package.json | -> [--apply] [--as <@operator:server>]
-                     [--trust <key>] [--under <ref>]   (a transfer package, docs/transfer.md)";
+                     [--trust <key>] [--under <ref>]   (a transfer package, docs/transfer.md)
+       stroma owner --config <daemon.toml> --node <id> --user <@user:server>
+                     (rescue, outside actions: an organisation that lost its owners gets one back)";
 
 /// Positional arguments, `--name value` options and `--fix` (or `--apply`).
 type Parsed = (Vec<String>, std::collections::HashMap<String, String>, bool);
@@ -162,6 +164,93 @@ pub fn rebuild(args: &[String]) -> ExitCode {
         Ok(c) => c,
         Err(e) => {
             eprintln!("stroma rebuild: {e}\n{USAGE}");
+            ExitCode::from(2)
+        }
+    }
+}
+
+/// `stroma owner` (stroma-17): the rescue of an organisation that lost all its owners (accounts closed,
+/// people gone), outside actions: the administrator gives the role `owner` on a space, written in
+/// Postgres next to the daemon and journaled as `role.grant` by Stroma, with the reason.
+pub fn owner(args: &[String]) -> ExitCode {
+    let run = || -> Result<ExitCode, String> {
+        let (_, named, _) = opts(args)?;
+        let path = named
+            .get("config")
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("STROMA_CONFIG").map(PathBuf::from))
+            .ok_or("--config <daemon.toml> (or STROMA_CONFIG) is required")?;
+        let node = named.get("node").ok_or("--node <id> is required")?;
+        let user = named
+            .get("user")
+            .ok_or("--user <@user:server> is required")?;
+        let user = stroma_graph::UserId::parse(user).map_err(|e| format!("--user: {e}"))?;
+        let key = stroma_graph::NodeKey::parse(node.rsplit('~').next().unwrap_or(node))
+            .map_err(|e| format!("--node: {e}"))?;
+        let config = Config::load(&path).map_err(|e| e.to_string())?;
+        let sender = stroma_graph::UserId::parse(&config.matrix.sender_user_id())
+            .map_err(|e| e.to_string())?;
+        let runtime = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
+        runtime.block_on(async {
+            let store = PgStore::connect(config.database.url.expose())
+                .await
+                .map_err(|e| e.to_string())?;
+            {
+                use stroma_graph::ports::store::GraphStore as _;
+                let mut tx = store.begin().await.map_err(|e| e.to_string())?;
+                let n = tx.node(&key).await.map_err(|e| e.to_string())?;
+                let _ = tx.rollback().await;
+                if n.is_none() {
+                    return Err(format!("no space {node}"));
+                }
+            }
+            let authz = stroma_authz::PgAuthzStore::new(store);
+            let call_id = uuid::Uuid::now_v7().to_string();
+            let at_ms = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(0));
+            let input = serde_json::json!({ "node": key.to_string(), "user": user.as_str(), "role": "owner" });
+            let journal = stroma_graph::ports::store::JournalEntry {
+                call_id: call_id.clone(),
+                action: "role.grant".into(),
+                actor: stroma_graph::Actor::person(sender.clone()),
+                input: input.clone(),
+                status: stroma_graph::ports::store::CallStatus::Done,
+                reason: Some(
+                    "rescue by the administrator (stroma owner), outside actions".into(),
+                ),
+                output: Some(input.clone()),
+                at_ms,
+                parent_call: None,
+            };
+            stroma_authz::store::AuthzStore::write(
+                &authz,
+                &stroma_authz::store::Write::Grant {
+                    node: key.clone(),
+                    user: user.clone(),
+                    role: stroma_authz::model::OWNER.into(),
+                },
+                &stroma_authz::store::WriteCtx {
+                    by: Some(sender),
+                    call_id: Some(call_id.clone()),
+                    journal: Some(journal),
+                    only_if_none: false,
+                },
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+            println!(
+                "{}",
+                serde_json::json!({ "owner": user.as_str(), "node": key.to_string(), "call_id": call_id,
+                                    "note": "the daemon invites them to the rooms and opens their command center" })
+            );
+            Ok(ExitCode::SUCCESS)
+        })
+    };
+    match run() {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("stroma owner: {e}\n{USAGE}");
             ExitCode::from(2)
         }
     }

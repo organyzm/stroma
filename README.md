@@ -126,39 +126,29 @@ serve([github, mail], { port: 8090 });     // Stroma signs every call it makes t
 checks each call's signature, runs a call ID once (a retry gets the first answer), hands `run` the account, the settings
 and `api` (a client bound to the call's token, for the actions the manifest `calls`), and serves the capability's widget.
 
-### 3. Run Stroma next to your homeserver
-
-```toml
-# stroma.toml
-[matrix]
-homeserver_url = "https://matrix.acme.example"   # where to reach the homeserver
-server_name = "acme.example"                     # the domain in Matrix IDs
-# as_token / hs_token: from the registration file, or STROMA_AS_TOKEN / STROMA_HS_TOKEN
-
-[database]
-# Postgres holds the tree, roles and history; or STROMA_DATABASE_URL
-url_file = "/run/secrets/stroma_database_url"
-
-[requests]       # requests from devices: Stroma's device in each person's command center
-enabled = true
-identity = "verified"                            # or "tofu"
-verify_code_file = "/run/secrets/stroma_verify_code"
-
-[approval]       # delays of the default approval flow (ask, remind, expire)
-params = { remind_after = "48h", expire_after = "7d" }
-
-[capabilities]   # your HTTP capabilities (docs/capabilities.md)
-secrets_key_file = "/run/secrets/stroma_capabilities_key"   # seals their accounts
-[[capabilities.services]]
-manifest = "/etc/stroma/capabilities/mail.toml"
-url = "https://caps.acme.example"
-signing_secret_file = "/run/secrets/caps_signing"
-```
+### 3. Install Stroma next to your homeserver: one command
 
 ```bash
-stroma register --server-name acme.example --url http://stroma:8009   # the application-service file for your homeserver
-stroma-daemon --config stroma.toml     # API on /_stroma/v1, MCP on /_stroma/mcp, verification page on /_stroma/verify
-stroma install capabilities/mail.toml --url https://caps.acme.example   # checks a manifest, prints its entry
+stroma init --homeserver https://matrix.acme.example \
+            --owner @lea:acme.example \
+            --public-url https://stroma.acme.example \
+            --synapse /etc/synapse/homeserver.yaml      # adds Stroma to Synapse (a backup copy is kept first)
+systemctl restart synapse && docker compose up -d
+```
+
+That is the administrator's only gesture. `stroma init` generates every secret, the registration file for the
+homeserver, the configuration (`stroma.toml`, the owners in `[setup] owners`) and a compose file (Postgres and the
+daemon). On the Conduit family (Conduit, conduwuit, tuwunel) it prints the message to paste in the admin room instead.
+
+At its first start, Stroma asks Lea, in Element, to set the organisation up: she gets her **command center** and her
+**Impulse** room, accepts Stroma's verification request, answers a few questions in a thread (the organisation's name,
+how its spaces nest, chosen in a poll; the list of what members will be able to do, nothing to install), then approves
+the setup with a poll. With several owners, the first one who approves is enough; the others read "Approved by Lea".
+The setup is itself an action, approved and logged: it loads the kinds, creates the organisation, names the owners and
+starts the default **flows** (Stroma matching the rooms with the tree, approval reminders, news in Impulse).
+
+```bash
+stroma install capabilities/mail.toml --url https://caps.acme.example   # checks a capability's manifest, prints its entry
 ```
 
 A full, commented configuration is in [`deploy/stroma.example.toml`](deploy/stroma.example.toml). OpenFGA is optional.
@@ -167,6 +157,8 @@ throwaway homeserver.
 
 ### 4. Build the organisation
 
+After the setup, Lea builds the tree from her command center (`!create`, `!grant`…), or from your own front end:
+
 ```ts
 import { signInWithPassword } from "@matrix-stroma/sdk";
 
@@ -174,7 +166,7 @@ const s = await signInWithPassword({                            // as Lea, a loc
   api: "https://stroma.acme.example", homeserver: "https://matrix.acme.example", user: "lea", password,
 });                                                             // or signInWithMatrix: anyone's own homeserver
 
-const acme     = await s.spaces.create({ name: "Acme Studio", kind: "organisation" });
+const [acme]   = await s.spaces.search("Acme Studio", { kind: "organisation" });   // made by the setup
 await s.spaces.setVisibility(acme, "internal");
 const clients  = await s.spaces.create({ name: "Clients", kind: "folder", parent: acme.id });
 const dupont   = await s.spaces.create({ name: "Dupont Bakery", kind: "client", parent: clients.id });
@@ -182,7 +174,6 @@ const redesign = await s.spaces.create({ name: "Website redesign", kind: "projec
 const homepage = await s.spaces.create({ name: "Homepage", kind: "deliverable", parent: redesign.id });
 const copy     = await s.spaces.create({ name: "Write copy", kind: "task", parent: homepage.id });
 
-await s.roles.grant(acme,     "@lea:acme.example", "owner");
 await s.roles.grant(redesign, "@tom:acme.example", "member");
 await s.roles.grant(homepage, "@dupont:bakery.fr", "guest");
 
@@ -190,7 +181,7 @@ await s.capabilities.enable(acme, "mail", { account: { smtpUrl: process.env.SMTP
 await s.capabilities.enable(redesign, "github");    // Tom and Lea each connect their GitHub on first use
 ```
 
-The same from a terminal: `stroma init "Acme Studio"`, `stroma nodes create Clients --kind folder --parent <id>`,
+The same from a terminal: `stroma nodes create Clients --kind folder --parent <id>`,
 `stroma grant …`, `stroma enable <node> mail --account-file mailbox.json`, or any action with `stroma call <action> key=value…`.
 
 Every space gets a stable ID such as `write-copy~k3x9a2`, a readable slug plus a short key. Rename it and the slug follows; move it and nothing changes. Every space is a Matrix space you can open in Element, and rooms are created only when someone first talks or acts. The same tree can be built from the "Tree" widget or by commands sent to `@stroma`.
@@ -371,7 +362,7 @@ flows, agents and widgets: [introduction and concepts](docs/introduction.md).
   capability; no code runs from a package) ([actions](docs/actions.md)).
 - **Matrix**: any client can launch and approve actions from its command center, and follow them in a space's room. State events use the `me.organyzm.stroma.*` namespace (kept in 0.1; it may be renamed once before 1.0, with a migration).
 - **SDK**: [`@matrix-stroma/sdk`](sdk) (TypeScript), to build front ends and scripts (typed calls, generated from the OpenAPI description and the action schemas) and to serve capabilities (`capability()`, `serve()`). Requests that need the person's own device go through their Matrix client (`commandRoom`).
-- **Command line**: `stroma`: `init`, `nodes`, `search`, `grant`, `can`, `enable`, `approvals`, `calls`, `call <any action>`, and next to the daemon `install` (a capability's manifest) and `rebuild` (what Postgres derives).
+- **Command line**: `stroma`: `init --homeserver … --owner …` (the installation, [install](docs/install.md)), `nodes`, `search`, `grant`, `can`, `enable`, `approvals`, `calls`, `call <any action>`, and next to the daemon `install` (a capability's manifest) and `rebuild` (what Postgres derives).
 - **Widgets**: the "Tree" widget, the widgets of capabilities (`[widget]` in a manifest: shown where the capability is enabled), and `@matrix-stroma/widget-sdk` to write your own ([widgets](docs/widgets.md)).
 - **MCP**: `/_stroma/mcp` (streamable HTTP, OAuth 2.1): one tool per action delegated to the agent, `call_action`,
   `list_actions`, reads of the delegated spaces (`get_tree`, `search_spaces`, `get_space`…), `get_call` to follow a held
@@ -385,6 +376,7 @@ flows, agents and widgets: [introduction and concepts](docs/introduction.md).
 - Permissions are evaluated from your model on the ancestors table; OpenFGA can evaluate the model instead. Matrix room membership is kept in sync with them, and only `@stroma` can change the structure (power levels).
 - Stroma reads only the messages addressed to it, in command centers and Impulse rooms. Encrypted discussions work unchanged; the structure lives in state events, which are never encrypted.
 - Transactions from the homeserver are idempotent: a replayed transaction does nothing twice.
+- Automatic work is **flows of actions**: a trigger (a time, a cron, a role granted, a change made by hand in Matrix) and steps that are actions, run as `@stroma` through the same write path and logged. The default flows match the rooms with the tree, remind and expire approvals, and post news in Impulse; an owner adds, stops or starts flows with actions (`flow.create`, `flow.disable`, `flow.enable`). The setup, the kinds and the model are changed by actions too (`instance.setup`, `kinds.set`, `model.set` with `model.preview`), approved by an owner.
 - Users from other homeservers are designed to hold roles like anyone else, with full Matrix IDs everywhere and their requests checked the same way, without trusting their server.
 
 ## Roadmap
@@ -401,6 +393,11 @@ flows, agents and widgets: [introduction and concepts](docs/introduction.md).
 | 09 | `sdk`, `stroma-cli` | The stable API `/_stroma/v1`, `@matrix-stroma/sdk` and the command line ([API](docs/api.md), [SDK](sdk)). **Done.** |
 | 10 | `stroma-mcp` | MCP server, OAuth 2.1 for MCP clients, agents and delegations ([agents and MCP](docs/mcp.md)). **Done.** |
 | 12 | publication | Public documentation ([docs](docs/README.md)), Acme tutorials, a cold install trial, reading delegations (`GET /delegations`, `stroma delegate`), the public repository, npm packages `@matrix-stroma/*`, the image `ghcr.io/organyzm/stroma` and version 0.1.0. **Done.** |
+| 13 | `stroma-transfer`, remote nodes | Moving a space to another Stroma, spaces of another Stroma under yours ([transfer](docs/transfer.md), [remote](docs/remote.md)). **Done.** |
+| 14 | `site/` | The site with real screenshots of Element Web ([organyzm.github.io/stroma](https://organyzm.github.io/stroma/)). **Done.** |
+| 15 | `stroma-actions` | Every action a folder with its `!command`, three categories, packages of actions, dependencies ([actions](docs/actions.md)). **Done.** |
+| 16 | `stroma-requests` | The command center and Impulse per person, the generic form (a thread of questions and polls), secrets by a one-time link ([requests](docs/requests.md)). **Done.** |
+| 17 | `stroma-cli`, `stroma-daemon` | `stroma init` (one gesture of the administrator), the setup approved by an owner in Impulse, the default flows of actions ([install](docs/install.md)). **Done.** |
 
 ## Not yet
 
@@ -408,7 +405,7 @@ flows, agents and widgets: [introduction and concepts](docs/introduction.md).
 - Moving a space to another homeserver (a transfer of ownership, not a re-parenting).
 - Exporting a space with its content.
 - Native portable proofs, waiting for MSC4080 or MLS in Matrix.
-- Flows beyond approval (the format `stroma.flow.v1` has only what approval needs), witnesses (level 2).
+- Flows with conditions or loops (a flow is a trigger and a list of actions), witnesses (level 2).
 - Stroma creating the accounts of its agent namespace (`@stroma_agent_*`) itself: they are recognised, an operator
   creates them for now.
 

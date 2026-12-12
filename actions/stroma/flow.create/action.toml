@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: Apache-2.0
+id = "flow.create"
+version = 1
+command = "add-flow"
+aliases = ["ajouter-flow"]
+category = "expert"
+summary = "Add a flow (format stroma.flow.v1, as models/flows/): an approval flow, used by the approval rules that name it from the next start; or a flow of actions with a trigger (a time, a period, a change), run by Stroma at once. Always approved by one of the owners named at installation."
+input = "input.schema.json"
+executor = "builtin"
+mutates = true
+args = ["flow..."]
+approval = { by = "owners" }

@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: Apache-2.0
+# stroma/default/setup: the approval flow of the setup (instance.setup, stroma-17). The proposal goes to every owner
+# named at installation, in their Impulse room, with a poll (approve / reject); one of them decides, from a device
+# Stroma verified. Once settled, every owner is told ("Approved by …").
+format: stroma.flow.v1
+name: stroma/default/setup
+summary: Ask every owner named at installation in Impulse; one of them decides; tell them all what became of it.
+params:
+  remind_after: 2d
+  expire_after: 30d
+deadline: expire_after
+on:
+  held:
+    - solicit: approvers
+    - wait: remind_after
+    - remind: approvers
+    - wait: deadline
+    - expire
+  settled:
+    - notify: approvers

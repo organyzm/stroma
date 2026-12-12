@@ -73,6 +73,10 @@ pub enum Question {
         field: String,
         prompt: String,
         options: Vec<String>,
+        /// What the poll shows for each option (the schema's `x-labels`, else the option).
+        labels: Vec<String>,
+        /// The poll's question (the schema's `title`, else the field).
+        title: String,
     },
     /// A secret: never in a message; a one-time link.
     Secret { field: String, prompt: String },
@@ -114,6 +118,11 @@ struct Form {
     secrets: BTreeMap<String, Vec<u8>>,
     files: Vec<(String, Vec<u8>)>,
     at_ms: i64,
+    /// Ends with a recap to confirm (`false`: the last answer runs it, e.g. a call that waits for an
+    /// approval anyway, whose request is the recap: the setup).
+    confirm: bool,
+    /// Forgotten after this long without an answer.
+    ttl_ms: i64,
 }
 
 /// The forms in progress, by thread root (the event of the command).
@@ -193,10 +202,17 @@ pub fn question(d: &ActionDescriptor, f: &str) -> Question {
             field,
         };
     }
+    // `x-hidden`: values the schema accepts but the poll does not offer (filled by Stroma).
+    let hidden: Vec<&str> = schema
+        .get("x-hidden")
+        .and_then(Value::as_array)
+        .map(|h| h.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
     let options: Vec<String> = match schema.get("enum").and_then(Value::as_array) {
         Some(e) => e
             .iter()
             .filter_map(Value::as_str)
+            .filter(|o| !hidden.contains(o))
             .map(str::to_owned)
             .collect(),
         None if types_of(&schema).iter().any(|t| t == "boolean") => {
@@ -205,10 +221,26 @@ pub fn question(d: &ActionDescriptor, f: &str) -> Question {
         None => Vec::new(),
     };
     if !options.is_empty() {
+        let labels = options
+            .iter()
+            .map(|o| {
+                schema
+                    .get("x-labels")
+                    .and_then(|l| l.get(o))
+                    .and_then(Value::as_str)
+                    .map_or_else(|| o.clone(), str::to_owned)
+            })
+            .collect();
+        let title = schema
+            .get("title")
+            .and_then(Value::as_str)
+            .map_or_else(|| f.to_owned(), str::to_owned);
         return Question::Choice {
             prompt: format!("❓ {f}{about}: choose in the poll, or write it."),
             field,
             options,
+            labels,
+            title,
         };
     }
     let target = d.targets.iter().any(|t| t.field == f);
@@ -304,9 +336,25 @@ impl Forms {
         input: Value,
         missing: Vec<String>,
     ) -> Step {
+        self.start_with(root, user, room, d, input, missing, true, FORM_TTL_MS)
+    }
+
+    /// [`Forms::start`], with or without the recap to confirm, kept `ttl_ms` without an answer.
+    #[allow(clippy::too_many_arguments)]
+    pub fn start_with(
+        &self,
+        root: &str,
+        user: &UserId,
+        room: &str,
+        d: &ActionDescriptor,
+        input: Value,
+        missing: Vec<String>,
+        confirm: bool,
+        ttl_ms: i64,
+    ) -> Step {
         let now = now_ms();
         let mut all = self.lock();
-        all.retain(|_, f| f.at_ms + FORM_TTL_MS > now);
+        all.retain(|_, f| f.at_ms + f.ttl_ms > now);
         let form = Form {
             user: user.clone(),
             room: room.to_owned(),
@@ -317,14 +365,21 @@ impl Forms {
             secrets: BTreeMap::new(),
             files: Vec::new(),
             at_ms: now,
+            confirm,
+            ttl_ms,
         };
         let form = all.entry(root.to_owned()).or_insert(form);
-        Self::next(form)
+        let step = self.next(form);
+        if matches!(step, Step::Run { .. }) {
+            all.remove(root);
+        }
+        step
     }
 
-    fn next(form: &mut Form) -> Step {
+    fn next(&self, form: &mut Form) -> Step {
         let q = match form.queue.pop_front() {
             Some(f) => question(&form.action, &f),
+            None if !form.confirm => return self.run(form),
             None => Question::Confirm { recap: recap(form) },
         };
         form.asking = Some(q.clone());
@@ -336,7 +391,7 @@ impl Forms {
         let now = now_ms();
         self.lock()
             .get(root)
-            .filter(|f| f.at_ms + FORM_TTL_MS > now)
+            .filter(|f| f.at_ms + f.ttl_ms > now)
             .map(|f| (f.user.clone(), f.room.clone()))
     }
 
@@ -355,7 +410,7 @@ impl Forms {
         let mut all = self.lock();
         let form = all
             .get_mut(root)
-            .filter(|x| &x.user == user && x.at_ms + FORM_TTL_MS > now)?;
+            .filter(|x| &x.user == user && x.at_ms + x.ttl_ms > now)?;
         form.at_ms = now;
         Some(f(form))
     }
@@ -375,7 +430,7 @@ impl Forms {
                 return Step::Cancelled;
             }
             let Some(q) = form.asking.clone() else {
-                return Self::next(form);
+                return self.next(form);
             };
             match &q {
                 Question::Confirm { .. } if YES.contains(&w.as_str()) => self.run(form),
@@ -430,7 +485,7 @@ impl Forms {
                 self.take(form, &field, value)
             }
             Some(q) => Step::Again("that poll is not the question asked now".into(), q),
-            None => Self::next(form),
+            None => self.next(form),
         });
         self.settle(root, step)
     }
@@ -449,29 +504,31 @@ impl Forms {
                 Step::Received(form.files.len())
             }
             Some(q) => Step::Again("no file is asked now".into(), q),
-            None => Self::next(form),
+            None => self.next(form),
         })
     }
 
     /// A secret typed on its one-time page: sealed at once, then the next question.
     pub fn secret(&self, root: &str, user: &UserId, field: &str, value: &str) -> Option<Step> {
         let sealed = self.seal(value);
-        self.with(root, user, |form| {
+        let step = self.with(root, user, |form| {
             form.secrets.insert(field.to_owned(), sealed);
             if matches!(&form.asking, Some(Question::Secret { field: f, .. }) if f == field) {
-                Self::next(form)
+                self.next(form)
             } else {
                 Step::Received(0)
             }
-        })
+        });
+        self.settle(root, step)
     }
 
     /// Sets a field from outside (an upload stored), then the next question.
     pub fn set(&self, root: &str, user: &UserId, field: &str, value: Value) -> Option<Step> {
-        self.with(root, user, |form| {
+        let step = self.with(root, user, |form| {
             form.input.insert(field.to_owned(), value);
-            Self::next(form)
-        })
+            self.next(form)
+        });
+        self.settle(root, step)
     }
 
     /// Drops a form.
@@ -497,7 +554,7 @@ impl Forms {
             v = parsed;
         }
         form.input.insert(field.to_owned(), v);
-        Self::next(form)
+        self.next(form)
     }
 
     fn run(&self, form: &mut Form) -> Step {
@@ -599,11 +656,17 @@ pub fn poll_answer(content: &Value) -> Option<(String, String)> {
 /// The poll of a form's question, its answers `form|<root>|<value>`.
 pub fn form_poll(root: &str, q: &Question) -> Option<(String, Value)> {
     let (text, answers): (String, Vec<(String, String)>) = match q {
-        Question::Choice { field, options, .. } => (
-            field.clone(),
+        Question::Choice {
+            options,
+            labels,
+            title,
+            ..
+        } => (
+            title.clone(),
             options
                 .iter()
-                .map(|o| (format!("{POLL_FORM}{root}|{o}"), o.clone()))
+                .zip(labels)
+                .map(|(o, l)| (format!("{POLL_FORM}{root}|{o}"), l.clone()))
                 .collect(),
         ),
         Question::Confirm { .. } => (

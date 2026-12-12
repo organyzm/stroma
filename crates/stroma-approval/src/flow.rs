@@ -22,6 +22,9 @@ pub const FORMAT: &str = "stroma.flow.v1";
 /// The default approval flow of `stroma/default`.
 pub const DEFAULT_FLOW: &str = "stroma/default/approval";
 pub const DEFAULT_FLOW_YAML: &str = include_str!("../../../models/flows/approval.yaml");
+/// The setup's approval flow (stroma-17): every owner named at installation is asked, all are told.
+pub const SETUP_FLOW: &str = "stroma/default/setup";
+pub const SETUP_FLOW_YAML: &str = include_str!("../../../models/flows/setup.yaml");
 /// Changes of the graph a flow may react to.
 pub const GRAPH_CHANGES: [&str; 7] = [
     "node.archived",
@@ -285,12 +288,13 @@ pub struct Flows {
 }
 
 impl Flows {
-    /// Only `stroma/default/approval`.
+    /// Stroma's own: `stroma/default/approval` and `stroma/default/setup`.
     pub fn with_default() -> Self {
         let default =
             Flow::from_yaml(DEFAULT_FLOW_YAML).unwrap_or_else(|e| panic!("default flow: {e}"));
+        let setup = Flow::from_yaml(SETUP_FLOW_YAML).unwrap_or_else(|e| panic!("setup flow: {e}"));
         Self {
-            flows: BTreeMap::from([(default.name.clone(), default)]),
+            flows: BTreeMap::from([(default.name.clone(), default), (setup.name.clone(), setup)]),
         }
     }
 

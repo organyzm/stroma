@@ -92,6 +92,14 @@ tick_secs = 15
 # (member.vouch) always need "verified".
 identity = "verified"
 
+# The installation (stroma-17, docs/install.md): the owners the administrator names (stroma init --owner writes them).
+# At the first start of an instance without spaces, Stroma asks each of them, in their Impulse room, to set the
+# organisation up (its name, its kinds); one of them approves it. They also decide the instance's own settings
+# (model.set, flow.create: always approved by one of them). Needs [requests]. Empty: no setup (an instance of before;
+# an instance whose graph already has spaces skips it).
+[setup]
+owners = []
+
 # Accounts that are agents: they never approve and are never asked to (full Matrix IDs, any homeserver). A fallback
 # since stroma-10: accounts of the namespace @<user_prefix>agent_* are agents, and any account may register itself as
 # one (agent.register); people then delegate to them (delegation.grant, from their own device). See docs/mcp.md.

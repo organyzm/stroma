@@ -479,6 +479,46 @@ export interface ActionInputs {
     /** Every delegation you gave to this agent. */
     agent?: string;
   };
+  /** Add a flow (format stroma.flow.v1, as models/flows/): an approval flow, used by the approval rules that name it from the next start; or a flow of actions with a trigger (a time, a period, a change), run by Stroma at once. Always approved by one of the owners named at installation. */
+  "flow.create": {
+    /** The flow's YAML text. */
+    flow: string;
+  };
+  /** Stop a flow of actions: it no longer runs on its triggers (the approval flows cannot be stopped: a waiting call needs them). Owners named at installation only. */
+  "flow.disable": {
+    name: string;
+  };
+  /** Start a flow of actions (a default one or one added): it runs again on its triggers. Owners named at installation only. */
+  "flow.enable": {
+    name: string;
+  };
+  /** What Stroma does by itself: its flows (the default ones and those added), when each runs and whether it is on. */
+  "flow.list": Record<string, unknown>;
+  /** The last step of the setup: the organisation it created is the instance's, and the setup is over (it is not offered again). */
+  "instance.done": {
+    /** A space: slug~key or the key alone. */
+    node: string;
+  };
+  /** Set up the organisation: its name and the kinds of its spaces. Stroma asks it in Impulse at the first start, to each owner named at installation; one of them approves it (poll or reply), from a device Stroma verified. It loads the kinds, starts Stroma's daily work (the default flows), creates the organisation and makes the other owners its owners too. */
+  "instance.setup": {
+    /** the name of your organisation */
+    name: string;
+    /** how your spaces nest */
+    kinds: "simple" | "organyzm" | "model";
+    /** The other owners named at installation (Stroma fills it). */
+    owners?: string[];
+    /** The default flows to start (Stroma fills it). */
+    flows?: string[];
+  };
+  /** Load a kind set (how spaces nest: simple, organyzm), at once, without a restart. Owners named at installation only; refused when spaces of other kinds exist. A step of the setup. */
+  "kinds.set": {
+    set: string;
+  };
+  /** Match the rooms with the tree: every room, or the room of one space. Run by Stroma's flows only (stroma/default/reconcile: every night, every few minutes, and when someone changes a room's structure by hand). Not journaled: it changes no space, it corrects Matrix to match them. */
+  "matrix.reconcile": {
+    /** The key of one space (default: every room). */
+    node?: string;
+  };
   /** Accept an invitation by e-mail, signed in: the role goes to you. The link's token and the address it was sent to are both needed; never by an agent. */
   "member.accept": {
     /** The token of the link (never journaled). Write-only: a secret, never read back. */
@@ -520,6 +560,23 @@ export interface ActionInputs {
     user: string;
     /** The person's master cross-signing key (Ed25519, unpadded base64), as their client shows it. */
     master_key: string;
+  };
+  /** What changing the authorization model would change: the roles, permissions, actions, approvals and device-only actions added or removed. Changes nothing. */
+  "model.preview": {
+    /** The new model: its YAML text, or the name of a shipped one (stroma/default). */
+    model: string;
+  };
+  /** Change the authorization model (who may do what). Always approved by one of the owners named at installation, who sees its effects first (model-preview); it applies at the next start of Stroma. */
+  "model.set": {
+    /** The new model: its YAML text, or the name of a shipped one (stroma/default). */
+    model: string;
+  };
+  /** Tell a person in Impulse (opening their command center and Impulse when they have none): a role received. Run by Stroma's flows only (stroma/default/news). Not journaled: it is news. */
+  "person.notify": {
+    user: string;
+    node?: string;
+    role?: string;
+    by?: string;
   };
   /** Give a person a role on a space; it holds on everything below. You can only give a role you hold there. Replaces the role the person had on that space. */
   "role.grant": {

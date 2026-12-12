@@ -41,12 +41,22 @@ pub trait SecureRooms: Send + Sync + fmt::Debug {
     async fn open_for(&self, user: &UserId) -> Result<String, String>;
 }
 
+/// The default flows a change seen in Matrix triggers (stroma-17): a structure event written by
+/// someone else in a room of the tree runs the reconciliation flow (`matrix.reconcile`, as
+/// Stroma) instead of reconciling here.
+#[async_trait]
+pub trait MatrixTriggers: Send + Sync + fmt::Debug {
+    /// `true`: a flow handled it (ran its actions); `false`: no flow listens, reconcile here.
+    async fn structure_changed(&self, node: &stroma_graph::NodeKey) -> bool;
+}
+
 /// Handles inbound events.
 #[derive(Debug, Clone)]
 pub struct Inbound {
     ctx: MatrixCtx,
     pipeline: Arc<Pipeline>,
     secure: Option<Arc<dyn SecureRooms>>,
+    triggers: Option<Arc<dyn MatrixTriggers>>,
 }
 
 /// The Stroma key of a structured message (`EVENT_NS.request.v1`, `.approval.v1`…), if any.
@@ -68,7 +78,14 @@ impl Inbound {
             ctx,
             pipeline,
             secure: None,
+            triggers: None,
         }
+    }
+
+    /// The default flows: Matrix changes run them (stroma-17).
+    pub fn with_triggers(mut self, triggers: Arc<dyn MatrixTriggers>) -> Self {
+        self.triggers = Some(triggers);
+        self
     }
 
     /// Requests from devices are enabled: command rooms point to the
@@ -200,6 +217,11 @@ impl Inbound {
         }
         let structure = STRUCTURE_TYPES.contains(&event_type) || is_stroma_type(event_type);
         if structure && sender != me && state_key.is_some() {
+            if let Some(t) = &self.triggers
+                && t.structure_changed(&node.key).await
+            {
+                return Ok("reconciled by the flow");
+            }
             reconcile::reconcile_node(&self.ctx, Some(&self.pipeline), &node.key).await?;
             return Ok("reconciled");
         }

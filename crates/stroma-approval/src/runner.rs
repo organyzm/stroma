@@ -389,7 +389,13 @@ impl Runner {
             input.push('…');
         }
         let own = matches!(&h.by, Approver::User(u) if u == &h.actor.user) && !h.actor.is_agent();
+        let setup = h.action == SETUP_ACTION;
         let body = match (kind, audience) {
+            // The setup of the organisation (stroma-17): plain sentences, the recap of the questionnaire.
+            (Kind::Solicit | Kind::Remind, Audience::Approvers) if setup => {
+                setup_ask(h, kind == Kind::Remind)
+            }
+            _ if setup => setup_outcome(h),
             // A device-only action asked from a session the homeserver alone vouches for (a widget, the API):
             // the person confirms it from their own verified device.
             (Kind::Solicit | Kind::Remind, Audience::Approvers) if own => format!(
@@ -425,6 +431,11 @@ impl Runner {
         });
         if let Some(agent) = &h.actor.agent {
             content[approval_key()]["agent"] = json!(agent.as_str());
+        }
+        if setup {
+            let name = h.input.get("name").and_then(Value::as_str).unwrap_or("?");
+            content[approval_key()]["question"] =
+                json!(format!("Set up the organisation \"{name}\"?"));
         }
         content
     }
@@ -583,6 +594,78 @@ impl Runner {
             }
         }
         let _ = feed.ack(SUBSCRIBER, last).await;
+    }
+}
+
+/// The action that sets the organisation up (stroma-17).
+pub const SETUP_ACTION: &str = "instance.setup";
+
+fn setup_name(h: &HeldCall) -> String {
+    h.input
+        .get("name")
+        .and_then(Value::as_str)
+        .unwrap_or("?")
+        .to_owned()
+}
+
+/// Asking the owners to approve the setup, in plain sentences.
+fn setup_ask(h: &HeldCall, remind: bool) -> String {
+    let name = setup_name(h);
+    let kinds = match h.input.get("kinds").and_then(Value::as_str).unwrap_or("?") {
+        "model" => "the kinds of spaces of its authorization model".to_owned(),
+        k => format!("the kinds of spaces \"{k}\""),
+    };
+    let others = h
+        .input
+        .get("owners")
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(Value::as_str)
+                .collect::<Vec<_>>()
+                .join(", ")
+        })
+        .filter(|s| !s.is_empty())
+        .map(|s| format!(" The other owners, {s}, will be owners too."))
+        .unwrap_or_default();
+    format!(
+        "{}{} proposes to set up the organisation \"{name}\", with {kinds}.{others} \
+         Then Stroma starts its daily work (checking the rooms every night, reminders of approvals, news here). \
+         Approve or reject with the poll below, or reply approve or reject to this message, from a device of yours that \
+         Stroma verified. One owner is enough. Without an answer the proposal ends on {}.",
+        if remind { "⏰ Reminder: " } else { "🌱 " },
+        h.actor.user,
+        utc(h.expires_at_ms)
+    )
+}
+
+/// What became of the setup, for the owners and the one who proposed it.
+fn setup_outcome(h: &HeldCall) -> String {
+    let name = setup_name(h);
+    let by = h
+        .decided_by
+        .as_ref()
+        .map(|a| a.user.to_string())
+        .unwrap_or_else(|| "?".into());
+    match h.state {
+        HeldState::Done => format!(
+            "✅ Approved by {by}: the organisation \"{name}\" is set up. Your command center is ready: write !help there to see what you can do."
+        ),
+        HeldState::Failed => format!(
+            "⚠ Approved by {by}, but the setup of \"{name}\" stopped: {}. Write !setup in your command center to try again.",
+            h.note.clone().unwrap_or_else(|| "an error".into())
+        ),
+        HeldState::Rejected => format!(
+            "⛔ Rejected by {by}: \"{name}\" is not set up. Write !setup in your command center to answer the questionnaire again."
+        ),
+        HeldState::Expired => format!(
+            "⌛ Nobody approved the setup of \"{name}\" in time. Write !setup in your command center to start again."
+        ),
+        HeldState::Cancelled => format!(
+            "🚫 The setup of \"{name}\" was cancelled: {}.",
+            h.note.clone().unwrap_or_else(|| "cancelled".into())
+        ),
+        s => format!("The setup of \"{name}\": {s}."),
     }
 }
 

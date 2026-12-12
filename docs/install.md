@@ -1,9 +1,10 @@
 # Installing Stroma
 
 Stroma runs **next to** a Matrix homeserver you already have, as an application service: no fork, no patch, no module
-of the homeserver. You add three things: Postgres, the daemon `stroma-daemon`, and one registration file the
-homeserver loads. This page installs them with Docker Compose; [tutorial 1](tutorials/01-install.md) follows it step by
-step on a throwaway homeserver, with the exact commands.
+of the homeserver. Installing it is **one gesture of the administrator**, `stroma init`; everything after that is done by
+the organisation's owners, in Element, as actions: Stroma asks them to set the organisation up.
+
+[Tutorial 1](tutorials/01-install.md) follows this page on a throwaway homeserver, with the exact commands.
 
 > Version 0.1.0, early development: read [security and its limits](security.md) first. The image is
 > `ghcr.io/organyzm/stroma:0.1.0`; the TypeScript SDK is on npm, [`@matrix-stroma/sdk`](../sdk).
@@ -12,183 +13,147 @@ step on a throwaway homeserver, with the exact commands.
 
 | | |
 |---|---|
-| A homeserver | Synapse 1.164 or later (tested). Room version 12 is required. Conduit forks and Dendrite: below. |
-| Docker with Compose v2 | the image `ghcr.io/organyzm/stroma` (linux/amd64); building it yourself from `deploy/Dockerfile` needs BuildKit, 10 to 30 minutes and 4 GB of disk |
-| Postgres 14 or later | the source of truth; the compose file below runs one |
-| A public HTTPS host for `/_stroma/` | only for browsers (widgets), MCP clients and capabilities' call-backs; a local trial works on loopback |
+| A homeserver | Synapse 1.164 or later (tested). Room version 12 is required. The Conduit family (Conduit, conduwuit, continuwuity, tuwunel): see below. Dendrite: not supported. |
+| Docker with Compose v2 | the image `ghcr.io/organyzm/stroma` (linux/amd64); or build it from `deploy/Dockerfile` (BuildKit, 10 to 30 minutes, 4 GB of disk) |
+| A public HTTPS host for `/_stroma/` | for browsers (widgets, the verification page), MCP clients and capabilities; a local trial works on loopback |
+| The owners | the Matrix IDs of the people who will own the organisation (one is enough), each with Element (Web or X) |
 
-Choose two names first:
+## 1. One gesture: `stroma init`
 
-- **`server_name`**: the domain in your Matrix IDs (`@lea:acme.example` → `acme.example`).
-- **`homeserver_url`**: where the daemon reaches the homeserver's client API (`https://matrix.acme.example`, or a
-  private address such as `http://synapse:8008`). The two are independent: delegated setups work.
-
-## 1. The image and the example files
+In an empty directory of the server (`/opt/stroma` below), as root (it writes Synapse's configuration):
 
 ```bash
-docker pull ghcr.io/organyzm/stroma:0.1.0
-git clone --branch v0.1.0 https://github.com/organyzm/stroma.git   # deploy/compose.example.yaml, deploy/stroma.example.toml
+mkdir -p /opt/stroma && cd /opt/stroma
+docker run --rm --network host --user 0 -v /opt/stroma:/work -w /work \
+  -v /etc/synapse:/etc/synapse --entrypoint stroma ghcr.io/organyzm/stroma:0.1.0 \
+  init --homeserver https://matrix.acme.example \
+       --owner @lea:acme.example --owner @tom:acme.example \
+       --public-url https://stroma.acme.example \
+       --synapse /etc/synapse/homeserver.yaml
 ```
 
-Or build the image from the source: `docker build -f deploy/Dockerfile -t stroma-daemon .` in the clone (then use
-`image: stroma-daemon` in the compose file).
+(With the `stroma` binary installed on the host, it is `stroma init …` with the same options.)
 
-The image holds `stroma-daemon` (the entry point) and `stroma` (the command line), and runs as uid 10001.
+| Option | |
+|---|---|
+| `--homeserver` | where the homeserver's client API answers |
+| `--owner` | an owner of the organisation (repeat it); nobody else is asked anything |
+| `--public-url` | where browsers reach Stroma (your reverse proxy, step 3) |
+| `--synapse <homeserver.yaml>` | Synapse: adds the registration to its `app_service_config_files`; a copy of `homeserver.yaml` is kept first (`homeserver.yaml.stroma-backup-<time>`). `--synapse-path` says where Synapse sees the file when it runs in a container (`/data/stroma-registration.yaml`) |
+| `--homeserver-internal` | where the daemon reaches the homeserver, when it is not `--homeserver` (`http://synapse:8008` on a Docker network) |
+| `--network` | the Docker network of the homeserver: the daemon joins it, and the homeserver reaches it at `http://stroma:8009` |
+| `--server-name` | the domain of your Matrix IDs, when it is not the first owner's |
+| `--dir`, `--image`, `--daemon-url`, `--no-compose` | where to write; the image; where the homeserver reaches the daemon; no compose file (a binary installation) |
 
-## 2. Secrets
+It writes:
 
-In a directory of your deployment (`/opt/stroma` below), never in a repository:
+- `secrets/`: every secret of the instance, generated (the tokens between the homeserver and Stroma, Postgres's
+  password, the key that seals the capabilities' accounts, the verification page's code), readable by the daemon only;
+- `stroma-registration.yaml`: the registration the homeserver loads (Stroma's exclusive namespace `@stroma`,
+  `@stroma_*`; no room, no alias);
+- `stroma.toml`: the configuration, with the owners (`[setup] owners`) and Stroma's device (`[requests]`) on;
+- `compose.yaml`: Postgres and the daemon.
+
+**The Conduit family** has no configuration file for application services: `stroma init` detects it and prints the
+message to send in the admin room (`!admin appservices register` followed by the registration in a code block; on
+Conduit itself `@conduit:<server>: register-appservice`). That message is the administrator's gesture there. Not tested
+yet.
+
+**Another homeserver**: load `stroma-registration.yaml` the way it loads application services.
+
+`stroma init` never touches an instance already configured: when `stroma.toml` exists, it stops (`--force` writes
+everything again, with new secrets).
+
+## 2. Start it
 
 ```bash
-mkdir -p /opt/stroma/secrets && cd /opt/stroma
-openssl rand -hex 32 > secrets/as_token          # Stroma's token towards the homeserver: keep it like a private key
-openssl rand -hex 32 > secrets/hs_token          # the homeserver's token towards Stroma
-openssl rand -hex 24 > secrets/postgres_password
-echo "postgres://stroma:$(sudo cat secrets/postgres_password)@postgres:5432/stroma" > secrets/database_url
-openssl rand -hex 32 > secrets/capabilities_key  # seals the capabilities' accounts (64 hex characters)
-chmod 600 secrets/* && sudo chown 10001 secrets/*  # the daemon's user reads them
-```
-
-The `as_token` is the root of every structure Stroma created (it acts as their creator).
-
-## 3. Register the application service
-
-`stroma register` writes the registration file; the homeserver reaches the daemon at `--url`:
-
-```bash
-docker run --rm --entrypoint stroma \
-  -e STROMA_AS_TOKEN="$(sudo cat secrets/as_token)" -e STROMA_HS_TOKEN="$(sudo cat secrets/hs_token)" \
-  stroma-daemon register --server-name acme.example --url http://stroma:8009 > stroma-registration.yaml
-```
-
-Its namespace is `@stroma` and `@stroma_*` on your server, exclusive; no room or alias namespace (Stroma sees only the
-rooms it is invited to). It carries `io.element.msc4190: true` (Stroma's device, [requests](requests.md)).
-Example: [`deploy/registration.example.yaml`](../deploy/registration.example.yaml).
-
-**Synapse** (`homeserver.yaml`), then restart Synapse:
-
-```yaml
-app_service_config_files: [/data/stroma-registration.yaml]
-listeners:
-  - port: 8008
-    resources:
-      - names: [client, federation]   # or [client, openid]: the userinfo endpoint Stroma checks OpenID tokens with
-```
-
-Synapse sends one transaction at a time and retries it until acknowledged; Stroma acknowledges only once it is recorded
-in Postgres, so nothing is lost while the daemon is down.
-
-**Conduit family** (Conduit, conduwuit, continuwuity): register in the admin room (`register-appservice` in Conduit,
-`!admin appservices register` in the forks) with the YAML in a code block. Room version 12 is needed (recent releases
-of the forks); the OpenID userinfo endpoint comes with the federation API. Not tested yet.
-
-**Dendrite** does not support room version 12 at the time of writing: not supported.
-
-## 4. Configure the daemon
-
-Start from [`deploy/stroma.example.toml`](../deploy/stroma.example.toml) (every key documented). A minimal
-`stroma.toml`:
-
-```toml
-[http]
-bind = "0.0.0.0:8009"
-
-[matrix]
-homeserver_url = "http://synapse:8008"     # where the daemon reaches the homeserver
-server_name = "acme.example"               # the domain in Matrix IDs
-as_token_file = "/config/secrets/as_token"
-hs_token_file = "/config/secrets/hs_token"
-
-[database]
-url_file = "/config/secrets/database_url"
-
-[api]
-public_url = "https://stroma.acme.example" # where browsers, MCP clients and capabilities reach /_stroma/
-
-[openid.servers]                           # only when the daemon can't find your homeserver as federation does
-"acme.example" = "http://synapse:8008"
-
-[graph]
-kinds = "organyzm"                         # organization, team, folder, project, deliverable, task (kinds/README.md)
-
-[authz]
-model = "stroma/default"                   # or the path of your model (authz.md)
-```
-
-- **OpenID**: people sign in to the API with an OpenID token their **own** homeserver checks. The daemon finds a server
-  as federation does (`.well-known/matrix/server`, else port 8448); `[openid.servers]` gives it an address
-  serving `/_matrix/federation/v1/openid/userinfo` when that does not work (a private homeserver, federation off).
-- **OpenFGA** is optional (`[openfga]`): without it, permissions are evaluated on Postgres.
-- **Requests from devices** (`[requests]`, off by default): Stroma's own device in each person's encrypted command
-  room, needed for approvals, delegations to agents and every action the model keeps for devices. See below.
-- **Received actions** (`action.create`, [actions.md](actions.md)): their widgets are served only from `[widgets] origin`
-  (another host than `api.public_url`, pointed at the daemon); without it, they are not served.
-- `stroma-daemon --config stroma.toml --check-config` validates the file and exits.
-
-## 5. Run it
-
-[`deploy/compose.example.yaml`](../deploy/compose.example.yaml) runs Postgres and the daemon. Put the homeserver on the same
-network (or set `homeserver_url` to its address) and copy the file next to `stroma.toml` and `secrets/`:
-
-```bash
+systemctl restart synapse        # or: docker restart synapse (it loads the registration)
 docker compose up -d
 until curl -fsS http://127.0.0.1:8009/readyz; do sleep 2; done   # ready: Postgres answers, migrations ran
-curl -fsS http://127.0.0.1:8009/healthz        # live
-curl -fsS http://127.0.0.1:8009/_stroma/v1/version
 ```
 
-Migrations run at start-up. Synapse creates Stroma's account (`@stroma`, the registration's `sender_localpart`) by
-itself; check it with `curl -H "Authorization: Bearer <as_token>" <homeserver>/_matrix/client/v3/account/whoami`. On a
-homeserver that does not (an error other than `M_USER_IN_USE` below), create it once with the `as_token` (with
-`"inhibit_login": true` when the registration carries MSC4190, as `stroma register` writes it):
+## 3. Reverse proxy
 
-```bash
-curl -fsS -X POST -H "Authorization: Bearer $(sudo cat secrets/as_token)" \
-  -d '{"type":"m.login.application_service","username":"stroma","inhibit_login":true}' \
-  http://127.0.0.1:8008/_matrix/client/v3/register
-```
+On the public HTTPS host (`--public-url`), route to the daemon (port 8009):
 
-In Element, open a direct message with `@stroma:acme.example`: Stroma answers with the link to your **command center**
-(an encrypted room with its device; it is also opened for each person who gets a role). Verify Stroma there, then send
-`!help`.
-
-## 6. Reverse proxy
-
-On a public HTTPS host (`stroma.acme.example`), route to the daemon (port 8009):
-
-- `/_stroma/` (the API, the Tree widget, MCP, the verification page);
+- `/_stroma/` (the API, the widgets, MCP, the verification page, the one-time pages of secrets);
 - `/.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server` and
   `/.well-known/openid-configuration/_stroma` (MCP clients read their OAuth metadata there, [mcp.md](mcp.md)).
 
 Keep `/_matrix/app/` on the private network: only the homeserver calls it. The test bench shows a complete
 installation behind Traefik ([`bench/compose.yaml`](../bench/compose.yaml)).
 
-## 7. Optional parts
+## 4. The setup, in Element
 
-### Requests from devices and Stroma's device (MSC4190)
+The administrator is done. At its first start, Stroma does the rest with the owners, through actions:
 
-`[requests] enabled = true` gives Stroma **one** device, `@stroma_device`, in the command centers only
-(`@stroma` itself never has a device: it never receives the keys of your discussions). An application service cannot log in
-through MAS, so the daemon creates that device itself with **MSC4190**: the registration carries
-`io.element.msc4190: true` (recent Synapse reads it; nothing to enable in `homeserver.yaml`). A homeserver without MSC4190
-(or without the `device_id` assertion of MSC3202) cannot host Stroma's device: leave `[requests]` off there.
+1. Each owner gets two encrypted rooms with Stroma: their **command center** (where they launch actions) and
+   **Impulse** (approvals and news), once they have signed in with Element (or any client with encryption): a message
+   encrypted before a person's first device exists could never be read by it, so Stroma waits for it.
+2. Stroma asks each owner to **verify** it: a verification request appears in Element (accept it, or open the member
+   Stroma → Verify); the emojis to compare are also on Stroma's verification page (`/_stroma/verify`, code in
+   `secrets/verify_code`).
+3. In Impulse, a message opens the **questionnaire**, in its thread: what the organisation will be able to do (the
+   actions, by category; nothing to install), then its **name**, then the **kinds** of its spaces (a poll: "Simple:
+   Space › Space or Item › Item", or "Organisation › Team, Folder or Project › Deliverable › Task").
+4. The last answer proposes the **setup**: every owner receives in Impulse the summary and a poll **Approve / Reject**.
+   **One owner is enough**, from a device Stroma verified; the others then read "Approved by …".
+5. The setup is an action (`instance.setup`) that plays other actions, each one in the journal: it loads the kinds
+   (`kinds.set`), starts Stroma's daily work (the default flows, `flow.enable`), creates the organisation
+   (`space.create`), makes the other owners its owners (`role.grant`) and closes the setup (`instance.done`).
 
-```toml
-[requests]
-enabled = true
-identity = "verified"                               # or "tofu"
-store_path = "/var/lib/stroma/requests"            # a persistent volume, backed up (operations.md)
-verify_code_file = "/config/secrets/verify_code"   # the verification page's code, 12 characters or more
-```
+Rejected or expired, the setup can be asked again: `!setup` in a command center. See [actions](actions.md#the-instance-its-setup-and-its-settings)
+and [approval](approval.md).
 
-Mount a volume at `/var/lib/stroma` in the daemon's service (`- stroma-requests:/var/lib/stroma`, and `stroma-requests:`
-under `volumes:`): the image makes that directory the daemon's (uid 10001), so a new volume starts writable. The log
-says `Stroma's device is running user=@stroma_device:…` once the device exists.
+**Element X**: the questionnaire is a thread and polls, which Element X shows; the bench tests it with Element Web
+(captures) and a scripted client. Verifying Stroma from Element X, and answering polls in a thread there, remain to
+be checked by hand.
 
-Without `[requests]`, the actions the model keeps for devices (`approval.decide`, `delegation.grant`, `member.vouch`)
-are **denied**; with it, the same actions asked through the API are held until the person confirms from their device.
+## What stays outside actions
 
-See [requests](requests.md) and [security](security.md).
+Everything an organisation does is an action. A few things are not, on purpose:
+
+| | Why | How |
+|---|---|---|
+| Bootstrap | before Stroma runs, nobody can launch an action | `stroma init`, the homeserver loading the registration |
+| The instance's secrets | they are the root of trust | files in `secrets/`, never in a message (a secret an action needs comes by a one-time link) |
+| The owners named at installation | the administrator decides who owns | `[setup] owners` in `stroma.toml` (then a restart) |
+| Rescue | when Stroma is down, or the organisation has lost all its owners | [operations](operations.md): `stroma rebuild`, backup and restore, updates; an organisation without owner gets one back by an admin command |
+| Signing in and verifying devices | Matrix's job | Element; Stroma checks every request from a verified device |
+| Native Matrix gestures | chatting, leaving a room, the homeserver's admin | Matrix; Stroma watches the rooms it made and corrects them (the reconciliation flow) |
+| The cache of rights | an optimisation | Stroma keeps it in step by itself |
+
+## An instance already configured
+
+An instance that ran before `[setup]` existed has no owners named at installation: no setup is asked, nothing changes
+(Organyzm's production, for one). If `[setup] owners` is added to an instance whose graph already has spaces, the setup
+is **skipped** (logged: `installation setup=skipped`); the owners named there still decide the instance's own settings
+(`model.set`, `flow.create`…). Updating Stroma never runs the setup again.
+
+## Manual installation (without `stroma init`)
+
+`stroma init` only writes files; you may write them yourself: the registration with `stroma register --server-name
+<name> --url <daemon url>` (tokens from `STROMA_AS_TOKEN` / `STROMA_HS_TOKEN`), the configuration from
+[`deploy/stroma.example.toml`](../deploy/stroma.example.toml) (every key documented; `stroma-daemon --config
+stroma.toml --check-config` checks it), the compose file from [`deploy/compose.example.yaml`](../deploy/compose.example.yaml).
+
+- **OpenID**: people sign in to the API with an OpenID token their **own** homeserver checks. The daemon finds a server
+  as federation does (`.well-known/matrix/server`, else port 8448); `[openid.servers]` gives it an address serving
+  `/_matrix/federation/v1/openid/userinfo` when that does not work (a private homeserver, federation off).
+- **OpenFGA** is optional (`[openfga]`): without it, permissions are evaluated on Postgres.
+- Synapse creates Stroma's account (`@stroma`) by itself; on a homeserver that does not, create it once with the
+  `as_token` (`"inhibit_login": true`, MSC4190).
+
+## Optional parts
+
+### Stroma's device (MSC4190)
+
+`stroma init` turns `[requests]` on: Stroma has **one** device, `@stroma_device`, in the command centers and Impulse rooms
+only (`@stroma` itself never has a device: it never receives the keys of your discussions). An application service
+cannot log in through MAS, so the daemon creates that device itself with **MSC4190**: the registration carries
+`io.element.msc4190: true` (recent Synapse reads it). A homeserver without MSC4190 cannot host Stroma's device: without
+it there is no command center, no setup in Element, and the device-only actions (`approval.decide`, `delegation.grant`,
+`member.vouch`) are denied. Its crypto store lives in `state/` (back it up, [operations](operations.md)).
 
 ### Matrix Authentication Service (MAS)
 
@@ -198,9 +163,8 @@ homeserver. For MCP clients signing in with a browser, make Stroma a static clie
 
 ### Approvals
 
-`[approval]` sets the flows, their delays and `identity`: by default a decision comes from a device Stroma
-**verified**; `identity = "tofu"` accepts the identity pinned on the person's first encrypted request, for deployments
-without an operator to verify every person (a vouch still needs a verified identity). See [approval](approval.md).
+`[approval]` sets the delays and `identity`: by default a decision comes from a device Stroma **verified**;
+`identity = "tofu"` accepts the identity pinned on the person's first encrypted request. See [approval](approval.md).
 
 ### Invitations by e-mail
 
@@ -214,8 +178,6 @@ link = "https://app.acme.example/invite/{token}"     # your application's page; 
 ttl_days = 14
 ```
 
-The capability must be enabled where people invite ([authorization](authz.md#the-model)).
-
 ### Capabilities
 
 Each capability is an HTTP service of yours with a manifest. `stroma install <capability.toml> --url <service url>`
@@ -225,5 +187,5 @@ checks the manifest and prints the `[[capabilities.services]]` entry to add; res
 ## Encryption and federation
 
 Designed for, not tested yet: kinds can ask for encrypted rooms (`encrypted: true`; the structure stays in state events,
-which are never encrypted); people of other servers are named by their full IDs and their OpenID tokens are checked
-against their own server. See [security](security.md).
+which are never encrypted); owners and people of other servers are named by their full IDs and their OpenID tokens are
+checked against their own server. See [security](security.md).

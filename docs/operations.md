@@ -1,7 +1,12 @@
 # Operations
 
-Running Stroma day to day: health, logs, backups, restores, checks, upgrades. Commands assume the compose installation
-of the [installation guide](install.md) (`docker compose exec stroma …` runs a command in the daemon's container).
+Running Stroma day to day: health, logs, backups, restores, checks, upgrades, rescue. Commands assume the compose
+installation of the [installation guide](install.md) (`docker compose exec stroma …` runs a command in the daemon's
+container).
+
+What is on this page is **outside actions**, on purpose: it is what the administrator does when Stroma itself is not the
+answer (it is down, or nobody can act any more). Everything the organisation does, its setup and its settings included,
+is an action ([actions](actions.md#the-instance-its-setup-and-its-settings)).
 
 ## Health and logs
 
@@ -18,7 +23,7 @@ of the [installation guide](install.md) (`docker compose exec stroma …` runs a
 | **Postgres** | the database of `[database]` | everything: the tree, roles, history, held calls, sealed accounts, delegations. The source of truth. |
 | `as_token`, `hs_token` | your secrets | write a new registration with new tokens (the sender stays `@stroma`, the rooms stay Stroma's) |
 | `capabilities_key` | your secrets | every sealed account is unreadable: set them again |
-| Crypto store of Stroma's device | `[requests] store_path` | a new device and identity: every person verifies Stroma again |
+| Crypto store of Stroma's device | `[requests] store_path` (`state/` with `stroma init`) | a new device and identity: every person verifies Stroma again |
 | Capabilities' state and signing secrets | your services | what each service keeps (the SDK's `STATE_DIR`: answers of done calls) |
 | The homeserver | its own backups | the rooms and their history (Stroma rebuilds its projection, not your messages) |
 
@@ -47,9 +52,31 @@ It covers the ancestors table (from the edges) and, with `[openfga]`, the OpenFG
 [--fix]` compares the tuples alone; the daemon does it every night at `[authz] compare_hour_utc` (`compare_fix` writes the
 difference), and the last report is in `authz_meta.last_compare`.
 
-**Matrix follows Postgres.** The projection writes spaces, links, levels, names and widgets from the change feed, and a
-reconciler compares every room with the graph every `[graph] reconcile_interval_secs` (600 by default): a hand-made
-change in a room Stroma created is corrected; one in an adopted room is reported.
+**Matrix follows Postgres.** The projection writes spaces, links, levels, names and widgets from the change feed, and the
+default flow `stroma/default/reconcile` compares every room with the graph every `[graph] reconcile_interval_secs` (600
+by default), every night at 03:00 UTC, and a room at once when someone changes its structure by hand: a hand-made change
+in a room Stroma created is corrected; one in an adopted room is reported. `!flows` lists Stroma's flows; an owner named
+at installation may stop or start one (`!stop-flow`, `!start-flow`).
+
+## The setup's state
+
+`installation setup=…` in the log at start: `off` (no owners named), `pending` (the questionnaire is in the owners'
+Impulse), `done`, `skipped` (spaces existed: an instance already configured). It lives in `instance_settings` (key
+`setup`), next to the kind set chosen by `kinds.set` and the model chosen by `model.set` (applied at the next start;
+the log says `authorization model chosen by model.set`). Changing the owners named at installation is the
+administrator's: `[setup] owners` in `stroma.toml`, then a restart.
+
+## Rescue: an organisation without owners
+
+Every root keeps an owner (the last one cannot leave); an organisation can still lose all of them (accounts closed,
+people gone). The administrator gives the role back, outside actions, next to the daemon:
+
+```bash
+docker compose exec stroma stroma owner --config /config/stroma.toml --node acme~ab12cd --user @lea:acme.example
+```
+
+It is journaled as `role.grant` by Stroma with the reason "rescue by the administrator"; the daemon then invites the
+person to the rooms and opens their command center.
 
 ## Upgrades
 

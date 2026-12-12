@@ -63,6 +63,29 @@ Every answer, poll response included, is checked by rule R3 like a request; the 
 (its event ID is the request ID). Forms live in the daemon's memory for 30 minutes: a restart drops those in progress.
 The thread is the reference form (Element X and every client); the **Actions** widget is the same form for Element Web.
 
+A poll shows the labels the schema gives (`x-labels`: `{"organyzm": "Organisation › Team, Folder or Project ›
+Deliverable › Task"}`) and asks the field's `title`.
+`x-hidden` lists values the schema accepts but the poll does not offer (Stroma fills them: the setup's kinds `model`).
+
+### The setup: a questionnaire in Impulse
+
+At the first start of an instance whose administrator named owners (`stroma init --owner`, `[setup] owners`), Stroma
+opens each owner's command center and Impulse, then, in **Impulse** (stroma-17):
+
+1. a message says what happens, in plain sentences; its **thread** is the questionnaire: first the list of the actions
+   the organisation will have, by category (for information: nothing to install), then the questions of the setup's
+   form, the organisation's **name** (a reply) and its **kinds** (a poll, with their hierarchy);
+2. Stroma's device asks the owner to **verify** it: a verification request in a direct room they share (Element shows
+   it; the emojis are also on the verification page, where a human confirms them). Asked again every 10 minutes while
+   not verified, six times at most (clients ignore a request older than 10 minutes);
+3. the last answer proposes the setup (no recap to confirm in the thread: the proposal is the recap), which waits for
+   one of the owners: its request and its poll come to every owner's Impulse ([approval](approval.md#the-setups-approval-stroma-17)).
+
+A form opened by Stroma itself (`Processor::open_form`, `DeviceHandle::start_form`) is answered like any other, in the
+thread, before Impulse's rule "decisions only". The questionnaire waits 30 days; a restart of the daemon sends it again
+(unless a setup already waits for its approval). Once spaces exist (the setup done, or an organisation made without it),
+it is no longer offered.
+
 ## Rule R3
 
 At the moment of each request (spike 2026-12-04, Q1 and Q4), both:

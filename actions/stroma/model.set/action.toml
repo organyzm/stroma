@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: Apache-2.0
+id = "model.set"
+version = 1
+command = "model"
+aliases = ["modele"]
+category = "expert"
+summary = "Change the authorization model (who may do what). Always approved by one of the owners named at installation, who sees its effects first (model-preview); it applies at the next start of Stroma."
+input = "input.schema.json"
+executor = "builtin"
+mutates = true
+args = ["model..."]
+approval = { by = "owners" }

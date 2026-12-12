@@ -9,7 +9,8 @@ The documentation is plain Markdown: read it here or on any Markdown viewer. Sta
 ## Get started
 
 - [Introduction and concepts](introduction.md)
-- [Installation guide](install.md): the image `ghcr.io/organyzm/stroma:0.1.0`, Postgres, one registration file
+- [Installation guide](install.md): one command for the administrator, `stroma init`; then the owners set the
+  organisation up in Element
 - Tutorials, Acme Studio step by step ([index](tutorials/README.md)):
   1. [Install Stroma next to a homeserver](tutorials/01-install.md)
   2. [Create the organisation](tutorials/02-organisation.md)

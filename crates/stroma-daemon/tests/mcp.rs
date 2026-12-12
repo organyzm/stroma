@@ -69,6 +69,7 @@ fn components() -> Components {
         cors_origins: Vec::new(),
         packages: None,
         widgets_origin: None,
+        instance: None,
         invitations: None,
         mcp: Some(McpWiring {
             store: Arc::new(stroma_mcp::MemMcpStore::new()),

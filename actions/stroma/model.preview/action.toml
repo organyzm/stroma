@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: Apache-2.0
+id = "model.preview"
+version = 1
+command = "model-preview"
+aliases = ["apercu-modele"]
+category = "expert"
+summary = "What changing the authorization model would change: the roles, permissions, actions, approvals and device-only actions added or removed. Changes nothing."
+input = "input.schema.json"
+executor = "builtin"
+mutates = false
+journal = false
+args = ["model..."]
