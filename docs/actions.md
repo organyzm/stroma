@@ -163,7 +163,7 @@ The installation is one gesture of the administrator (`stroma init`, [install](i
 | Action | Command | Who | What |
 |---|---|---|---|
 | `instance.setup` | `setup` (internal) | an owner named at installation; **always approved** by one of them (`by: owners`) | the setup: a composed action, its steps below |
-| `kinds.set` | `kinds` (internal) | an owner | loads a shipped kind set (`simple`, `organyzm`) at once, without a restart; refused when spaces of other kinds exist, or when the model defines its kinds |
+| `kinds.set` | `kinds` (internal) | an owner | loads a shipped kind set (`simple`, `organyzm`) at once, without a restart; refused when spaces of other kinds exist, or when the model defines its kinds (then the setup does not ask the kinds: `set = "model"` keeps the model's) |
 | `flow.enable` / `flow.disable` | `start-flow` / `stop-flow` | an owner | turns a flow of actions on or off (the approval flows are always on) |
 | `space.create`, `role.grant` | | (the steps) | the organisation, its other owners |
 | `instance.done` | `setup-done` (internal) | an owner | the last step: the setup is over, never offered again |

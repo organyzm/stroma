@@ -65,6 +65,7 @@ The thread is the reference form (Element X and every client); the **Actions** w
 
 A poll shows the labels the schema gives (`x-labels`: `{"organyzm": "Organisation › Team, Folder or Project ›
 Deliverable › Task"}`) and asks the field's `title`.
+`x-hidden` lists values the schema accepts but the poll does not offer (Stroma fills them: the setup's kinds `model`).
 
 ### The setup: a questionnaire in Impulse
 
