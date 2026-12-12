@@ -77,7 +77,13 @@ docker compose logs stroma | grep -E 'installation|questionnaire'
 
 ```text
 … installation setup="pending" owners=@lea:acme.test
-… setup: questionnaire sent in Impulse owner=@lea:acme.test …
+… setup: waiting for the owner's first device before the questionnaire owner=@lea:acme.test
+```
+
+Stroma waits until Lea signs in with Element (a message encrypted before her first device exists could never be read
+by it); a few seconds after she does, the log says `setup: questionnaire sent in Impulse`.
+
+```text
 ```
 
 ## 5. The setup (Element)

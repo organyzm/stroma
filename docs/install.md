@@ -88,7 +88,8 @@ installation behind Traefik ([`bench/compose.yaml`](../bench/compose.yaml)).
 The administrator is done. At its first start, Stroma does the rest with the owners, through actions:
 
 1. Each owner gets two encrypted rooms with Stroma: their **command center** (where they launch actions) and
-   **Impulse** (approvals and news).
+   **Impulse** (approvals and news), once they have signed in with Element (or any client with encryption): a message
+   encrypted before a person's first device exists could never be read by it, so Stroma waits for it.
 2. Stroma asks each owner to **verify** it: a verification request appears in Element (accept it, or open the member
    Stroma → Verify); the emojis to compare are also on Stroma's verification page (`/_stroma/verify`, code in
    `secrets/verify_code`).

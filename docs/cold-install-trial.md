@@ -69,3 +69,26 @@ Code (commits of stroma-12):
 Stroma installs on a fresh Synapse with the documentation alone, as far as a homeserver, the API, the command line, a
 TypeScript capability and an MCP agent go. What needs a person's encrypted client (verifying Stroma, approving,
 delegating) is documented and tested on the bench, not in this trial.
+
+## Again with `stroma init` (2026-12-12, stroma-17)
+
+The installation became one gesture of the administrator, so the trial was run again on the bench server, throwaway
+project `/opt/stroma-cold/acme-stroma`, the image built from the branch (tagged locally; the published 0.1.0 has no
+`stroma init`), [tutorial 1](tutorials/01-install.md) command by command, then the start of
+[tutorial 2](tutorials/02-organisation.md) from the command line.
+
+| Step | Result |
+|---|---|
+| Synapse 1.164.2 generated, Lea, Tom and Ms Dupont registered | done |
+| `stroma init --homeserver …` without `--owner` | refused, exit 2, the usage printed |
+| `stroma init --homeserver … --homeserver-internal … --network … --owner @lea:acme.test --public-url … --synapse synapse/homeserver.yaml --synapse-path …` | exit 0: `secrets/` (six files, readable by the daemon's user only), `stroma-registration.yaml`, `stroma.toml` with `[setup] owners = ["@lea:acme.test"]`, `compose.yaml`; `homeserver.yaml` loads the registration, its copy `homeserver.yaml.stroma-backup-<time>` kept |
+| `stroma init` again | refused: `stroma.toml` exists, nothing touched (exit 1) |
+| `docker restart synapse`, `docker compose up -d` | `/readyz` ok, `/_stroma/v1/version`; log `installation setup="pending" owners=@lea:acme.test`, then `setup: waiting for the owner's first device before the questionnaire` (Lea has no Element session yet: a token from a password login has no encryption keys) |
+| `as lea whoami` | `@lea:acme.test`, `person` |
+| Tutorial 2 without Element: `as lea init "Acme Studio"`, `nodes create Clients` | created; Tom's `nodes create` refused (no role); the log then says `setup: spaces exist without it, skipped (an instance already configured)` |
+| `stroma owner --node … --user @tom:acme.test` (rescue, next to the daemon) | journaled `role.grant`; Tom's `nodes create` then done |
+| Clean up | containers, volumes, networks, image tag and directory removed |
+
+The setup itself (Lea's command center and Impulse, Stroma's verification request, the questionnaire in a thread, the
+kinds' poll, the approval by poll, Tom reading "Approved by") needs a person's encrypted client: it runs in Element Web
+on the test bench (`site/captures/setup-run.sh`, an overlay that names Lea and Tom owners). Element X was not tried.
