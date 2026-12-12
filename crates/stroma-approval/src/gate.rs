@@ -101,6 +101,15 @@ impl Gate for ApprovalGate {
         let by = match &rule.by {
             By::Permission(p) => Approver::Permission(p.clone()),
             By::Requester => Approver::User(r.actor.user.clone()),
+            By::Owners if self.policy.owners.is_empty() => {
+                return GateDecision::Deny {
+                    reason: format!(
+                        "{} waits for one of the owners named at installation, and none was named ([setup] owners, stroma init --owner)",
+                        r.action
+                    ),
+                };
+            }
+            By::Owners => Approver::Users(self.policy.owners.clone()),
         };
         if !agent {
             match &by {
@@ -124,7 +133,8 @@ impl Gate for ApprovalGate {
                         }
                     }
                 }
-                Approver::User(_) => {}
+                // `by: owners` always waits, even for an owner: an explicit decision.
+                Approver::User(_) | Approver::Users(_) => {}
             }
         }
         let flow = self.policy.flow(rule.flow.as_deref());
@@ -133,6 +143,11 @@ impl Gate for ApprovalGate {
         let expires_at_ms = self.clock.now_ms() + deadline;
         let who = match &by {
             Approver::User(u) => u.to_string(),
+            Approver::Users(l) => l
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join(", "),
             Approver::Permission(p) => {
                 let mut asked = Vec::new();
                 if let Some(n) = &node

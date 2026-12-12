@@ -599,6 +599,34 @@ impl Processor {
         out
     }
 
+    /// Opens the form of `action` on a message Stroma posted itself in `room` (`root`: the
+    /// setup's questionnaire in Impulse, stroma-17): its questions follow in that thread, and the
+    /// person's answers are checked like any request (rule R3). `confirm = false`: the last
+    /// answer runs it (a call that waits for an approval anyway: its request is the recap).
+    #[allow(clippy::too_many_arguments)]
+    pub fn open_form(
+        &self,
+        user: &UserId,
+        room: &str,
+        root: &str,
+        action: &str,
+        input: Value,
+        missing: Vec<String>,
+        confirm: bool,
+        ttl_ms: i64,
+    ) -> Vec<Outgoing> {
+        let Some(d) = self.pipeline.catalog().get(action) else {
+            return Vec::new();
+        };
+        match self
+            .forms
+            .start_with(root, user, room, &d, input, missing, confirm, ttl_ms)
+        {
+            Step::Ask(q) => self.question_out(user, root, &q),
+            _ => Vec::new(),
+        }
+    }
+
     /// A secret posted on its one-time page: the form goes on in the thread.
     /// Returns the room to write in and what to write.
     pub async fn secret_received(&self, s: SecretReceived) -> Option<(String, Vec<Outgoing>)> {

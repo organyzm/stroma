@@ -91,6 +91,10 @@ pub struct Step {
     /// (a whole string by the value, else inside the text).
     #[serde(default)]
     pub input: Value,
+    /// Called once per item of this list (`input.owners`, a path like the templates'): `{{item}}` is
+    /// the item. Its answers are one entry of `steps` (`steps.N.items`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub for_each: Option<String>,
 }
 
 /// An approval the action waits for (the same rule as the model's `approvals:`; the model wins).
@@ -163,6 +167,8 @@ struct RawStep {
     action: String,
     #[serde(default)]
     input: Option<toml::Value>,
+    #[serde(default)]
+    for_each: Option<String>,
 }
 
 fn one() -> u32 {
@@ -431,6 +437,7 @@ impl ActionManifest {
             .map(|s| Step {
                 action: s.action.clone(),
                 input: s.input.as_ref().map_or(json!({}), to_json),
+                for_each: s.for_each.clone(),
             })
             .collect();
         match raw.executor {

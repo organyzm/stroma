@@ -41,6 +41,7 @@ pub async fn view(state: &ApiState, h: &HeldCall) -> Value {
         "by": match &h.by {
             Approver::Permission(p) => json!({ "permission": p }),
             Approver::User(u) => json!({ "user": u.as_str() }),
+            Approver::Users(l) => json!({ "users": l.iter().map(|u| u.as_str()).collect::<Vec<_>>() }),
         },
         "reason": h.reason,
         "state": h.state.as_str(),
@@ -75,6 +76,7 @@ pub async fn may_decide(state: &ApiState, who: &Actor, h: &HeldCall) -> bool {
     }
     match (&h.by, &h.node) {
         (Approver::User(u), _) => u == &who.user,
+        (Approver::Users(l), _) => l.contains(&who.user),
         (Approver::Permission(p), Some(node)) => state
             .access
             .explain(&who.user, p, node)

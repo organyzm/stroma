@@ -24,6 +24,10 @@ pub enum Approver {
     Permission(String),
     /// This person only (`by: self`: the person an agent acts for).
     User(UserId),
+    /// Any one of these people (`by: owners`: the owners the administrator
+    /// named at installation, `stroma init --owner`; the setup of the
+    /// organisation and the instance's own settings wait for one of them).
+    Users(Vec<UserId>),
 }
 
 impl fmt::Display for Approver {
@@ -31,6 +35,7 @@ impl fmt::Display for Approver {
         match self {
             Self::Permission(p) => write!(f, "{p}"),
             Self::User(u) => write!(f, "{u}"),
+            Self::Users(_) => f.write_str("owners"),
         }
     }
 }

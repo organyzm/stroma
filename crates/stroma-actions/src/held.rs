@@ -325,6 +325,16 @@ impl Pipeline {
                     Err(format!("this call waits for {u}, not {}", actor.user))
                 }
             }
+            Approver::Users(list) => {
+                if list.contains(&actor.user) {
+                    Ok(())
+                } else {
+                    Err(format!(
+                        "this call waits for one of the owners named at installation, not {}",
+                        actor.user
+                    ))
+                }
+            }
             Approver::Permission(p) => {
                 let Some(node) = &held.node else {
                     return Err("this call names no space to check the right on".into());
@@ -529,6 +539,7 @@ impl Pipeline {
     pub async fn approvers(&self, by: &Approver, node: Option<&NodeKey>) -> Vec<UserId> {
         match by {
             Approver::User(u) => vec![u.clone()],
+            Approver::Users(list) => list.clone(),
             Approver::Permission(p) => {
                 let (Some(node), Some(access)) = (node, &self.access) else {
                     return Vec::new();

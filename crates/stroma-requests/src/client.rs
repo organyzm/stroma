@@ -205,6 +205,88 @@ impl DeviceHandle {
             .await
             .map(|_| ())
     }
+
+    /// Posts `intro` in `user`'s Impulse room (opened with the command center if needed), then, in
+    /// its thread, `info` and the form of `action` (stroma-17: the setup's questionnaire). Returns the
+    /// thread's root.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn start_form(
+        &self,
+        user: &UserId,
+        intro: &str,
+        info: Option<&str>,
+        action: &str,
+        input: Value,
+        missing: Vec<String>,
+        confirm: bool,
+        ttl_ms: i64,
+    ) -> Result<String, String> {
+        let dc = self.get()?;
+        dc.open_for(user).await?;
+        let room_id = dc
+            .store
+            .impulse_of(user)
+            .await?
+            .ok_or_else(|| format!("{user} has no Impulse room"))?;
+        let rid = OwnedRoomId::try_from(room_id.as_str()).map_err(|e| e.to_string())?;
+        let room = dc
+            .client
+            .get_room(&rid)
+            .ok_or_else(|| format!("Stroma's device does not know the room {room_id} yet"))?;
+        let root = dc
+            .send_message(&room, json!({ "msgtype": "m.notice", "body": intro }))
+            .await
+            .map_err(|e| format!("send to {user}: {e}"))?
+            .to_string();
+        if let Some(info) = info {
+            let content =
+                crate::form::in_thread(json!({ "msgtype": "m.notice", "body": info }), &root);
+            if let Err(e) = dc.send_message(&room, content).await {
+                tracing::warn!(user = %user, error = %e, "the form's information was not sent");
+            }
+        }
+        let out = dc.processor.open_form(
+            user, &room_id, &root, action, input, missing, confirm, ttl_ms,
+        );
+        dc.send_all(&room, out).await;
+        Ok(root)
+    }
+
+    /// Whether Stroma holds `user`'s identity as verified (emojis or a vouch).
+    pub async fn is_verified(&self, user: &UserId) -> bool {
+        let Ok(dc) = self.get() else {
+            return false;
+        };
+        matches!(dc.store.identity(user).await, Ok(Some(r)) if r.trust == IdentityTrust::Verified)
+    }
+
+    /// Stroma asks `user` to verify it (stroma-17, the setup): a verification request from its device,
+    /// in a direct room they share (Element shows it); the emojis then appear on the verification
+    /// page, where a human confirms them, as when the person starts it. Nothing when Stroma already
+    /// verified them.
+    pub async fn request_verification(&self, user: &UserId) -> Result<bool, String> {
+        let dc = self.get()?.clone();
+        if self.is_verified(user).await {
+            return Ok(false);
+        }
+        let mx = OwnedUserId::try_from(user.as_str()).map_err(|e| e.to_string())?;
+        let identity = dc
+            .client
+            .encryption()
+            .request_user_identity(&mx)
+            .await
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| {
+                format!("{user} has no cross-signing identity yet (sign in once with Element)")
+            })?;
+        let req = identity
+            .request_verification()
+            .await
+            .map_err(|e| e.to_string())?;
+        tracing::info!(user = %user, flow = %req.flow_id(), "verification asked by Stroma");
+        tokio::spawn(async move { dc.verification_we_started(req).await });
+        Ok(true)
+    }
 }
 
 /// The layout of a command center: the Tree, Actions, then the first other
@@ -235,8 +317,12 @@ fn approval_poll(content: &Value) -> Option<(String, Value)> {
     let action = a.get("action").and_then(Value::as_str).unwrap_or("?");
     let requester = a.get("requester").and_then(Value::as_str).unwrap_or("?");
     let node = a.get("node").and_then(Value::as_str).unwrap_or("-");
+    let question = a.get("question").and_then(Value::as_str).map_or_else(
+        || format!("{action} by {requester} on {node}: your decision?"),
+        str::to_owned,
+    );
     Some(crate::form::poll(
-        &format!("{action} by {requester} on {node}: your decision?"),
+        &question,
         &[
             (
                 format!("{}{call}", crate::form::POLL_APPROVE),
@@ -1015,6 +1101,83 @@ impl DeviceClient {
                 _ => {}
             }
             match changes.next().await {
+                Some(s) => state = s,
+                None => return,
+            }
+        }
+    }
+
+    /// A verification Stroma asked (stroma-17): waits for the person to accept, then for the SAS
+    /// (Element starts it; after 20 seconds of a ready request, Stroma does), shown on the page.
+    async fn verification_we_started(self: Arc<Self>, req: VerificationRequest) {
+        let id = req.flow_id().to_owned();
+        let user = req.other_user_id().to_string();
+        if let Ok(mut flows) = self.flows.lock() {
+            flows.insert(
+                id.clone(),
+                Flow {
+                    view: FlowView {
+                        id: id.clone(),
+                        user,
+                        device: String::new(),
+                        state: "waiting".into(),
+                        emojis: Vec::new(),
+                        decimals: None,
+                        started_ms: now_ms(),
+                    },
+                    sas: None,
+                },
+            );
+        }
+        let mut changes = std::pin::pin!(req.changes());
+        let mut state = req.state();
+        let mut ready_since: Option<Instant> = None;
+        loop {
+            match state {
+                VerificationRequestState::Transitioned { verification, .. } => {
+                    if let Verification::SasV1(sas) = verification {
+                        self.sas(id, sas).await;
+                    }
+                    return;
+                }
+                VerificationRequestState::Ready { .. } => {
+                    let since = *ready_since.get_or_insert_with(Instant::now);
+                    if since.elapsed() >= Duration::from_secs(20) {
+                        match req.start_sas().await {
+                            Ok(Some(sas)) => {
+                                self.sas(id, sas).await;
+                                return;
+                            }
+                            Ok(None) => {}
+                            Err(e) => {
+                                tracing::warn!(flow = %id, error = %e, "cannot start the SAS");
+                                return;
+                            }
+                        }
+                    }
+                }
+                VerificationRequestState::Done | VerificationRequestState::Cancelled(_) => {
+                    self.set_flow(&id, |f| {
+                        if f.view.state != "done" {
+                            f.view.state = "cancelled".into();
+                        }
+                    });
+                    return;
+                }
+                _ => {}
+            }
+            let next = if ready_since.is_some() {
+                match tokio::time::timeout(Duration::from_secs(5), changes.next()).await {
+                    Ok(n) => n,
+                    Err(_) => Some(req.state()),
+                }
+            } else {
+                match tokio::time::timeout(Duration::from_secs(3600), changes.next()).await {
+                    Ok(n) => n,
+                    Err(_) => return,
+                }
+            };
+            match next {
                 Some(s) => state = s,
                 None => return,
             }
