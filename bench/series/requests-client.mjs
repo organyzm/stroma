@@ -487,8 +487,8 @@ async function approvalScenario() {
   const asked = await ask(bob, R.bob, "archive " + PLAN.dupont);
   const call = asked.answer?.call_id;
   facts.archive_call = call;
-  check("P2", "Bob (member, verified device) asks to archive Dupont: held, waiting for Alice (manage)",
-    asked.answer?.status === "held" && call && (asked.answer?.reason ?? "").includes(alice.getUserId()), asked.answer);
+  check("P2", "Bob (member, verified device) asks to archive Dupont: held, \"needs an approval from Alice\" (her name, stroma-18)",
+    asked.answer?.status === "held" && call && /approval from (Alice|@alice)/i.test(asked.answer?.reason ?? ""), asked.answer);
   const sol = await stromaAbout(alice, R.alice, call, "solicit").catch(() => null);
   facts.solicitation = sol?.event_id;
   check("P3", "Alice is asked in her Impulse room (not her command center, stroma-16), by Stroma's device: reply approve or reject",
