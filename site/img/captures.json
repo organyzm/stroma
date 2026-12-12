@@ -224,6 +224,54 @@
    "client": "Element Web 1.12.36",
    "screen": "Element Web in a 390 px wide window: Tom's command center",
    "at": "2026-12-11T12:53:26.033Z"
+  },
+  "setup-impulse-welcome": {
+   "account": "@lea:stroma.build.organyzm.me",
+   "client": "Element Web 1.12.36",
+   "screen": "Element Web: Lea's Impulse at the first start: Stroma's welcome, its thread is the questionnaire",
+   "at": "2026-12-12T05:17:30.101Z"
+  },
+  "setup-verify-request": {
+   "account": "@lea:stroma.build.organyzm.me",
+   "client": "Element Web 1.12.36",
+   "screen": "Element Web: Stroma asks Lea to verify it (a verification request from Stroma's device, at the first start)",
+   "at": "2026-12-12T05:17:39.531Z"
+  },
+  "setup-questionnaire": {
+   "account": "@lea:stroma.build.organyzm.me",
+   "client": "Element Web 1.12.36",
+   "screen": "Element Web: the questionnaire in Impulse's thread: the actions for information, then the name of the organisation",
+   "at": "2026-12-12T05:19:53.882Z"
+  },
+  "setup-kinds-poll": {
+   "account": "@lea:stroma.build.organyzm.me",
+   "client": "Element Web 1.12.36",
+   "screen": "Element Web: the kinds of spaces proposed as a poll, each with its hierarchy",
+   "at": "2026-12-12T04:55:12.242Z"
+  },
+  "setup-approval-asked": {
+   "account": "@lea:stroma.build.organyzm.me",
+   "client": "Element Web 1.12.36",
+   "screen": "Element Web: Lea's Impulse: the setup proposed, summary and poll Approve / Reject",
+   "at": "2026-12-12T05:19:59.808Z"
+  },
+  "setup-approval-tom": {
+   "account": "@tom:stroma.build.organyzm.me",
+   "client": "Element Web 1.12.36",
+   "screen": "Element Web: Tom's Impulse: the same request; one owner is enough",
+   "at": "2026-12-12T05:20:03.916Z"
+  },
+  "setup-approved-lea": {
+   "account": "@lea:stroma.build.organyzm.me",
+   "client": "Element Web 1.12.36",
+   "screen": "Element Web: Lea's Impulse: approved by her, the organisation is set up",
+   "at": "2026-12-12T05:20:12.645Z"
+  },
+  "setup-approved-tom": {
+   "account": "@tom:stroma.build.organyzm.me",
+   "client": "Element Web 1.12.36",
+   "screen": "Element Web: Tom's Impulse: 'Approved by' Lea, and his role of owner",
+   "at": "2026-12-12T05:20:16.727Z"
   }
  }
 }

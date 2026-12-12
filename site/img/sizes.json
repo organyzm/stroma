@@ -306,5 +306,93 @@
    844
   ],
   "cropped": false
+ },
+ "setup-impulse-welcome": {
+  "part": [
+   1600,
+   1000
+  ],
+  "full": [
+   1600,
+   1000
+  ],
+  "cropped": false
+ },
+ "setup-verify-request": {
+  "part": [
+   1600,
+   1000
+  ],
+  "full": [
+   1600,
+   1000
+  ],
+  "cropped": false
+ },
+ "setup-questionnaire": {
+  "part": [
+   1600,
+   1000
+  ],
+  "full": [
+   1600,
+   1000
+  ],
+  "cropped": false
+ },
+ "setup-kinds-poll": {
+  "part": [
+   1600,
+   1000
+  ],
+  "full": [
+   1600,
+   1000
+  ],
+  "cropped": false
+ },
+ "setup-approval-asked": {
+  "part": [
+   1600,
+   1000
+  ],
+  "full": [
+   1600,
+   1000
+  ],
+  "cropped": false
+ },
+ "setup-approval-tom": {
+  "part": [
+   1600,
+   1000
+  ],
+  "full": [
+   1600,
+   1000
+  ],
+  "cropped": false
+ },
+ "setup-approved-lea": {
+  "part": [
+   1600,
+   1000
+  ],
+  "full": [
+   1600,
+   1000
+  ],
+  "cropped": false
+ },
+ "setup-approved-tom": {
+  "part": [
+   1600,
+   1000
+  ],
+  "full": [
+   1600,
+   1000
+  ],
+  "cropped": false
  }
 }

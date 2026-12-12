@@ -40,6 +40,50 @@ const link = (file, text) => '<a href="' + BLOB + file + '">' + text + "</a>";
 
 const FEATURES = [
   {
+    slug: "setup", title: "Install in one command", thumb: "setup-approval-asked",
+    line: "The administrator runs one command; the owners set the organisation up in Element.",
+    lead: "The administrator runs one command. Then Stroma asks the owners, in Element, how to set the organisation up, and one of them approves it.",
+    body: () => [
+      "<p>The administrator of the Matrix server runs <code>stroma init</code> once, with the owners' Matrix IDs. It writes " +
+      "the secrets, the file the homeserver loads, Stroma's configuration and a compose file; with Synapse it also adds Stroma " +
+      "to <code>homeserver.yaml</code> (a copy is kept). That is the only gesture outside Element.</p>",
+      sec("The administrator's gesture", pre(`
+stroma init --homeserver https://matrix.acme.example \\
+            --owner @lea:acme.example --owner @tom:acme.example \\
+            --public-url https://stroma.acme.example \\
+            --synapse /etc/synapse/homeserver.yaml
+systemctl restart synapse && docker compose up -d
+`)),
+      "<p>At its first start, Stroma opens two rooms for each owner: the <b>command center</b>, where actions start, and " +
+      "<b>Impulse</b>, where approvals and news arrive. In Impulse, a welcome message explains what happens next.</p>",
+      shot("setup-impulse-welcome", "Element Web as Lea: her Impulse room at the first start; Stroma's welcome message, its thread holds the questions.", { eager: true }),
+      "<p>Stroma asks her to verify its device, like a new device of her own: Element shows the request; the emojis to compare are also on " +
+      "Stroma's page. She can also start it herself from the member Stroma. From then on Stroma knows that her answers come from her.</p>",
+      shot("setup-verify-request", "Element Web as Lea: Stroma's verification request, at the first start."),
+      "<p>The questions come in the thread: first what members will be able to do (for information, nothing to install), " +
+      "then the organisation's name, then how its spaces nest, as a poll.</p>",
+      pair(
+        shot("setup-questionnaire", "Element Web as Lea: the thread lists the actions by category, then asks the organisation's name."),
+        shot("setup-kinds-poll", "Element Web as Lea: a poll offers the kinds of spaces, each with its hierarchy."),
+      ),
+      "<p>The setup is itself an action, so it waits for approval: every owner gets the summary and a poll " +
+      "<b>Approve / Reject</b>. One owner is enough; the others read who approved it.</p>",
+      pair(
+        shot("setup-approval-asked", "Element Web as Lea: the setup proposed in Impulse, with its summary and the poll Approve / Reject."),
+        shot("setup-approval-tom", "Element Web as Tom: the same request in his Impulse."),
+      ),
+      pair(
+        shot("setup-approved-lea", "Element Web as Lea: approved, the organisation is set up."),
+        shot("setup-approved-tom", "Element Web as Tom: Approved by Lea, and his role of owner."),
+      ),
+      note("<p>Once approved, the setup runs a series of logged actions: it loads the kinds, creates the organisation, names " +
+           "the other owners and starts Stroma's default <b>flows</b>: matching the rooms with the tree every night and whenever " +
+           "someone changes them by hand, reminding approvers, posting news in Impulse. An owner lists them with " +
+           "<code>!flows</code> and can stop or add one, again as approved actions.</p>"),
+      "<p>" + link("docs/install.md", "Installation guide") + ", " + link("docs/tutorials/01-install.md", "tutorial 1") + ".</p>",
+    ],
+  },
+  {
     slug: "deep-nesting", title: "Deep nesting", thumb: "nesting-element",
     line: "Projects, deliverables and tasks are spaces too, each with its own discussion and members.",
     lead: "Projects, deliverables and tasks are spaces too, each with its own discussion and members, thousands of them, as deep as you need.",
