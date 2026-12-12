@@ -75,6 +75,6 @@ export function offered(actions, { expert = false, query = "" } = {}) {
   const q = query.trim().toLowerCase();
   return actions
     .filter((a) => a.category === "main" || (expert && a.category === "expert"))
-    .filter((a) => !q || [a.name, a.command, a.summary, ...(a.aliases ?? [])].some((s) => (s ?? "").toLowerCase().includes(q)))
-    .sort((a, b) => (a.category === b.category ? (a.command ?? a.name).localeCompare(b.command ?? b.name) : a.category === "main" ? -1 : 1));
+    .filter((a) => !q || [a.name, a.label, a.command, a.summary, ...(a.aliases ?? [])].some((s) => (s ?? "").toLowerCase().includes(q)))
+    .sort((a, b) => (a.category === b.category ? (a.label ?? a.command ?? a.name).localeCompare(b.label ?? b.command ?? b.name) : a.category === "main" ? -1 : 1));
 }

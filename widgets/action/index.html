@@ -9,26 +9,24 @@
 </head>
 <body>
   <header class="bar">
+    <svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><rect x="1.5" y="1.5" width="21" height="21" rx="2"/><rect x="5.5" y="5.5" width="13" height="13" rx="1.5"/><rect class="core" x="9.5" y="9.5" width="5" height="5" rx="1"/></svg>
     <span class="title">Actions</span>
     <span class="who" id="who"></span>
-    <input id="search" type="search" placeholder="Find an action" aria-label="Find an action" autocomplete="off">
-    <label class="muted small-label"><input type="checkbox" id="show-expert"> Expert</label>
   </header>
   <div class="layout">
-    <nav id="list" class="list" aria-label="Actions"></nav>
+    <nav class="side" aria-label="Actions">
+      <div class="find">
+        <input id="search" type="search" placeholder="Find an action" aria-label="Find an action" autocomplete="off">
+        <label class="expert"><input type="checkbox" id="show-expert"> Expert</label>
+      </div>
+      <div id="list" class="list"></div>
+    </nav>
     <main id="pane" class="pane">
-      <p class="muted" id="hint">Pick an action: its form is built from what it needs. The same form exists as a thread of your command center (write the command alone, e.g. <code>!create</code>).</p>
-      <form id="form" hidden>
-        <h2 id="form-title"></h2>
-        <p id="form-summary" class="muted"></p>
-        <p id="form-custom" class="note" hidden></p>
-        <div id="fields"></div>
-        <div class="row">
-          <button type="submit" id="run">Run</button>
-          <code id="command" class="muted"></code>
-        </div>
-      </form>
-      <section id="result" class="result" hidden></section>
+      <div class="welcome" id="hint">
+        <h1>What do you want to do?</h1>
+        <p>Pick an action on the left. Each one asks only what it needs, then says in plain words what will happen before you confirm.</p>
+        <p class="muted">The same actions work by writing in your command center: <code>!create</code>, <code>!move</code>, <code>!help</code>.</p>
+      </div>
     </main>
   </div>
   <p id="status" class="status" role="status" aria-live="polite"></p>
