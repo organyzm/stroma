@@ -95,7 +95,7 @@ const steps = {
     // model keeps it for the person's own device: Stroma asked Lea in her Impulse room. She approves from Element.
     const lea = await person("lea");
     await lea.goRoom(state.imp.lea);
-    const ask = await lea.waitMessage(state.imp.lea, DEVICE, "set_visibility");
+    const ask = await lea.waitMessage(state.imp.lea, DEVICE, "who sees");
     const before = (await lea.messages(state.imp.lea, DEVICE)).length;
     await lea.replyTo(ask.id, "approve");
     for (let i = 0; i < 60 && (await lea.messages(state.imp.lea, DEVICE)).length <= before; i++) await lea.page.waitForTimeout(1500);
@@ -139,18 +139,33 @@ const steps = {
     state.formRoot = root; save();
   },
 
-  async widget() {
+  // stroma-18: the Actions widget, one screen per action of the socle (a space picked in the tree, a person among
+  // the people of a space, the recap in words before the button). These two are shown, not run.
+  async screens() {
     const lea = await person("lea");
     await lea.goRoom(state.cmd.lea);
     await lea.allowWidgets();
+    await lea.page.waitForTimeout(2500);
     const frame = lea.page.frames().find((f) => /widgets\/action\//.test(f.url()));
-    if (frame) {
-      await frame.locator(".item", { hasText: "!rename" }).first().click().catch(() => {});
-      await lea.page.waitForTimeout(1500);
-      await frame.locator("#f-node").selectOption({ index: 2 }).catch(() => {});
-      await frame.locator("#f-name").fill("Website redesign 2027").catch(() => {});
-    }
-    await shot(lea, "form-widget", "Element Web: the Actions widget of Lea's command center: the form of !rename built from the action's input (a space among hers, the new name)", { settle: 2500 });
+    if (!frame) throw new Error("no Actions widget in Lea's command center");
+    const open = async (action) => {
+      await frame.locator('.item[data-action="' + action + '"]').first().click();
+      await frame.locator("#form-title").waitFor({ timeout: 15000 });
+      await lea.page.waitForTimeout(1200);
+    };
+    const row = (field, name) => frame.locator('[data-field="' + field + '"] .tree-row', { hasText: name }).first().click();
+    await open("space.create");
+    await frame.locator("#f-name").fill("Launch plan");
+    await row("parent", "Website redesign");
+    await lea.page.waitForTimeout(800);
+    await frame.locator('[data-field="kind"] .choice').first().click().catch(() => {});
+    await shot(lea, "screen-create", "Element Web: the Actions widget of Lea's command center, Create a space: the name, the place picked in the tree, the kind among those allowed there, and the sentence of what will happen", { settle: 2000 });
+    await open("role.grant");
+    await row("node", "Write copy");
+    await lea.page.waitForTimeout(2500);
+    await frame.locator('[data-field="user"] .person', { hasText: /dupont/i }).first().click().catch(() => {});
+    await frame.locator('[data-field="role"] .choice[data-value="member"]').click().catch(() => {});
+    await shot(lea, "screen-grant", "Element Web: the Actions widget, Give a role: Write copy picked in the tree, Ms Dupont among the people of Acme Studio, Member as a button, and the sentence of what will happen", { settle: 2000 });
   },
 
   async nesting() {
@@ -182,7 +197,7 @@ const steps = {
               "approv|wait|held|owner");
     await shot(tom, "approval-tom-asks", "Element Web: Tom asks mail.send from his command center; it waits for an owner");
     await lea.goRoom(state.imp.lea);
-    const ask = await lea.waitMessage(state.imp.lea, DEVICE, "mail\\.send");
+    const ask = await lea.waitMessage(state.imp.lea, DEVICE, "mail.send");
     await lea.page.waitForTimeout(3000);
     await shot(lea, "impulse-lea", "Element Web: Impulse, Lea's second room with Stroma: the approvals asked of her and her news (a role received), each request followed by its poll");
     await shot(lea, "approval-lea-asked", "Element Web: Lea's Impulse room: Stroma asks her to approve Tom's mail.send, by a reply or by the poll that follows");
@@ -216,8 +231,21 @@ const steps = {
 
   async moves() {
     const lea = await person("lea"), tom = await person("tom"), dupont = await person("dupont");
-    await cmd(lea, "!move " + ids().homepage + " under " + ids().shop, "mov|done|Online shop");
-    await shot(lea, "moves-command", "Element Web: Lea moves Homepage under Online shop from her command center");
+    // stroma-18: the move from the Actions widget's screen: Homepage picked in the tree, then its new place; the recap
+    // says what will happen; Move runs it (POST /actions/space.move, as Lea).
+    await lea.goRoom(state.cmd.lea);
+    await lea.allowWidgets();
+    await lea.page.waitForTimeout(2500);
+    const frame = lea.page.frames().find((f) => /widgets\/action\//.test(f.url()));
+    if (!frame) throw new Error("no Actions widget in Lea's command center");
+    await frame.locator('.item[data-action="space.move"]').first().click();
+    await frame.locator("#form-title").waitFor({ timeout: 15000 });
+    await frame.locator('[data-field="node"] .tree-row', { hasText: "Homepage" }).first().click();
+    await frame.locator('[data-field="to"] .tree-row', { hasText: "Online shop" }).first().click();
+    await shot(lea, "screen-move", "Element Web: the Actions widget, Move a space: Homepage, then Online shop, picked in the tree; the sentence says what will happen before Move", { settle: 2000 });
+    await frame.locator("#run").click();
+    await frame.locator("#result").waitFor({ state: "visible", timeout: 60000 });
+    await shot(lea, "screen-move-done", "Element Web: the Actions widget after Move: Stroma's sentence, the same as in the command center", { settle: 2000 });
     await lea.page.waitForTimeout(6000);
     await lea.goRoom("Write copy"); await lea.expandSpaces();
     await shot(lea, "moves-after-lea", "Element Web: Lea's space panel after the move: Homepage and Write copy now under Online shop, same rooms");
@@ -228,6 +256,14 @@ const steps = {
     await shot(tom, "moves-after-tom", "Element Web: Tom after the move: his role came from Website redesign; Stroma removed him from Write copy, and Homepage left his space panel", { settle: 3000 });
     await dupont.joinInvites(1); await dupont.goRoom("Write copy"); await dupont.expandSpaces();
     await shot(dupont, "moves-after-dupont", "Element Web: Ms Dupont after the move: her role was given on Homepage itself, she keeps it");
+  },
+
+  async flows() {
+    const lea = await person("lea");
+    await cmd(lea, "!flows", "reconcile|news|flow");
+    await shot(lea, "flows-command", "Element Web: Lea's command center, !flows: what Stroma does by itself, each flow with when it runs");
+    await cmd(lea, "!people " + ids().redesign, "In |Nobody");
+    await shot(lea, "people-command", "Element Web: Lea's command center, !people: who is in Website redesign, by their names");
   },
 
   async agents() {
@@ -245,7 +281,7 @@ const steps = {
       console.log("delegation.grant through the API:", JSON.stringify(asked).slice(0, 200));
     } finally { await s.close(); }
     await tom.goRoom(state.imp.tom);
-    const ask = await tom.waitMessage(state.imp.tom, DEVICE, "delegation\\.grant", 90000, skip);
+    const ask = await tom.waitMessage(state.imp.tom, DEVICE, "act for you", 90000, skip);
     await shot(tom, "agents-delegate-ask", "Element Web: Tom's Impulse room: his delegation to Claude, asked through the API, waits for his own device");
     const before = (await tom.messages(state.imp.tom, DEVICE)).length;
     await tom.replyTo(ask.id, "approve");
@@ -263,7 +299,7 @@ const steps = {
     console.log("call_action space.hydrate", JSON.stringify(held.out || held.raw).slice(0, 300));
     console.log("call_action role.grant owner", JSON.stringify(refused.out || refused.raw).slice(0, 300));
     state.agent = { tools, opened: opened.out, held: held.out, refused: refused.out }; save();
-    const ask2 = await tom.waitMessage(state.imp.tom, DEVICE, "space\\.hydrate", 90000, skip);
+    const ask2 = await tom.waitMessage(state.imp.tom, DEVICE, "Open a space's room", 90000, skip);
     await tom.goRoom(state.imp.tom);
     await shot(tom, "agents-held", "Element Web: Claude asked an action Tom did not delegate (open the task's room): it waits for Tom, in his Impulse room");
     await tom.replyTo(ask2.id, "approve");

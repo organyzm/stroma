@@ -256,18 +256,38 @@ pub fn question(d: &ActionDescriptor, f: &str) -> Question {
 }
 
 fn recap(form: &Form) -> String {
+    // Plain words (stroma-18): the action's label, each field by its title, the values as answered
+    // (a space by the name typed, resolved when it runs), a secret never.
+    let props = form
+        .action
+        .input_schema
+        .get("properties")
+        .and_then(Value::as_object);
+    let title = |k: &str| {
+        props
+            .and_then(|p| p.get(k))
+            .and_then(|s| s.get("title"))
+            .and_then(Value::as_str)
+            .map_or_else(|| k.replace('_', " "), str::to_lowercase)
+    };
     let mut parts: Vec<String> = form
         .input
         .iter()
         .map(|(k, v)| match v {
-            Value::String(s) => format!("{k} = {s}"),
-            v => format!("{k} = {v}"),
+            Value::String(s) => format!("{}: {s}", title(k)),
+            Value::Null => format!("{}: the top level", title(k)),
+            Value::Bool(b) => format!("{}: {}", title(k), if *b { "yes" } else { "no" }),
+            v => format!("{}: {v}", title(k)),
         })
         .collect();
-    parts.extend(form.secrets.keys().map(|k| format!("{k} = ••• (received)")));
+    parts.extend(
+        form.secrets
+            .keys()
+            .map(|k| format!("{}: ••• (received)", title(k))),
+    );
     format!(
-        "📝 {} — {}. Confirm? Reply yes (or oui) in this thread, or answer the poll; no or cancel drops it.",
-        form.action.name,
+        "📝 {}: {}. Confirm? Reply yes (or oui) in this thread, or answer the poll; no or cancel drops it.",
+        stroma_actions::say::label(&form.action),
         if parts.is_empty() {
             "nothing to fill".to_owned()
         } else {
@@ -739,7 +759,7 @@ mod tests {
             panic!("{s:?}")
         };
         assert!(
-            recap.contains("kind = project") && recap.contains("name = Homepage"),
+            recap.contains("kind: project") && recap.contains("name: Homepage"),
             "{recap}"
         );
         let s = forms.text("$root", &alice(), "oui").unwrap();
@@ -787,7 +807,7 @@ mod tests {
             panic!()
         };
         assert!(
-            !recap.contains("hunter2") && recap.contains("key = •••"),
+            !recap.contains("hunter2") && recap.contains("key: •••"),
             "{recap}"
         );
         let s = forms.choice("$r", &alice(), CONFIRM).unwrap();

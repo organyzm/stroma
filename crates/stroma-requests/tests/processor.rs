@@ -127,7 +127,7 @@ async fn a_form_asks_in_a_thread_and_the_poll_confirms() {
         out[0].content["body"]
             .as_str()
             .unwrap()
-            .contains("name = Thread Org"),
+            .contains("name: Thread Org"),
         "{out:?}"
     );
     let confirm = poll.content[stroma_requests::form::POLL_START]["answers"][0]["id"]

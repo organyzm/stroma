@@ -1,5 +1,23 @@
 # Design plan: the Stroma site
 
+## Since stroma-18: the story of Acme Studio, for the people who run an organisation
+
+Julien's brief (2026-12-11): the site's reader is now **a person who runs an organisation**, not a developer; plain
+sentences, no jargon (no OpenFGA, rule R3, application service in the story). The site keeps its identity (below) and
+changes its structure:
+
+- **Home**: the pitch (`Turn a Matrix space into an organisation. Actions are the key.`), the six ideas in a quiet
+  three-column list with hairline rules (command center, Impulse, who may do what, your own actions, agents, approval
+  and trace), then the chapters.
+- **Ten chapters**, numbered because they are a sequence (a year at Acme Studio: Karim installs, Lea builds, rights,
+  an action of Acme's own, approval, trust, Claude, reorganising, flows, any client). Each keeps the slide layout:
+  real screenshots of Element Web, a label under each, what Element does not show said in a note.
+- Code moves out of the pages (it is in [docs/developers.md](../docs/developers.md)); only Karim's one command stays.
+- The pages of the former feature list redirect to the chapter that tells them now.
+
+The rest of this plan (palette, type, the slide) is unchanged.
+
+
 The site presents Stroma to developers who run or build on a Matrix homeserver. Its primary job: show, feature by
 feature, **what people actually see in Element Web** once Stroma is added to their server, with real screenshots
 taken automatically on the Stroma test bench (`site/captures/`). Secondary job: the code or command behind each

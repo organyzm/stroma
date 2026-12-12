@@ -1287,7 +1287,7 @@ fn simple(request_id: &str, status: &str, text: &str) -> Answer {
 
 fn refused(request_id: &str, r: &trust::Refusal) -> Answer {
     Answer {
-        reply: Reply::text(format!("⛔ Not run: {}", r.reason)),
+        reply: Reply::text(format!("⛔ This was refused: {}", r.reason)),
         response: json!({ "request_id": request_id, "status": "refused", "code": r.code,
                           "reason": r.reason }),
     }
