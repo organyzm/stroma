@@ -54,7 +54,10 @@ pub fn router(state: ApiState) -> Router {
         .route("/openapi.json", get(openapi::openapi))
         .route("/widgets/tree/{file}", get(widgets::tree_file))
         .route("/widgets/action/{file}", get(widgets::action_file))
-        .route("/widgets/action/screens/{file}", get(widgets::action_screen))
+        .route(
+            "/widgets/action/screens/{file}",
+            get(widgets::action_screen),
+        )
         .route("/widgets/action/fonts/{file}", get(widgets::action_font))
         .route("/widgets/sdk/{file}", get(widgets::sdk_file))
         .with_state(state);

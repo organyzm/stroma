@@ -171,11 +171,26 @@ mod tests {
     async fn screens_of_the_socle_and_fonts_are_served() {
         let ok = action_screen(Path("space.move.js".into())).await;
         assert_eq!(ok.status(), StatusCode::OK);
-        for bad in ["space.move", "nope.js", "../tree/app.js", "instance.setup.js"] {
-            assert_eq!(action_screen(Path(bad.into())).await.status(), StatusCode::NOT_FOUND, "{bad}");
+        for bad in [
+            "space.move",
+            "nope.js",
+            "../tree/app.js",
+            "instance.setup.js",
+        ] {
+            assert_eq!(
+                action_screen(Path(bad.into())).await.status(),
+                StatusCode::NOT_FOUND,
+                "{bad}"
+            );
         }
-        assert_eq!(action_font(Path("grotesk-400.woff2".into())).await.status(), StatusCode::OK);
-        assert_eq!(action_font(Path("x.woff2".into())).await.status(), StatusCode::NOT_FOUND);
+        assert_eq!(
+            action_font(Path("grotesk-400.woff2".into())).await.status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            action_font(Path("x.woff2".into())).await.status(),
+            StatusCode::NOT_FOUND
+        );
     }
 
     #[tokio::test]

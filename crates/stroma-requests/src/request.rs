@@ -975,13 +975,15 @@ impl Processor {
                     let what = format!(
                         "{requester}: {}{}",
                         say::label_of(self.pipeline.catalog(), asked),
-                        place.as_ref().map(|p| format!(" ({p})")).unwrap_or_default()
+                        place
+                            .as_ref()
+                            .map(|p| format!(" ({p})"))
+                            .unwrap_or_default()
                     );
                     match (output["decision"].as_str(), output["state"].as_str()) {
-                        (Some("approve"), Some("done")) => (
-                            format!("✅ Approved, and done: {what}."),
-                            Some("approved"),
-                        ),
+                        (Some("approve"), Some("done")) => {
+                            (format!("✅ Approved, and done: {what}."), Some("approved"))
+                        }
                         (Some("approve"), _) => (
                             format!(
                                 "⚠ Approved, but it did not run: {what}{}.",

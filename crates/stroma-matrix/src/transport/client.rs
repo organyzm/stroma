@@ -262,7 +262,10 @@ impl MatrixApi for HttpMatrix {
     }
 
     async fn display_name(&self, user: &UserId) -> Result<Option<String>, MatrixError> {
-        let path = format!("/_matrix/client/v3/profile/{}/displayname", enc(user.as_str()));
+        let path = format!(
+            "/_matrix/client/v3/profile/{}/displayname",
+            enc(user.as_str())
+        );
         match self.call(reqwest::Method::GET, &path, None).await {
             Ok(v) => Ok(v
                 .get("displayname")

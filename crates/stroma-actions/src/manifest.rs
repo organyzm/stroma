@@ -228,8 +228,10 @@ pub struct ActionManifest {
 pub fn placeholders(template: &str) -> impl Iterator<Item = &str> {
     template.split('{').skip(1).filter_map(|s| {
         let (f, _) = s.split_once('}')?;
-        (!f.is_empty() && f.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_'))
-            .then_some(f)
+        (!f.is_empty()
+            && f.chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_'))
+        .then_some(f)
     })
 }
 
@@ -501,7 +503,11 @@ impl ActionManifest {
         {
             return Err(err("widget: a path inside the folder".into()));
         }
-        if raw.label.as_ref().is_some_and(|l| l.trim().is_empty() || l.len() > 80) {
+        if raw
+            .label
+            .as_ref()
+            .is_some_and(|l| l.trim().is_empty() || l.len() > 80)
+        {
             return Err(err("label: a short name, 1 to 80 bytes".into()));
         }
         if let Some(d) = &raw.done {
@@ -696,11 +702,20 @@ mod tests {
             assert!(m.command.is_some(), "{}: every action has a !command", a.id);
             assert!(!m.summary.is_empty(), "{}", a.id);
             assert_ne!(m.executor, ExecutorKind::Http, "{}", a.id);
-            assert!(m.label.is_some(), "{}: every action has a label for people", a.id);
+            assert!(
+                m.label.is_some(),
+                "{}: every action has a label for people",
+                a.id
+            );
             // Julien (2026-12-11, decision 4): every action Stroma ships has its own screen
             // (stroma-18), but the internal ones, which nobody launches by hand.
             if m.category != Category::Internal {
-                assert_eq!(m.widget.as_deref(), Some("widget/screen.js"), "{}: its screen", a.id);
+                assert_eq!(
+                    m.widget.as_deref(),
+                    Some("widget/screen.js"),
+                    "{}: its screen",
+                    a.id
+                );
                 let screen = socle_file(a.id, "widget/screen.js")
                     .unwrap_or_else(|| panic!("{}: no widget/screen.js", a.id));
                 assert!(screen.contains("export default"), "{}: a module", a.id);

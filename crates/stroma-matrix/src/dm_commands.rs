@@ -500,7 +500,11 @@ pub fn render_read(via: &str, action: &str, output: &Value) -> Option<Reply> {
             for p in &people {
                 let user = p["user"].as_str().unwrap_or_default();
                 let who = p["name"].as_str().filter(|n| !n.is_empty());
-                let star = if p["moderator"] == true { " (moderator)" } else { "" };
+                let star = if p["moderator"] == true {
+                    " (moderator)"
+                } else {
+                    ""
+                };
                 match who {
                     Some(n) => {
                         body.push_str(&format!("• {n} ({user}){star}\n"));

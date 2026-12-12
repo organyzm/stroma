@@ -51,7 +51,11 @@ fn looks_like_user(s: &str) -> bool {
 
 /// The input told in words, field by field: a space by its name, a person by
 /// their name, a secret never, `null` as "the top level" for a space.
-pub async fn told(d: &ActionDescriptor, input: &Value, names: &dyn Names) -> BTreeMap<String, String> {
+pub async fn told(
+    d: &ActionDescriptor,
+    input: &Value,
+    names: &dyn Names,
+) -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
     let Some(obj) = input.as_object() else {
         return out;
@@ -59,7 +63,11 @@ pub async fn told(d: &ActionDescriptor, input: &Value, names: &dyn Names) -> BTr
     let props = d.input_schema.get("properties").and_then(Value::as_object);
     for (k, v) in obj {
         let schema = props.and_then(|p| p.get(k));
-        if schema.and_then(|s| s.get("writeOnly")).and_then(Value::as_bool) == Some(true) {
+        if schema
+            .and_then(|s| s.get("writeOnly"))
+            .and_then(Value::as_bool)
+            == Some(true)
+        {
             continue;
         }
         let space = d.targets.iter().any(|t| &t.field == k);
@@ -167,7 +175,8 @@ mod tests {
 
     fn desc(m: &crate::manifest::ActionManifest) -> ActionDescriptor {
         let c = crate::Catalog::empty();
-        c.register(m.to_schema(false), crate::ExecutorRef::builtin()).unwrap();
+        c.register(m.to_schema(false), crate::ExecutorRef::builtin())
+            .unwrap();
         (*c.get(&m.id).unwrap()).clone()
     }
 
@@ -184,7 +193,10 @@ mod tests {
     async fn names_replace_identifiers() {
         let d = mv();
         let t = told(&d, &json!({ "node": "dupont~k1", "to": "k2" }), &Book).await;
-        assert_eq!(done(&d, &t, t.get("node").map(String::as_str)), "Dupont Bakery moved under Clients.");
+        assert_eq!(
+            done(&d, &t, t.get("node").map(String::as_str)),
+            "Dupont Bakery moved under Clients."
+        );
         assert_eq!(line(&d, &t), "node: Dupont Bakery, to: Clients");
         let t = told(&d, &json!({ "node": "dupont~k1", "to": null }), &Book).await;
         assert_eq!(t["to"], "the top level");
@@ -198,7 +210,12 @@ mod tests {
         )
         .unwrap();
         let d = desc(&m);
-        let t = told(&d, &json!({ "user": "@tom:acme.example", "token": "s3cr3t" }), &Book).await;
+        let t = told(
+            &d,
+            &json!({ "user": "@tom:acme.example", "token": "s3cr3t" }),
+            &Book,
+        )
+        .await;
         assert_eq!(t.get("user").map(String::as_str), Some("Tom"));
         assert!(!t.contains_key("token"), "a secret is never told");
         assert_eq!(done(&d, &t, None), "Done: role grant.");

@@ -28,7 +28,13 @@ pub const SPACE_TREE: &str = "space.tree";
 pub const ACTION_LIST: &str = "action.list";
 /// Who is in a space (stroma-18: the people a widget lets one pick).
 pub const SPACE_PEOPLE: &str = "space.people";
-pub const READS: [&str; 5] = [SPACE_VIEW, SPACE_LIST, SPACE_TREE, ACTION_LIST, SPACE_PEOPLE];
+pub const READS: [&str; 5] = [
+    SPACE_VIEW,
+    SPACE_LIST,
+    SPACE_TREE,
+    ACTION_LIST,
+    SPACE_PEOPLE,
+];
 
 /// Most spaces `space.tree` answers by default, and at most.
 pub const TREE_DEFAULT: usize = 300;

@@ -116,8 +116,7 @@ impl Executor for AccessRequestExecutor {
             for u in &holders {
                 let mut content = json!({ "msgtype": "m.notice", "body": body });
                 // The call's ID in the metadata, never in the text (stroma-18).
-                content[stroma_graph::ns::event_type("access.v1")] =
-                    json!({ "call_id": call.call_id, "node": node.key.to_string(), "user": who.as_str() });
+                content[stroma_graph::ns::event_type("access.v1")] = json!({ "call_id": call.call_id, "node": node.key.to_string(), "user": who.as_str() });
                 match self.notifier.send_to(u, content).await {
                     Ok(_) => asked.push(u.to_string()),
                     Err(e) => {

@@ -385,7 +385,11 @@ impl Runner {
         let (id, name) = self.node_label(h.node.as_ref()).await;
         // Plain words (stroma-18): the action's label, the space's name, the input told in
         // words; never raw JSON nor the call's ID (both stay in the event's metadata).
-        let place = if name.is_empty() { id.clone() } else { name.clone() };
+        let place = if name.is_empty() {
+            id.clone()
+        } else {
+            name.clone()
+        };
         let names = &*self.names;
         let label = stroma_actions::say::label_of(self.pipeline.catalog(), &h.action);
         let input = match self.pipeline.catalog().get(&h.action) {
