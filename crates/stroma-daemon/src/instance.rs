@@ -956,7 +956,10 @@ mod tests {
             .iter()
             .map(|(n, _)| (*n).to_owned())
             .collect();
-        for o in &offered {
+        // "model" (the model's own kinds) is accepted but hidden from the poll (x-hidden).
+        let hidden = &d.input_schema["properties"]["kinds"]["x-hidden"];
+        assert_eq!(hidden, &serde_json::json!(["model"]));
+        for o in offered.iter().filter(|o| *o != "model") {
             assert!(shipped.contains(o), "{o}");
         }
         assert_eq!(d.category, stroma_actions::Category::Internal);

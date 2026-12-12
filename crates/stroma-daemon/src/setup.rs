@@ -24,9 +24,11 @@ use crate::instance::{SETUP, Settings, SetupStatus};
 
 /// How long a questionnaire waits for its answers (it is sent again after a restart).
 pub const QUESTIONNAIRE_TTL_MS: i64 = 30 * 86_400_000;
-/// A verification request older than this is ignored by clients: Stroma asks again, a few times.
+/// Stroma asks once: its own request does not reach the emojis yet (Element Web accepts it and starts
+/// the SAS, Stroma's device does not answer it: docs/ECARTS.md), and a request still pending cancels the
+/// one the person starts from Stroma's member (the Matrix rule). The welcome says how to start it.
 const VERIFY_AGAIN: Duration = Duration::from_secs(10 * 60);
-const VERIFY_TIMES: u32 = 6;
+const VERIFY_TIMES: u32 = 1;
 
 /// The setup worker.
 #[derive(Debug, Clone)]

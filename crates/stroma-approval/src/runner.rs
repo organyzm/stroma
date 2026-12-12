@@ -611,7 +611,10 @@ fn setup_name(h: &HeldCall) -> String {
 /// Asking the owners to approve the setup, in plain sentences.
 fn setup_ask(h: &HeldCall, remind: bool) -> String {
     let name = setup_name(h);
-    let kinds = h.input.get("kinds").and_then(Value::as_str).unwrap_or("?");
+    let kinds = match h.input.get("kinds").and_then(Value::as_str).unwrap_or("?") {
+        "model" => "the kinds of spaces of its authorization model".to_owned(),
+        k => format!("the kinds of spaces \"{k}\""),
+    };
     let others = h
         .input
         .get("owners")
@@ -626,7 +629,7 @@ fn setup_ask(h: &HeldCall, remind: bool) -> String {
         .map(|s| format!(" The other owners, {s}, will be owners too."))
         .unwrap_or_default();
     format!(
-        "{}{} proposes to set up the organisation \"{name}\", with the kinds of spaces \"{kinds}\".{others} \
+        "{}{} proposes to set up the organisation \"{name}\", with {kinds}.{others} \
          Then Stroma starts its daily work (checking the rooms every night, reminders of approvals, news here). \
          Approve or reject with the poll below, or reply approve or reject to this message, from a device of yours that \
          Stroma verified. One owner is enough. Without an answer the proposal ends on {}.",
