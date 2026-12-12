@@ -17,7 +17,10 @@ approvals:
 ```
 
 - `by`: a permission of the model, held on the call's node (its target in the role `node`, else its first
-  target), or `self`: the person the caller acts for (an agent's user).
+  target), or `self`: the person the caller acts for (an agent's user), or `owners` (stroma-17): one of the owners the
+  administrator named at installation (`[setup] owners`, `stroma init --owner`). A call `by: owners` **always waits**,
+  even when an owner asks it: the setup (`instance.setup`), `flow.create` and `model.set` are approved explicitly, by
+  one owner, from a verified device; without owners named, they are refused.
 - `when`: `always` (default) or `agent` (only calls made by an agent).
 - A **person who already holds `by`** runs at once (Lea is her own approver). **An agent always waits**, even
   for an action its person could run: an agent never approves.
@@ -36,6 +39,17 @@ approvals:
   propose it on that target. Organyzm's RACI: `space.add_parent: {by: participate, ask: "*", "on": parent}`: who works
   on an action (`link: contribute` of its kind) puts it under a space she does not work in; someone of that space
   accepts, and it runs with her authority on that space and the proposer's on the action.
+
+## The setup's approval (stroma-17)
+
+The setup of the organisation is the first held call of an instance. An owner answers the questionnaire in Impulse
+([requests](requests.md#the-setup-a-questionnaire-in-impulse)); the last answer proposes `instance.setup`, held for
+`by: owners` with the flow `stroma/default/setup` (`models/flows/setup.yaml`): every owner is asked in their Impulse
+room, in plain sentences, with the poll **Approve / Reject** (the same poll as every request: `approve|<call>`,
+`reject|<call>`); one of them decides (a person, from a device Stroma verified, as for any decision: the owner who
+answered the questionnaire may approve it herself); reminded after 2 days, expired after 30; once settled, **every
+owner** is told ("Approved by @lea…: the organisation "Acme Studio" is set up"). A second setup cannot be proposed
+while one waits, nor once the organisation is set up.
 
 ## The core: held calls (stroma-actions)
 
@@ -108,6 +122,11 @@ daemon's `[approval.params]` (every flow), overridden by an approval rule's `par
 **no step that decides**; a flow naming one (`decide`, `approve`, `reject`, outside the schema) is still loaded and
 the runner hands it to the core, which refuses it and records the attempt: the guarantee is the core's, whatever
 flow runs (the bench's `bench/config/flow-decides.yaml` checks it).
+
+The approval flows are flows by default of Stroma (`stroma/default/approval`: deadlines and reminders;
+`stroma/default/setup`), next to its flows of actions (reconciliation, news: [actions](actions.md#stroma-s-own-work-flows));
+they cannot be stopped (a waiting call needs them). `flow.create` adds one (an owner, approved by an owner); the rules
+that name it use it from the next start of the daemon.
 
 The **runner** (`stroma_approval::Runner`, a worker of the daemon, every `[approval] tick_secs`) plays the flows:
 the `held` steps of each pending call from where it stopped (`held_calls.flow_state`), the `graph` triggers

@@ -68,9 +68,11 @@ The catalog's JSON form of an action (`GET /_stroma/v1/actions`) is its input sc
   `grant`, `revoke`, `decide` (an approval), `ask` (access), and the reads `view`, `list`, `tree`, `help`.
 - **expert**: offered on demand, `!help expert`: `kind`, `visibility`, `link`/`unlink` (a second parent), `adopt`,
   `open` (create a space's room), `resend`/`uninvite`, `vouch`, `enable`/`disable` (a capability on a space), `account`,
-  `connect`, `agent`/`unagent`, `delegate`/`undelegate`, `add-action`/`update-action`/`revoke-action`.
+  `connect`, `agent`/`unagent`, `delegate`/`undelegate`, `add-action`/`update-action`/`revoke-action`, and the
+  instance's own settings (below): `flows`, `add-flow`, `start-flow`/`stop-flow`, `model-preview`, `model`.
 - **internal**: never offered (`accept` an invitation, `take` a role where the model opens an entry, `join` a room on
-  demand): reached by a link or a widget, still checked like any other.
+  demand, `setup` and its steps, the actions of Stroma's flows): reached by a link, a widget, a questionnaire or a flow,
+  still checked like any other.
 
 Every action has one `!command`, taken from its manifest; two actions with the same word (or alias) are refused when
 the catalog is loaded. In a command center:
@@ -152,6 +154,84 @@ curl -X POST $STROMA/_stroma/v1/actions/action.create -H "Authorization: Bearer 
 From the command center (stroma-16): `!add-action <space>` (or `!update-action`) opens its form in a thread; send the
 zip there, or the files one by one then `done`. The files are kept as an upload of the person, checked like any
 package, then the recap is confirmed as any form.
+
+## The instance: its setup and its settings
+
+The installation is one gesture of the administrator (`stroma init`, [install](install.md)), which names the **owners**
+(`[setup] owners`). Everything after it is actions (stroma-17):
+
+| Action | Command | Who | What |
+|---|---|---|---|
+| `instance.setup` | `setup` (internal) | an owner named at installation; **always approved** by one of them (`by: owners`) | the setup: a composed action, its steps below |
+| `kinds.set` | `kinds` (internal) | an owner | loads a shipped kind set (`simple`, `organyzm`) at once, without a restart; refused when spaces of other kinds exist, or when the model defines its kinds |
+| `flow.enable` / `flow.disable` | `start-flow` / `stop-flow` | an owner | turns a flow of actions on or off (the approval flows are always on) |
+| `space.create`, `role.grant` | | (the steps) | the organisation, its other owners |
+| `instance.done` | `setup-done` (internal) | an owner | the last step: the setup is over, never offered again |
+| `flow.list` | `flows` | anyone | what Stroma does by itself: its flows, their triggers, on or off |
+| `flow.create` | `add-flow` | an owner, **always approved** by one of them | adds a flow (format `stroma.flow.v1`, as `models/flows/`): an approval flow (used by the rules that name it, from the next start) or a flow of actions with a trigger (at once) |
+| `model.preview` | `model-preview` | an owner | what a new authorization model would change (roles, permissions, actions, approvals, device-only actions); changes nothing |
+| `model.set` | `model` | an owner, **always approved** by one of them, who sees the same effects | the new model; it applies at the next start of Stroma |
+| `matrix.reconcile`, `person.notify` | | **Stroma's flows only** | the work of the default flows, below |
+
+The setup's manifest (`actions/stroma/instance.setup/action.toml`):
+
+```toml
+executor = "actions"
+depends_on = ["kinds.set", "flow.enable", "space.create", "role.grant", "instance.done"]
+approval = { by = "owners", flow = "stroma/default/setup" }
+[[steps]]
+action = "kinds.set"
+input = { set = "{{input.kinds}}" }
+[[steps]]
+action = "flow.enable"
+for_each = "input.flows"            # once per default flow: {{item}}
+input = { name = "{{item}}" }
+[[steps]]
+action = "space.create"
+input = { kind = "{{steps.0.output.root}}", name = "{{input.name}}" }
+[[steps]]
+action = "role.grant"
+for_each = "input.owners"           # the other owners
+input = { node = "{{steps.2.node}}", user = "{{item}}", role = "owner" }
+[[steps]]
+action = "instance.done"
+input = { node = "{{steps.2.node}}" }
+```
+
+`for_each` (a path, like the templates) calls a step once per item of a list; its answers are one entry of `steps`
+(`steps.N.items`). Each step is journaled under the setup's call (`parent_call`), with the authority of the owner who
+proposed it.
+
+### Stroma's own work: flows
+
+What Stroma does by itself is a **flow**: actions with a trigger, run through the same write path as **Stroma**
+(`@stroma`), an actor whose role is limited to `matrix.reconcile` and `person.notify` (nobody else may run them; Stroma
+may run nothing else). What a flow changes never triggers another flow (a role Stroma gives, a structure it writes):
+depth is bounded. The default flows (`models/flows/`):
+
+| Flow | Trigger | Actions |
+|---|---|---|
+| `stroma/default/reconcile` | 15 s after start, every `[graph] reconcile_interval_secs` (10 min), every night at 03:00 UTC, and a room's structure changed by hand in Matrix | `matrix.reconcile`: the rooms matched with the tree (not journaled: it changes no space) |
+| `stroma/default/news` | a role given | `person.notify`: the person's command center and Impulse opened, and Impulse tells them (not journaled: news) |
+| `stroma/default/approval` | a call held | asks who may approve in Impulse, reminds them, expires the call ([approval](approval.md)) |
+| `stroma/default/setup` | the setup held | asks every owner named at installation, tells them all what became of it |
+
+A flow of actions (format `stroma.flow.v1`, [`schemas/flows/flow.v1.schema.json`](../schemas/flows/flow.v1.schema.json)):
+
+```yaml
+format: stroma.flow.v1
+name: acme/rooms-at-dawn
+summary: Match the rooms with the tree every morning.
+trigger:
+  cron: "30 5 * * 1-5"   # minute hour day month weekday, UTC; also start, every, matrix: [structure], roles: [granted]
+steps:
+  - action: matrix.reconcile
+    input: {}
+```
+
+A flow runs as Stroma: its steps are the actions of Stroma's role only. A flow that acts for a person (a plan with a
+trigger, `plan.run`) is for later. Creating a room stays in the execution of the action that needs it (`space.create`,
+`space.hydrate`), never a flow of its own.
 
 ## Capabilities are actions too
 
