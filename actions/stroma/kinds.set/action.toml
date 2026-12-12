@@ -5,9 +5,7 @@ command = "kinds"
 aliases = ["genres"]
 category = "internal"
 summary = "Load a kind set (how spaces nest: simple, organyzm), at once, without a restart. Owners named at installation only; refused when spaces of other kinds exist. A step of the setup."
+input = "input.schema.json"
 executor = "builtin"
 mutates = true
 args = ["set"]
-
-[input]
-set = "string"

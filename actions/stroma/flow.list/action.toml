@@ -5,6 +5,7 @@ command = "flows"
 aliases = ["automatismes"]
 category = "expert"
 summary = "What Stroma does by itself: its flows (the default ones and those added), when each runs and whether it is on."
+input = "input.schema.json"
 executor = "builtin"
 mutates = false
 journal = false

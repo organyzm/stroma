@@ -4,9 +4,7 @@ version = 1
 command = "reconcile"
 category = "internal"
 summary = "Match the rooms with the tree: every room, or the room of one space. Run by Stroma's flows only (stroma/default/reconcile: every night, every few minutes, and when someone changes a room's structure by hand). Not journaled: it changes no space, it corrects Matrix to match them."
+input = "input.schema.json"
 executor = "builtin"
 mutates = false
 journal = false
-
-[input]
-node = { type = "string", required = false, summary = "The key of one space (default: every room)." }

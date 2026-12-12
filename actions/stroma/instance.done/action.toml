@@ -4,9 +4,11 @@ version = 1
 command = "setup-done"
 category = "internal"
 summary = "The last step of the setup: the organisation it created is the instance's, and the setup is over (it is not offered again)."
+input = "input.schema.json"
 executor = "builtin"
 mutates = true
 args = ["node"]
 
-[input]
-node = "node:manage"
+# The permission asked on each input field naming a space (the model may set another one).
+[targets]
+node = "manage"

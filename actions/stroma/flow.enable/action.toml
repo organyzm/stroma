@@ -5,9 +5,7 @@ command = "start-flow"
 aliases = ["demarrer-flow"]
 category = "expert"
 summary = "Start a flow of actions (a default one or one added): it runs again on its triggers. Owners named at installation only."
+input = "input.schema.json"
 executor = "builtin"
 mutates = true
 args = ["name"]
-
-[input]
-name = "string"

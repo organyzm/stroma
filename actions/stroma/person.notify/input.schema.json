@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "SPDX-License-Identifier: Apache-2.0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "user"
+  ],
+  "properties": {
+    "user": {
+      "type": "string"
+    },
+    "node": {
+      "type": "string"
+    },
+    "role": {
+      "type": "string"
+    },
+    "by": {
+      "type": "string"
+    }
+  }
+}
