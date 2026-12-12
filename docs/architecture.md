@@ -30,8 +30,13 @@ crates/
                    openapi.rs (OpenAPI 3.1, = docs/openapi-v1.json), widgets.rs (Tree, SDK), cors.rs (the widgets'
                    origins); /_stroma/v1, /_stroma/v0 an alias (versioned())
   stroma-daemon/   main.rs, config.rs, wiring.rs (chooses implementations), workers.rs, health.rs,
-                   import.rs (`stroma import`: roles, capabilities, accounts, command rooms with the nodes)
-  stroma-cli/      the `stroma` command: api.rs (/_stroma/v1), ops.rs (install, rebuild), authz.rs, register.rs
+                   import.rs (`stroma import`: roles, capabilities, accounts, command rooms with the nodes),
+                   instance.rs (the instance's settings by actions: instance.setup/done, kinds.set, model.set/preview,
+                   flow.*; the owners named at installation), setup.rs (the first start: the questionnaire in each
+                   owner's Impulse, Stroma's verification request), flows.rs (flows of actions: triggers, cron, run as
+                   @stroma)
+  stroma-cli/      the `stroma` command: init.rs (`stroma init`, the installation), api.rs (/_stroma/v1), ops.rs
+                   (install, rebuild, owner: the rescue), authz.rs, register.rs
   stroma-requests/ trust.rs (rule R3), request.rs (lifecycle, names, journal lines), store.rs (rooms,
                    request_log, identities), gate.rs (device-only actions), vouch.rs (member.vouch),
                    device.rs (MSC4190 device, loopback proxy), client.rs (matrix-sdk device), verify.rs (page)
@@ -57,7 +62,8 @@ sdk/             @matrix-stroma/sdk (TypeScript, Apache-2.0): client.ts (on the 
 deploy/          daemon configuration, registration example
 bench/           end-to-end series (run on the VPS)
 docs/            architecture.md, events.md, api.md, ECARTS.md, adr/
-models/          default.yaml (stroma/default), default.tests.yaml, flows/approval.yaml
+models/          default.yaml (stroma/default), default.tests.yaml, flows/ (the default flows: approval.yaml,
+                 setup.yaml, reconcile.yaml, news.yaml)
 examples/        capabilities/send-email (a capability in plain Python, the bench's mail), capabilities/tickets
                  (TypeScript, @matrix-stroma/sdk, the SDK series)
 ci/              checks run by the CI (dependency direction, event namespace, npm packages)

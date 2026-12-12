@@ -42,7 +42,8 @@ with any homeserver that supports application services and room version 12 (Syna
 | **Impulse** | A person's second encrypted room with Stroma: the approvals asked of them (a reply or a poll) and their news. |
 | **Identity** | The master key Stroma trusts for a person: verified by emojis or a vouch, or pinned on first use. |
 | **Approval** | A call held until someone who holds a permission (or the person themself, for an agent) decides, from a verified device ([approval](approval.md)). |
-| **Flow** | Who is asked, reminders, deadlines of a held call. It orchestrates, never decides. |
+| **Flow** | Work Stroma does by itself: a trigger (a time, a role given, a change made by hand in Matrix, a held call) and actions. The default flows match the rooms with the tree, post news in Impulse, ask, remind and expire approvals. A flow orchestrates, never decides. |
+| **Setup** | The first thing an organisation does: Stroma asks the owners named at installation, in Impulse, for its name and how its spaces nest; one owner approves it with a poll ([install](install.md)). |
 | **Agent** | An account that acts for people through MCP, within their **delegations**: which actions, where, until when ([agents and MCP](mcp.md)). |
 | **Widget** | A screen in a Matrix client: the Tree, Actions (the generic form of every action), capabilities' and received actions' screens, in the command center ([widgets](widgets.md)). |
 

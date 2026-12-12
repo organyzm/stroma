@@ -5,6 +5,20 @@ may change formats, always with a migration and a note here.
 
 ## Unreleased
 
+- **Installation in one gesture, then the setup in Element** (stroma-17): `stroma init --homeserver … --owner …`
+  generates the secrets, the registration, `stroma.toml` (`[setup] owners`) and `compose.yaml`, adds the registration to
+  Synapse (`--synapse`, a backup copy first) or prints the admin-room message for the Conduit family. At the first start
+  Stroma opens each owner's command center and Impulse, asks them to verify its device, and asks in a thread of Impulse
+  the organisation's name and its kinds (a poll), with the list of actions for information; the setup
+  (`instance.setup`, an action made of actions: `kinds.set`, `flow.enable`, `space.create`, `role.grant`,
+  `instance.done`) waits for one owner (`by: owners`, a poll; the others read "Approved by …"). An instance already
+  configured skips it. **Default flows of actions** (`models/flows/`, format `stroma.flow.v1` with `trigger` and
+  `steps`): `stroma/default/reconcile` (start, interval, nightly cron, a structure changed by hand),
+  `stroma/default/news` (a role given), next to the approval flows (`stroma/default/approval`, `stroma/default/setup`),
+  run as `@stroma`. New actions `flow.list`, `flow.create` (approved by an owner), `flow.enable`/`flow.disable`,
+  `kinds.set`, `model.preview`, `model.set` (approved; applied at the next start), `matrix.reconcile`,
+  `person.notify`; composed steps may use `for_each`. `stroma owner` gives the owner role back (rescue). Migration
+  `0023_instance`. See `docs/install.md`, `docs/actions.md`, `docs/operations.md`.
 - **The command center and Impulse** (stroma-16): each person has two encrypted rooms with Stroma's device, opened when
   they get a role (or from a direct message to `@stroma`, which answers with the link): the **command center**, where
   every action starts (`!create`…; `!adopt` too), with the Tree, **Actions** (the generic form) and the capabilities'

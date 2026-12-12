@@ -545,3 +545,27 @@ before any code. Each line: what changed, why, and where it is decided.
 - The command rooms imported (D68) no longer run anything: they point to the command center (D190).
 - Element X: the thread and the polls are the reference form; checked on the bench with matrix-js-sdk (Element Web's
   code), not with Element X itself (no Element X on the bench).
+
+## stroma-17-installation (stroma init, the setup approved by an owner, the default flows)
+
+- **The model by action applies at the next start** (`model.set`, approved, its effects shown by `model.preview`): the
+  brief asks for configuration "loaded by actions, no longer by a restart when possible"; the kind set is (`kinds.set`,
+  at once), the model is shared by too many components to swap live (D203).
+- **An approval flow added by `flow.create`** serves the rules that name it from the next start; a flow of actions with
+  a trigger runs at once (D206).
+- **The setup is skipped on an instance already configured** (spaces exist, e.g. Organyzm in production) and is off
+  without owners named (D201). Organyzm's production does not run a setup.
+- **Flows run as `@stroma` only**, a role limited to `matrix.reconcile` and `person.notify`; a flow acting for a person
+  (`plan.run` with a trigger, Julien's 2026-12-11 16:04) is for a later step. What a flow changes never triggers another
+  flow (depth 1) (D205).
+- **The questionnaire lives in memory** (30 days): after a restart it is sent again unless a setup already waits for its
+  approval; Stroma's verification request is sent again every 10 minutes, 6 times at most (D207).
+- **Element X**: the setup (thread, polls, verification request) was checked in Element Web on the bench, not in
+  Element X (no Element X on the bench); the polls are the unstable MSC3381 ones both clients show.
+- **The Conduit family**: `stroma init` detects it and prints the admin-room message; not tested (no Conduit on the bench).
+- `stroma init "Name"` (the API command of before: create an organisation) still works when no installation option is
+  given; the documentation no longer shows it (D208).
+- **Rescue of an organisation without owners**: an administrator's command outside actions, `stroma owner`, journaled
+  as `role.grant` by Stroma (D209).
+- The setup's messages are plain sentences; the other messages of Stroma stay as they were (stroma-18 makes them
+  readable), and the socle's actions still go through the generic Actions widget (stroma-18, D196).
