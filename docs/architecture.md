@@ -18,7 +18,8 @@ crates/
   stroma-actions/  manifest.rs (action.toml, the socle embedded by build.rs), catalog.rs, descriptor.rs, pipeline.rs,
                    executor.rs (builtin), reads.rs (space.view/list/tree, action.list), composed.rs (executor actions),
                    received.rs (action.create/update/revoke, packages),
-                   held.rs (held calls: decisions, resume, expiry), journal.rs, ports/{authorizer,gate,access,widgets}.rs
+                   held.rs (held calls: decisions, resume, expiry), journal.rs, say.rs (what Stroma says, in words),
+                   ports/{authorizer,gate,access,widgets,names}.rs
   stroma-matrix/   transport/{mod,appservice}.rs (+ bot.rs later), events.rs,
                    projection/{hydrate,space_links,membership,reconcile}.rs, adopt.rs,
                    dm_commands.rs, levels.rs
@@ -27,7 +28,7 @@ crates/
                    authorizer.rs, executor.rs (role.*, space.set_visibility), tuples.rs (writer),
                    rooms.rs (membership from roles), impacts.rs, import.rs (v0 levels), compare.rs, fga.rs
   stroma-api/      routes/{nodes,tree,search,actions,preview,kinds,can,approvals,calls}.rs, auth/openid.rs,
-                   openapi.rs (OpenAPI 3.1, = docs/openapi-v1.json), widgets.rs (Tree, SDK), cors.rs (the widgets'
+                   openapi.rs (OpenAPI 3.1, = docs/openapi-v1.json), widgets.rs (Tree, Actions and its socle screens, SDK, fonts), cors.rs (the widgets'
                    origins); /_stroma/v1, /_stroma/v0 an alias (versioned())
   stroma-daemon/   main.rs, config.rs, wiring.rs (chooses implementations), workers.rs, health.rs,
                    import.rs (`stroma import`: roles, capabilities, accounts, command rooms with the nodes),
@@ -53,9 +54,11 @@ crates/
                    and refresh tokens: Postgres, memory), oauth.rs (OAuth 2.1: metadata, registration, PKCE, MAS, any
                    homeserver, token exchange), server.rs (MCP, streamable HTTP), tools.rs (tools from the catalog and the
                    OpenAPI description)
-actions/         stroma/<id>/ (action.toml, input.schema.json): every action Stroma ships, one folder each (Apache-2.0)
+actions/         stroma/<id>/ (action.toml, input.schema.json, widget/screen.js): every action Stroma ships, one
+                 folder each, with its screen in the Actions widget (Apache-2.0)
 kinds/           simple.yaml, organyzm.yaml
 schemas/         state events, flows, import, API (Apache-2.0)
+widgets/action/  "Actions" widget (one app, a screen per action; kit.js, form.js)
 widgets/tree/    "Tree" widget          widgets/sdk/ (@matrix-stroma/widget-sdk)
 sdk/             @matrix-stroma/sdk (TypeScript, Apache-2.0): client.ts (on the widget SDK's Session), generated.ts (from
                  docs/openapi-v1.json and actions/stroma/), capability.ts + serve.ts, device.ts, cli.ts (stroma-sdk)

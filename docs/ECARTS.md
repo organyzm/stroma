@@ -575,3 +575,23 @@ before any code. Each line: what changed, why, and where it is decided.
   as `role.grant` by Stroma (D209).
 - The setup's messages are plain sentences; the other messages of Stroma stay as they were (stroma-18 makes them
   readable), and the socle's actions still go through the generic Actions widget (stroma-18, D196).
+
+## stroma-18 (the story, the socle's screens, Stroma in plain words)
+
+- **The socle's screens are modules of one app**, not one widget each: `actions/stroma/<id>/widget/screen.js`, built
+  with the Actions widget's kit and served on the API's origin (the socle ships with Stroma); a received action's
+  widget stays a static page from the widgets' origin (D211). The internal actions have no screen (nobody launches
+  them by hand). Julien's decision 4 is met for every main and expert action (42).
+- **A new read, `space.people`** (`!people`), to pick a person in a widget: who is in a space, for whoever sees it
+  (D212). Roles are offered as owner, member, guest (the default model's); another role of a model is typed in the
+  command center.
+- **Names**: a person by their display name on their own homeserver (kept ten minutes), else their Matrix ID; the
+  device a request came from is no longer said in the answer (`trust` in the metadata) (D213). Capabilities' actions
+  say `mail send` until their manifest gives a `label` (the bench's e-mail example does) (D214).
+- **The README speaks to the people who run an organisation**; the developer material moved to
+  `docs/developers.md`; this file is no longer in the documentation's index (D215).
+- **The site tells Acme Studio's year** in ten chapters with screenshots of Element Web on the bench. On the bench the
+  first spaces of Acme are made by a script as Lea through the API (the same actions as the command and the widget),
+  and Ms Dupont has an account on the bench's server, not on her own (federation is not tested). Element X is not
+  captured.
+- **Stroma's own verification request still does not reach the emojis** (D210, D216): not taken up here.
