@@ -191,14 +191,16 @@ The request is announced in the space's room, and each approver receives it in t
 
 Tom writes in his **command center**, his encrypted room with Stroma (opened when Lea gave him his role):
 
-> **Tom:** write-copy~k3x9a2 mail.send to=contact@bakery.fr subject="Your homepage" text="First draft is ready."
-> **Stroma:** Waiting for an owner's approval.
+> **Tom:** !mail.send node=write-copy~k3x9a2 to=contact@bakery.fr subject="Your homepage" text="First draft is ready."
+> **Stroma:** ⏸ Send an e-mail needs an approval from Lea. You will be told in Impulse.
 
 Lea gets it in **Impulse**, her second room with Stroma, followed by a poll (✅ Approve / ⛔ Reject):
 
-> **Stroma:** Tom asks `mail.send` in "Write copy" (to contact@bakery.fr, "Your homepage"). Reply **approve** or **reject** to this message.
-> **Lea** *(replying, from her phone)*: approve
-> **Stroma:** Sent. Asked by Tom, approved by Lea.
+> **Stroma:** 🔔 Tom asks: Send an e-mail in Write copy (to: contact@bakery.fr, subject: Your homepage, text: First draft is ready.). Answer the poll, or reply approve or reject to this message…
+> **Lea** *(answering the poll, from her phone)*: ✅ Approve
+> **Stroma** *(to Tom, in his Impulse)*: ✅ Send an e-mail in Write copy (…): approved by Lea, done.
+
+(*Send an e-mail* is the action's `label` in its manifest; without one, Stroma says its name with spaces, `mail send`.)
 
 It's the same request, checked the same way: the messages are encrypted and come from Tom's and Lea's devices. Approvals are replies or poll answers, never reactions, because Matrix doesn't encrypt reactions and the server could forge them. A command written alone (`!create`) asks what it needs in a thread, one question at a time; in Element Web the **Actions** widget of the command center is the same form. Stroma never needs to read the discussions of "Write copy" itself.
 

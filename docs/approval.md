@@ -135,11 +135,14 @@ and the `settled` steps once.
 
 ## From Element
 
-Bob writes `archive dupont~k3x9a2` in his command center → *⏸ space.archive held (needs an approval:
-waiting for @alice:… (manage)) — call …*. Alice gets, in hers:
+Bob writes `archive dupont~k3x9a2` in his command center → *⏸ Archive a space needs an approval from Alice. You will
+be told in Impulse.* Alice gets, in hers:
 
-> 🔔 Approval asked: @bob:… asks space.archive on "Dupont" (dupont~k3x9a2): {"node":"dupont~k3x9a2"}. Reply approve or
-> reject to this message (from a device of yours that Stroma verified). Without a decision it expires on … Call ….
+> 🔔 Bob asks: Archive a space in Dupont (node: Dupont). Answer the poll, or reply approve or reject to this message,
+> from a device of yours that Stroma verified. Without a decision it expires on ….
+
+Stroma's messages name the action by its label, spaces and people by their names (stroma-18); the call's ID and the
+raw input stay in the event's metadata (below), never in the text.
 
 The request comes in the approver's **Impulse** room (stroma-16), followed by a poll *(✅ Approve / ⛔ Reject)*. A
 decision is, from any room of the person with Stroma's device:
@@ -151,7 +154,7 @@ decision is, from any room of the person with Stroma's device:
 - a structured `EVENT_NS.approval.v1` `{ call_id, decision, note? }` (with a text body).
 
 Never a reaction: reactions are not encrypted and the server could forge them. Bob is told the outcome in his
-Impulse room; the decision's journal line goes to the space's room (`approval.decide by … — done (approved)`).
+Impulse room; the decision's journal line goes to the space's room (*📒 ✅ Alice: Approve or reject, done*).
 Stroma's messages about a held call carry `EVENT_NS.approval.v1` `{ v, kind: solicit | remind | notify, call_id,
 action, requester, node, by, state, expires_at_ms }`.
 

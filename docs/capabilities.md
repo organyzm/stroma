@@ -14,7 +14,9 @@ manifest below is read as before and converted, nothing else changes. An action 
 command center: `command = "send"` (`!send`; none: `!mail.send field=value` only), `aliases`, `args = ["to", "subject"]`
 (positional words) and `category` (`main` by default, `expert`, `internal`). Two actions with the same word are refused
 when the daemon starts. More actions may be added later on a capability this Stroma serves, as packages
-(`action.create`, `executor = "http"`, `service = "mail"`).
+(`action.create`, `executor = "http"`, `service = "mail"`). Since stroma-18 it may also give its name for people, `label = "Send an e-mail"`, and what Stroma says once it is
+done, `done = "An e-mail went to {to}: {subject}."` (`{field}` told in words; a secret never): Stroma's messages and the
+Actions widget use them instead of `mail send`.
 
 ## The manifest
 

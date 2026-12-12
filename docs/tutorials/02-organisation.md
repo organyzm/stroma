@@ -96,7 +96,7 @@ as it is for the next tutorial.
 ## 4. In Matrix
 
 Every space is a Matrix space created by `@stroma`, which holds the structure (power levels, links, names); people get
-level 50 at most. Open a direct message with `@stroma:acme.test` in any client and send `!help` or `!tree`: the same
-actions, by commands.
+level 50 at most. Open your command center (the encrypted room Stroma's device opened for you) in any client and write `!help` or
+`!tree`: the same actions, by commands. In Element Web, the Actions widget at its top has a screen for each.
 
 Next: [roles](03-roles.md).

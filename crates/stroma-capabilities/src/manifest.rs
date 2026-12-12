@@ -138,6 +138,12 @@ struct RawAction {
     command: Option<String>,
     #[serde(default)]
     aliases: Vec<String>,
+    /// Its name for people, in Stroma's messages and widgets (stroma-18): `Send an e-mail`.
+    #[serde(default)]
+    label: Option<String>,
+    /// What Stroma says once it is done: `{field}` in words (`An e-mail went to {to}.`).
+    #[serde(default)]
+    done: Option<String>,
     /// `main` (default), `expert` or `internal`.
     #[serde(default)]
     category: Option<String>,
@@ -541,6 +547,17 @@ fn action_schema(
     }
     if !a.aliases.is_empty() {
         meta["aliases"] = json!(a.aliases);
+    }
+    if let Some(l) = &a.label {
+        meta["label"] = json!(l);
+    }
+    if let Some(d) = &a.done {
+        for f in stroma_actions::manifest::placeholders(d) {
+            if f != "node" && !props.contains_key(f) {
+                return Err(format!("done: {{{f}}} is not an input field"));
+            }
+        }
+        meta["done"] = json!(d);
     }
     if !a.args.is_empty() {
         meta["args"] = json!(a.args);

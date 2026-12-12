@@ -18,6 +18,9 @@ name = "E-mail"
 
 [actions.send]
 summary = "Send an e-mail."
+# How Stroma names it in messages and widgets, and what it says once done (stroma-18).
+label = "Send an e-mail"
+done = "An e-mail went to {to}: {subject}."
 # Members may ask to e-mail the client...
 requires = "contribute"
 # ...someone who holds manage on the space approves before it leaves (they run it at once themselves).

@@ -372,7 +372,7 @@ export interface Whoami {
  * module `stroma-sdk types --api <url>` writes from a running Stroma's catalog).
  */
 export interface ActionInputs {
-  /** Ask the people who may give roles on a space for a right there (a widget in read-only shows it as "Request access"). Stroma tells them in their Impulse rooms; it grants nothing by itself. */
+  /** Ask for a right on a space. The people who may give roles there are told in their Impulse rooms; nothing is granted until one of them does. */
   "access.request": {
     node: string;
     /** The right asked for (default contribute), e.g. what a widget's action requires. */
@@ -424,7 +424,7 @@ export interface ActionInputs {
     /** The account's fields (the manifest's [secrets]): sealed, sent to the capability at call time, never readable back nor journaled. Write-only: a secret, never read back. */
     account?: Record<string, string>;
   };
-  /** The actions you can launch: the main ones, or with expert every one that is offered. */
+  /** Show the actions you can launch: the everyday ones, or all of them with expert. */
   "action.list": {
     /** main (default), expert (main and expert ones) or all (internal ones too). */
     category?: "main" | "expert" | "all";
@@ -450,7 +450,7 @@ export interface ActionInputs {
   };
   /** Your account stops being an agent account; every delegation given to it is withdrawn. Accounts of Stroma's agent namespace and those the configuration lists stay agents. */
   "agent.unregister": Record<string, unknown>;
-  /** Approve or reject a call that waits for an approval. Only a person who holds the right on its space (or the person it waits for), from a device Stroma verified, in their Impulse room (a reply or the poll) or command center; never an agent, never a flow. A reply "approve" or "reject" to Stroma's message does the same. */
+  /** Approve or reject a request that waits for you. Only someone who may decide, from a device Stroma verified (a reply, the poll in Impulse, or the widget); never an agent. */
   "approval.decide": {
     /** The ID of the held call. */
     call: string;
@@ -526,7 +526,7 @@ export interface ActionInputs {
     /** The address the link is sent to (kept only as a fingerprint). */
     email: string;
   };
-  /** Invite someone by e-mail to take a role on a space: Stroma keeps a pending invitation (a fingerprint of the address) and sends a one-time link with the capability action of [invitations] send; the person accepts it signed in (member.accept). Inviting the same address again on the same space sends a new link. You give only a role you hold there. */
+  /** Invite someone by e-mail into a space with a role. They get a one-time link; the role is theirs once they sign in with it. */
   "member.invite": {
     node: string;
     /** The address the link is sent to (kept only as a fingerprint). */
@@ -585,7 +585,7 @@ export interface ActionInputs {
     /** A role of the model: owner, member, guest… */
     role: string;
   };
-  /** Remove the role a person was given on a space (they leave its rooms unless a role above keeps them). Anyone may leave their own role; the last owner of a root cannot. */
+  /** Take back the role a person was given on a space. They leave its rooms unless a role above keeps them; the last owner of an organisation stays. */
   "role.revoke": {
     node: string;
     user: string;
@@ -607,7 +607,7 @@ export interface ActionInputs {
   "space.archive": {
     node: string;
   };
-  /** Create a space under a parent, or at the top level when no parent is given (the kind must allow it). The space gets a stable id slug~key; its room comes later, as its kind says. */
+  /** Create a space, under another or at the top. The model says which kinds go where; its room comes when the kind says. */
   "space.create": {
     name: string;
     kind: string;
@@ -633,7 +633,7 @@ export interface ActionInputs {
     /** A node: slug~key (any current or former slug) or the key alone. The key decides. */
     node?: string;
   };
-  /** Move a space (and everything below it) from one parent to another, or to the top level with to: null. Ids and rooms do not change. from is required when the space has several parents. */
+  /** Move a space and everything below it to another place, or to the top. Rooms keep their history and their links; who sees it follows its new place. */
   "space.move": {
     node: string;
     from?: string;
@@ -649,7 +649,7 @@ export interface ActionInputs {
     node: string;
     parent: string;
   };
-  /** Rename a space. The slug follows the new name unless keep_slug is true or a slug is given; the key never changes and former slugs keep resolving. */
+  /** Rename a space. Its short address follows the new name unless you keep it; old links keep working. */
   "space.rename": {
     node: string;
     name: string;
@@ -670,7 +670,7 @@ export interface ActionInputs {
     node: string;
     visibility: "private" | "internal" | "public";
   };
-  /** The tree of the spaces you see, from the top or from a space. */
+  /** Show the tree of the spaces you see, from the top or from a space. */
   "space.tree": {
     /** A node: slug~key (any current or former slug) or the key alone. The key decides. */
     node?: string;
