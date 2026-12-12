@@ -559,7 +559,13 @@ before any code. Each line: what changed, why, and where it is decided.
   (`plan.run` with a trigger, Julien's 2026-12-11 16:04) is for a later step. What a flow changes never triggers another
   flow (depth 1) (D205).
 - **The questionnaire lives in memory** (30 days): after a restart it is sent again unless a setup already waits for its
-  approval; Stroma's verification request is sent again every 10 minutes, 6 times at most (D207).
+  approval (D207). The owner's rooms and questionnaire wait for their first device with encryption (a message
+  encrypted before it exists could never be read by it).
+- **Stroma's own verification request does not reach the emojis yet**: Element Web shows it ("Verification requested",
+  screenshot on the site), accepts it and starts the SAS; Stroma's crypto starts it too, but its device does not answer
+  and Element gives up after a minute. The verification the person starts (the member Stroma → Verify, as since
+  stroma-05) works and is what the bench's setup uses; the welcome message says both. Stroma asks once, since a request
+  still pending cancels the one the person starts (the Matrix rule) (D210). To be taken up (a later step).
 - **Element X**: the setup (thread, polls, verification request) was checked in Element Web on the bench, not in
   Element X (no Element X on the bench); the polls are the unstable MSC3381 ones both clients show.
 - **The Conduit family**: `stroma init` detects it and prints the admin-room message; not tested (no Conduit on the bench).
