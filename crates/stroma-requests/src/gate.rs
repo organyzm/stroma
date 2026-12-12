@@ -96,10 +96,7 @@ impl Gate for DeviceGate {
             }
             return match self.inner.check(request).await {
                 GateDecision::Allow => GateDecision::Hold(Hold {
-                    reason: format!(
-                        "{} needs your own device: confirm it in your Impulse room with Stroma (reply approve, or its poll)",
-                        request.action
-                    ),
+                    reason: "needs your own device: confirm it in Impulse (answer its poll, or reply approve)".to_owned(),
                     by: Approver::User(request.actor.user.clone()),
                     node: None,
                     expires_at_ms: c.clock.now_ms() + c.ttl_ms,

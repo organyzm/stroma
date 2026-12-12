@@ -26,7 +26,9 @@ pub const SPACE_VIEW: &str = "space.view";
 pub const SPACE_LIST: &str = "space.list";
 pub const SPACE_TREE: &str = "space.tree";
 pub const ACTION_LIST: &str = "action.list";
-pub const READS: [&str; 4] = [SPACE_VIEW, SPACE_LIST, SPACE_TREE, ACTION_LIST];
+/// Who is in a space (stroma-18: the people a widget lets one pick).
+pub const SPACE_PEOPLE: &str = "space.people";
+pub const READS: [&str; 5] = [SPACE_VIEW, SPACE_LIST, SPACE_TREE, ACTION_LIST, SPACE_PEOPLE];
 
 /// Most spaces `space.tree` answers by default, and at most.
 pub const TREE_DEFAULT: usize = 300;
@@ -49,6 +51,7 @@ pub struct ReadExecutor {
     store: Arc<dyn GraphStore>,
     catalog: Arc<Catalog>,
     access: Option<Arc<dyn Access>>,
+    names: Option<Arc<dyn crate::Names>>,
 }
 
 /// A node as the reads answer it.
@@ -71,7 +74,46 @@ impl ReadExecutor {
             store,
             catalog,
             access,
+            names: None,
         }
+    }
+
+    /// People's display names in `space.people`.
+    pub fn with_names(mut self, names: Arc<dyn crate::Names>) -> Self {
+        self.names = Some(names);
+        self
+    }
+
+    /// `space.people`: everyone whose role holds on the space (who may be in its room),
+    /// with their display names; the moderators marked.
+    async fn people(&self, call: &ExecCall) -> Result<Value, ExecError> {
+        let node = self
+            .node(&call.input)
+            .await?
+            .ok_or_else(|| ExecError::Invalid("node is required".into()))?;
+        let mut people = Vec::new();
+        if let Some(access) = &self.access {
+            let aud = access
+                .audience(&node.key)
+                .await
+                .map_err(|e| ExecError::Failed(e.to_string()))?;
+            for u in &aud.members {
+                let name = match &self.names {
+                    Some(n) => n.person(u).await,
+                    None => None,
+                };
+                people.push(json!({ "user": u.as_str(), "name": name,
+                                    "moderator": aud.moderators.contains(u) }));
+            }
+        }
+        people.sort_by_key(|p| {
+            p["name"]
+                .as_str()
+                .or_else(|| p["user"].as_str())
+                .unwrap_or_default()
+                .to_lowercase()
+        });
+        Ok(json!({ "id": node.id().to_string(), "name": node.name, "people": people }))
     }
 
     async fn visible(&self, user: &UserId, nodes: Vec<Node>) -> Result<Vec<Node>, ExecError> {
@@ -320,6 +362,7 @@ impl Executor for ReadExecutor {
             SPACE_LIST => self.list(call).await?,
             SPACE_TREE => self.tree(call).await?,
             ACTION_LIST => self.actions(call),
+            SPACE_PEOPLE => self.people(call).await?,
             other => return Err(ExecError::Unsupported(other.to_owned())),
         };
         if mode == ExecMode::Commit && call.journal {

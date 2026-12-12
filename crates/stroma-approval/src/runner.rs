@@ -68,6 +68,8 @@ pub struct Runner {
     agents: Arc<dyn stroma_actions::Agents>,
     clock: Arc<dyn Clock>,
     subscribed: Arc<std::sync::atomic::AtomicBool>,
+    /// How messages name spaces and people (stroma-18).
+    names: Arc<dyn stroma_actions::Names>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -94,7 +96,14 @@ impl Runner {
             agents: Arc::new(stroma_actions::NoAgents),
             clock,
             subscribed: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            names: Arc::new(stroma_actions::NoNames),
         }
+    }
+
+    /// Names spaces and people in the messages (their names, not their IDs).
+    pub fn with_names(mut self, names: Arc<dyn stroma_actions::Names>) -> Self {
+        self.names = names;
+        self
     }
 
     /// Reacts to changes of the graph (the flows' `graph` triggers).
@@ -374,20 +383,25 @@ impl Runner {
 
     async fn message(&self, h: &HeldCall, kind: Kind, audience: Audience, _to: &UserId) -> Value {
         let (id, name) = self.node_label(h.node.as_ref()).await;
-        let place = if name.is_empty() {
-            id.clone()
-        } else {
-            format!("\"{name}\" ({id})")
-        };
-        let mut input = h.input.to_string();
-        if input.len() > 300 {
-            let mut cut = 300;
-            while !input.is_char_boundary(cut) {
-                cut -= 1;
+        // Plain words (stroma-18): the action's label, the space's name, the input told in
+        // words; never raw JSON nor the call's ID (both stay in the event's metadata).
+        let place = if name.is_empty() { id.clone() } else { name.clone() };
+        let names = &*self.names;
+        let label = stroma_actions::say::label_of(self.pipeline.catalog(), &h.action);
+        let input = match self.pipeline.catalog().get(&h.action) {
+            Some(d) => {
+                let told = stroma_actions::say::told(&d, &h.input, names).await;
+                stroma_actions::say::line(&d, &told)
             }
-            input.truncate(cut);
-            input.push('…');
-        }
+            None => String::new(),
+        };
+        let what = match (input.is_empty(), h.node.is_some()) {
+            (true, true) => format!("{label} in {place}"),
+            (true, false) => label.clone(),
+            (false, true) => format!("{label} in {place} ({input})"),
+            (false, false) => format!("{label} ({input})"),
+        };
+        let requester = stroma_actions::person_name(names, &h.actor.user).await;
         let own = matches!(&h.by, Approver::User(u) if u == &h.actor.user) && !h.actor.is_agent();
         let setup = h.action == SETUP_ACTION;
         let body = match (kind, audience) {
@@ -399,28 +413,27 @@ impl Runner {
             // A device-only action asked from a session the homeserver alone vouches for (a widget, the API):
             // the person confirms it from their own verified device.
             (Kind::Solicit | Kind::Remind, Audience::Approvers) if own => format!(
-                "🔐 Confirm from this device: you asked {} on {place}: {input} from a session your homeserver alone vouches for (a widget, the API). Reply approve to run it, or reject (from a device of yours that Stroma verified). Without an answer it expires on {}. Call {}.",
-                h.action,
+                "🔐 Confirm from this device: {what}. You asked for it from a widget or the API, which your homeserver alone vouches for. Answer the poll, or reply approve or reject, from a device of yours that Stroma verified. Without an answer it expires on {}.",
                 utc(h.expires_at_ms),
-                h.call_id
             ),
             (Kind::Solicit | Kind::Remind, Audience::Approvers) => format!(
-                "{} {} asks {} on {place}: {input}. Reply approve or reject to this message (from a device of yours that Stroma verified). Without a decision it expires on {}. Call {}.",
+                "{} {} asks: {what}. Answer the poll, or reply approve or reject to this message, from a device of yours that Stroma verified. Without a decision it expires on {}.",
                 if kind == Kind::Remind {
                     "⏰ Reminder:"
                 } else {
-                    "🔔 Approval asked:"
+                    "🔔"
                 },
                 match &h.actor.agent {
                     // An agent acting for the person (a delegation): the person decides for their agent.
-                    Some(agent) => format!("your agent {agent}, for {},", h.actor.user),
-                    None => h.actor.user.to_string(),
+                    Some(agent) => format!(
+                        "Your agent {}, for {requester},",
+                        stroma_actions::person_name(names, agent).await
+                    ),
+                    None => requester.clone(),
                 },
-                h.action,
                 utc(h.expires_at_ms),
-                h.call_id
             ),
-            _ => self.outcome_text(h, &place),
+            _ => self.outcome_text(h, &what).await,
         };
         let mut content = json!({ "msgtype": "m.notice", "body": body });
         content[approval_key()] = json!({
@@ -440,37 +453,24 @@ impl Runner {
         content
     }
 
-    fn outcome_text(&self, h: &HeldCall, place: &str) -> String {
-        let by = h
-            .decided_by
-            .as_ref()
-            .map(|a| a.user.to_string())
-            .unwrap_or_else(|| "?".into());
+    async fn outcome_text(&self, h: &HeldCall, what: &str) -> String {
+        let by = match &h.decided_by {
+            Some(a) => stroma_actions::person_name(&*self.names, &a.user).await,
+            None => "someone".into(),
+        };
         let note = h.note.clone().map(|n| format!(": {n}")).unwrap_or_default();
         match h.state {
-            HeldState::Done => format!(
-                "✅ {} on {place}: approved by {by}, done. Call {}.",
-                h.action, h.call_id
-            ),
-            HeldState::Failed => format!(
-                "⚠ {} on {place}: approved by {by}, but it failed{note}. Call {}.",
-                h.action, h.call_id
-            ),
-            HeldState::Rejected => format!(
-                "⛔ {} on {place}: rejected by {by}{note}. Call {}.",
-                h.action, h.call_id
-            ),
-            HeldState::Expired => format!(
-                "⌛ {} on {place}: expired, nobody who holds the right decided in time. Call {}.",
-                h.action, h.call_id
-            ),
+            HeldState::Done => format!("✅ {what}: approved by {by}, done."),
+            HeldState::Failed => format!("⚠ {what}: approved by {by}, but it failed{note}."),
+            HeldState::Rejected => format!("⛔ {what}: rejected by {by}{note}."),
+            HeldState::Expired => {
+                format!("⌛ {what}: expired, nobody who may decide did so in time.")
+            }
             HeldState::Cancelled => format!(
-                "🚫 {} on {place}: {}. Call {}.",
-                h.action,
-                h.note.clone().unwrap_or_else(|| "cancelled".into()),
-                h.call_id
+                "🚫 {what}: {}.",
+                h.note.clone().unwrap_or_else(|| "cancelled".into())
             ),
-            s => format!("{} on {place}: {s}. Call {}.", h.action, h.call_id),
+            s => format!("{what}: {s}."),
         }
     }
 

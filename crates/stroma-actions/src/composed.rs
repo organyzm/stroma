@@ -156,13 +156,13 @@ impl Pipeline {
                             }));
                             changes.extend(ch);
                         }
-                        Ok(CallOutcome::Held { call_id: c, reason }) => {
+                        Ok(CallOutcome::Held { reason, .. }) => {
                             return Err(CallError::Executor(format!(
-                                "step {n} ({name}) waits for an approval (call {c}: {reason}); the steps after it did not run"
+                                "step {n} ({name}) {reason}; the steps after it did not run"
                             )));
                         }
                         Err(f) => {
-                            let why = format!("step {n} ({name}), call {}: {}", f.call_id, f.error);
+                            let why = format!("step {n} ({name}): {}", f.error);
                             return Err(match f.error {
                                 CallError::Refused(_) => CallError::Refused(why),
                                 CallError::Denied(_) => CallError::Denied(why),
@@ -195,13 +195,13 @@ impl Pipeline {
                         node = nd;
                     }
                 }
-                Ok(CallOutcome::Held { call_id: c, reason }) => {
+                Ok(CallOutcome::Held { reason, .. }) => {
                     return Err(CallError::Executor(format!(
-                        "step {n} ({name}) waits for an approval (call {c}: {reason}); the steps after it did not run"
+                        "step {n} ({name}) {reason}; the steps after it did not run"
                     )));
                 }
                 Err(f) => {
-                    let why = format!("step {n} ({name}), call {}: {}", f.call_id, f.error);
+                    let why = format!("step {n} ({name}): {}", f.error);
                     return Err(match f.error {
                         CallError::Refused(_) => CallError::Refused(why),
                         CallError::Denied(_) => CallError::Denied(why),

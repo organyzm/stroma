@@ -71,6 +71,7 @@ async fn setup() -> (Processor, MemStore, MemRequestStore) {
         forms: Arc::new(stroma_requests::Forms::new()),
         links: stroma_requests::SecretLinks::new(Some("https://stroma.acme.example".into())),
         packages: None,
+        names: Arc::new(stroma_actions::NoNames),
     };
     (p, store, requests)
 }

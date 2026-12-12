@@ -24,7 +24,7 @@
 use std::collections::BTreeMap;
 
 use serde_json::{Map, Value, json};
-use stroma_actions::reads::{ACTION_LIST, SPACE_LIST, SPACE_TREE, SPACE_VIEW};
+use stroma_actions::reads::{ACTION_LIST, SPACE_LIST, SPACE_PEOPLE, SPACE_TREE, SPACE_VIEW};
 use stroma_actions::{ActionDescriptor, CallOutcome, CallRequest, Catalog, Pipeline};
 use stroma_graph::actions::{SPACE_ADOPT, SPACE_HYDRATE};
 use stroma_graph::{Actor, KindName, NodeRef};
@@ -489,6 +489,36 @@ pub fn render_read(via: &str, action: &str, output: &Value) -> Option<Reply> {
             html.push_str("</ul>");
             Some(Reply { body, html })
         }
+        SPACE_PEOPLE => {
+            let name = output["name"].as_str().unwrap_or_default();
+            let people = output["people"].as_array().cloned().unwrap_or_default();
+            if people.is_empty() {
+                return Some(Reply::text(format!("Nobody has a role in {name} yet.")));
+            }
+            let mut body = format!("In {name}:\n");
+            let mut html = format!("<p>In <b>{}</b>:</p><ul>", escape(name));
+            for p in &people {
+                let user = p["user"].as_str().unwrap_or_default();
+                let who = p["name"].as_str().filter(|n| !n.is_empty());
+                let star = if p["moderator"] == true { " (moderator)" } else { "" };
+                match who {
+                    Some(n) => {
+                        body.push_str(&format!("• {n} ({user}){star}\n"));
+                        html.push_str(&format!(
+                            "<li>{} <code>{}</code>{star}</li>",
+                            escape(n),
+                            escape(user)
+                        ));
+                    }
+                    None => {
+                        body.push_str(&format!("• {user}{star}\n"));
+                        html.push_str(&format!("<li><code>{}</code>{star}</li>", escape(user)));
+                    }
+                }
+            }
+            html.push_str("</ul>");
+            Some(Reply { body, html })
+        }
         SPACE_VIEW => {
             let name = output["name"].as_str().unwrap_or_default();
             let (text_link, html_name) = room_link(via, output["room"].as_str(), name);
@@ -584,21 +614,26 @@ pub async fn run(
                     if let Some(r) = render_read(ctx.matrix.via(), &action, &output) {
                         return Ok(r);
                     }
-                    let id = node.map(|n| n.to_string()).unwrap_or_default();
+                    let _ = (node, changes);
                     let extra = if action == SPACE_HYDRATE {
-                        " — its room is being created; you will be invited"
+                        ": its room is being created, you will be invited"
                     } else {
                         ""
                     };
                     Reply::text(format!(
-                        "✅ {action} {id}: {} change(s){extra}",
-                        changes.len()
+                        "✅ Done: {}{extra}.",
+                        stroma_actions::say::label_of(pipeline.catalog(), &action)
                     ))
                 }
-                Ok(CallOutcome::Held { reason, call_id }) => {
-                    Reply::text(format!("⏸ {action} held ({reason}), call {call_id}"))
-                }
-                Err(f) => Reply::text(format!("⛔ {action}: {}", describe_failure(&f))),
+                Ok(CallOutcome::Held { reason, .. }) => Reply::text(format!(
+                    "⏸ {} {reason}. You will be told in Impulse.",
+                    stroma_actions::say::label_of(pipeline.catalog(), &action)
+                )),
+                Err(f) => Reply::text(format!(
+                    "⛔ {}: {}",
+                    stroma_actions::say::label_of(pipeline.catalog(), &action),
+                    describe_failure(&f)
+                )),
             }
         }
         Command::Adopt { room, kind, under } => {

@@ -27,6 +27,8 @@ pub struct ApprovalGate {
     clock: Arc<dyn Clock>,
     /// The catalog: an action's own `approval` (its manifest) when the policy has no rule for it.
     catalog: Option<Arc<stroma_actions::Catalog>>,
+    /// How the reason names the people asked (their display names, stroma-18).
+    names: Arc<dyn stroma_actions::Names>,
 }
 
 impl ApprovalGate {
@@ -36,7 +38,14 @@ impl ApprovalGate {
             access,
             clock,
             catalog: None,
+            names: Arc::new(stroma_actions::NoNames),
         }
+    }
+
+    /// Names the people asked by their display names in the reason.
+    pub fn with_names(mut self, names: Arc<dyn stroma_actions::Names>) -> Self {
+        self.names = names;
+        self
     }
 
     /// Also the approvals the actions' manifests declare (`approval = { by, when, flow }` in
@@ -45,6 +54,15 @@ impl ApprovalGate {
     pub fn with_catalog(mut self, catalog: Arc<stroma_actions::Catalog>) -> Self {
         self.catalog = Some(catalog);
         self
+    }
+}
+
+/// `Alice`, `Alice or Bob`, `Alice, Bob or Carla`.
+fn or_list(names: &[String]) -> String {
+    match names {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} or {last}", rest.join(", ")),
     }
 }
 
@@ -141,38 +159,41 @@ impl Gate for ApprovalGate {
         let params = self.policy.params(flow, Some(rule));
         let deadline = flow.deadline_ms(&params).unwrap_or(7 * 86_400_000);
         let expires_at_ms = self.clock.now_ms() + deadline;
+        let names = &*self.names;
+        let mut people = Vec::new();
         let who = match &by {
-            Approver::User(u) => u.to_string(),
-            Approver::Users(l) => l
-                .iter()
-                .map(ToString::to_string)
-                .collect::<Vec<_>>()
-                .join(", "),
+            Approver::User(u) => stroma_actions::person_name(names, u).await,
+            Approver::Users(l) => {
+                for u in l {
+                    people.push(stroma_actions::person_name(names, u).await);
+                }
+                or_list(&people)
+            }
             Approver::Permission(p) => {
-                let mut asked = Vec::new();
                 if let Some(n) = &node
                     && let Ok(aud) = self.access.audience(n).await
                 {
                     for u in aud.members {
                         if self.access.explain(&u, p, n).await.is_ok_and(|e| e.allowed) {
-                            asked.push(u.to_string());
+                            people.push(stroma_actions::person_name(names, &u).await);
                         }
                     }
                 }
-                if asked.is_empty() {
-                    format!("someone who holds {p} there (nobody yet)")
+                if people.is_empty() {
+                    format!("someone who may {p} there (nobody may yet)")
                 } else {
-                    asked.join(", ")
+                    or_list(&people)
                 }
             }
         };
-        let why = if agent {
-            "asked by an agent"
+        // Plain words (stroma-18): "needs an approval from Alice"; `by` stays in the held call.
+        let reason = if agent {
+            format!("was asked by an agent: it waits for {who}")
         } else {
-            "needs an approval"
+            format!("needs an approval from {who}")
         };
         GateDecision::Hold(Hold {
-            reason: format!("{why}: waiting for {who} ({by})"),
+            reason,
             by,
             node,
             expires_at_ms,

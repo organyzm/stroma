@@ -95,6 +95,10 @@ pub trait MatrixApi: Send + Sync + fmt::Debug {
         event_type: &str,
         content: &Value,
     ) -> Result<String, MatrixError>;
+    /// The display name of `user` on their homeserver (stroma-18); `None` without one.
+    async fn display_name(&self, _user: &UserId) -> Result<Option<String>, MatrixError> {
+        Ok(None)
+    }
 }
 
 /// Installs the TLS provider (ring) once per process. Idempotent. Ring has
@@ -255,6 +259,18 @@ impl MatrixApi for HttpMatrix {
                     .collect()
             })
             .unwrap_or_default())
+    }
+
+    async fn display_name(&self, user: &UserId) -> Result<Option<String>, MatrixError> {
+        let path = format!("/_matrix/client/v3/profile/{}/displayname", enc(user.as_str()));
+        match self.call(reqwest::Method::GET, &path, None).await {
+            Ok(v) => Ok(v
+                .get("displayname")
+                .and_then(Value::as_str)
+                .map(str::to_owned)),
+            Err(e) if e.status == 404 || e.status == 403 => Ok(None),
+            Err(e) => Err(e),
+        }
     }
 
     async fn state_event(

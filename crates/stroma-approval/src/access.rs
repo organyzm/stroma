@@ -104,18 +104,20 @@ impl Executor for AccessRequestExecutor {
                 holders.push(u);
             }
         }
-        let place = format!("\"{}\" ({})", node.name, node.id());
+        let place = node.name.clone();
         let mut asked = Vec::new();
         let mut failed = Vec::new();
         if mode == ExecMode::Commit {
             let body = format!(
-                "🙋 {who} asks for {permission} on {place}{}. Give a role there if you agree: !role.grant node={} user={who} role=member (or in the Tree widget). Stroma grants nothing by itself. Call {}.",
+                "🙋 {who} asks for {permission} in {place}{}. If you agree, give them a role there: !role.grant node={} user={who} role=member, or the Give a role widget. Stroma grants nothing by itself.",
                 reason.map(|r| format!(": \"{r}\"")).unwrap_or_default(),
                 node.key,
-                call.call_id,
             );
             for u in &holders {
-                let content = json!({ "msgtype": "m.notice", "body": body });
+                let mut content = json!({ "msgtype": "m.notice", "body": body });
+                // The call's ID in the metadata, never in the text (stroma-18).
+                content[stroma_graph::ns::event_type("access.v1")] =
+                    json!({ "call_id": call.call_id, "node": node.key.to_string(), "user": who.as_str() });
                 match self.notifier.send_to(u, content).await {
                     Ok(_) => asked.push(u.to_string()),
                     Err(e) => {

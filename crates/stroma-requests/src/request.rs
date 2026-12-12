@@ -34,7 +34,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use serde_json::{Value, json};
-use stroma_actions::{APPROVAL_DECIDE, CallError, CallOutcome, CallRequest, Pipeline};
+use stroma_actions::{APPROVAL_DECIDE, CallError, CallOutcome, CallRequest, Pipeline, say};
 use stroma_graph::ns::EVENT_NS;
 use stroma_graph::{Actor, IdentityTrust, Node, NodeKey, NodeRef, RoomId, UserId};
 use stroma_matrix::dm_commands::{self, Command, Reply};
@@ -371,6 +371,8 @@ pub struct Processor {
     pub links: Arc<SecretLinks>,
     /// Where packages sent in a thread are kept (`action.create`); `None`: refused.
     pub packages: Option<Arc<dyn stroma_graph::ports::packages::PackageStore>>,
+    /// How messages name spaces and people (stroma-18): never a key or a call's ID.
+    pub names: Arc<dyn stroma_actions::Names>,
 }
 
 use stroma_actions::received::MAX_PACKAGE_BYTES;
@@ -937,7 +939,10 @@ impl Processor {
         };
         if let Err(why) = self.resolve_names(&msg.sender, action, &mut input).await {
             return Answer {
-                reply: Reply::text(format!("⛔ {action}: {why}")),
+                reply: Reply::text(format!(
+                    "⛔ {}: {why}",
+                    say::label_of(self.pipeline.catalog(), action)
+                )),
                 response: json!({ "request_id": request_id, "status": "refused", "code": "names", "reason": why }),
             };
         }
@@ -954,45 +959,51 @@ impl Processor {
                 output,
             }) => {
                 let id = node.as_ref().map(ToString::to_string).unwrap_or_default();
+                let place = match &node {
+                    Some(n) => self.names.space(&n.to_string()).await,
+                    None => None,
+                };
                 // A read answers what it read (the tree, a space, the actions).
                 let read = dm_commands::render_read(self.ctx.matrix.via(), action, &output);
                 let (text, code) = if action == APPROVAL_DECIDE {
-                    let held = output["call"].as_str().unwrap_or("?");
+                    // Plain words (stroma-18): who asked what, where; the calls' IDs stay in the metadata.
+                    let asked = output["action"].as_str().unwrap_or("?");
+                    let requester = match output["requester"].as_str().map(UserId::parse) {
+                        Some(Ok(u)) => stroma_actions::person_name(&*self.names, &u).await,
+                        _ => "someone".to_owned(),
+                    };
                     let what = format!(
-                        "{} of {} on {id}",
-                        output["action"].as_str().unwrap_or("?"),
-                        output["requester"].as_str().unwrap_or("?")
+                        "{requester}: {}{}",
+                        say::label_of(self.pipeline.catalog(), asked),
+                        place.as_ref().map(|p| format!(" ({p})")).unwrap_or_default()
                     );
                     match (output["decision"].as_str(), output["state"].as_str()) {
                         (Some("approve"), Some("done")) => (
-                            format!("✅ approved: {what}, done — call {held}, decision {call_id}"),
+                            format!("✅ Approved, and done: {what}."),
                             Some("approved"),
                         ),
-                        (Some("approve"), st) => (
+                        (Some("approve"), _) => (
                             format!(
-                                "⚠ approved: {what}, but it did not run ({}{}) — call {held}",
-                                st.unwrap_or("?"),
+                                "⚠ Approved, but it did not run: {what}{}.",
                                 output["error"]
                                     .as_str()
-                                    .map(|e| format!(": {e}"))
+                                    .map(|e| format!(" ({e})"))
                                     .unwrap_or_default()
                             ),
                             Some("approved"),
                         ),
-                        _ => (
-                            format!("⛔ rejected: {what} — call {held}, decision {call_id}"),
-                            Some("rejected"),
-                        ),
+                        _ => (format!("⛔ Rejected: {what}."), Some("rejected")),
                     }
                 } else {
-                    (
-                        format!(
-                            "✅ {action} {id}: {} change(s) — call {call_id}, {}",
-                            changes.len(),
-                            device_label(&actor)
-                        ),
-                        None,
-                    )
+                    let d = self.pipeline.catalog().get(action);
+                    let text = match &d {
+                        Some(d) => {
+                            let told = say::told(d, &input, &*self.names).await;
+                            say::done(d, &told, place.as_deref())
+                        }
+                        None => format!("Done: {action}."),
+                    };
+                    (format!("✅ {text}"), None)
                 };
                 // A private output is given through the API only, never in a room.
                 let output = if self.pipeline.catalog().is_private(action) {
@@ -1003,14 +1014,18 @@ impl Processor {
                 let a = Answer {
                     reply: read.clone().unwrap_or_else(|| Reply::text(text)),
                     response: json!({ "request_id": request_id, "status": if read.is_some() { "read" } else { "done" }, "call_id": call_id,
-                                      "node": id, "output": output }),
+                                      "node": id, "output": output, "changes": changes.len(),
+                                      "trust": device_label(&actor) }),
                 };
                 let key = node.map(|n| n.key);
                 (a, key, "done", Some(call_id), code)
             }
             Ok(CallOutcome::Held { call_id, reason }) => (
                 Answer {
-                    reply: Reply::text(format!("⏸ {action} held ({reason}) — call {call_id}")),
+                    reply: Reply::text(format!(
+                        "⏸ {} {reason}. You will be told in Impulse.",
+                        say::label_of(self.pipeline.catalog(), action)
+                    )),
                     response: json!({ "request_id": request_id, "status": "held", "call_id": call_id,
                                       "reason": reason }),
                 },
@@ -1033,7 +1048,10 @@ impl Processor {
                 let reason = describe_failure(&f);
                 (
                     Answer {
-                        reply: Reply::text(format!("⛔ {action}: {reason} — call {}", f.call_id)),
+                        reply: Reply::text(format!(
+                            "⛔ {}: {reason}",
+                            say::label_of(self.pipeline.catalog(), action)
+                        )),
                         response: json!({ "request_id": request_id, "status": "failed", "code": code,
                                           "reason": reason, "call_id": f.call_id }),
                     },
@@ -1216,19 +1234,19 @@ impl Processor {
             return;
         }
         let device = ev.sender_device.as_deref().unwrap_or("?");
-        let icon = match status {
-            "done" => "✅",
-            "held" => "⏸",
-            _ => "⛔",
+        // Plain words (stroma-18): who, what, how it ended; the device, the call and
+        // the code are in the event's metadata.
+        let (icon, outcome) = match status {
+            "done" => ("✅", "done"),
+            "held" => ("⏸", "waiting for an approval"),
+            "refused" => ("⛔", "refused"),
+            _ => ("⛔", "not done"),
         };
-        let mut body = format!("📒 {icon} {action} by {user} — {status}");
-        if let Some(c) = code {
-            body.push_str(&format!(" ({c})"));
-        }
-        body.push_str(&format!(" · device {device}"));
-        if let Some(c) = call_id {
-            body.push_str(&format!(" · call {c}"));
-        }
+        let who = stroma_actions::person_name(&*self.names, user).await;
+        let body = format!(
+            "📒 {icon} {who}: {}, {outcome}",
+            say::label_of(self.pipeline.catalog(), action)
+        );
         let html = dm_commands::escape(&body);
         let mut content = json!({
             "msgtype": "m.notice", "body": body,
@@ -1267,7 +1285,7 @@ fn simple(request_id: &str, status: &str, text: &str) -> Answer {
 
 fn refused(request_id: &str, r: &trust::Refusal) -> Answer {
     Answer {
-        reply: Reply::text(format!("⛔ refused ({}): {}", r.code, r.reason)),
+        reply: Reply::text(format!("⛔ Not run: {}", r.reason)),
         response: json!({ "request_id": request_id, "status": "refused", "code": r.code,
                           "reason": r.reason }),
     }

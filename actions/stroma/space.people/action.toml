@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: Apache-2.0
+id = "space.people"
+version = 1
+command = "people"
+aliases = ["who", "qui"]
+category = "main"
+label = "Show who is in a space"
+widget = "widget/screen.js"
+summary = "Show the people whose role holds on a space (who may be in its room), by their names; the moderators are marked."
+executor = "builtin"
+mutates = false
+journal = false
+input = "input.schema.json"
+args = ["node"]
+
+[targets]
+node = "view"

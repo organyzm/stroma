@@ -130,6 +130,10 @@ struct Raw {
     #[serde(default)]
     summary: String,
     #[serde(default)]
+    label: Option<String>,
+    #[serde(default)]
+    done: Option<String>,
+    #[serde(default)]
     executor: ExecutorKind,
     #[serde(default)]
     service: Option<String>,
@@ -195,6 +199,11 @@ pub struct ActionManifest {
     pub aliases: Vec<String>,
     pub category: Category,
     pub summary: String,
+    /// Its name for people, in messages and widgets (`Move a space`).
+    pub label: Option<String>,
+    /// What Stroma says once it is done, `{field}` replaced by the input's
+    /// value told in words (a space's name, a person's name): `{node} moved under {to}.`
+    pub done: Option<String>,
     pub executor: ExecutorKind,
     /// `http`: the capability (a service of the daemon's configuration) that serves it.
     pub service: Option<String>,
@@ -213,6 +222,15 @@ pub struct ActionManifest {
     /// Path of its widget's page in the folder (`widget/index.html`).
     pub widget: Option<String>,
     pub steps: Vec<Step>,
+}
+
+/// The `{field}` placeholders of a message template.
+pub fn placeholders(template: &str) -> impl Iterator<Item = &str> {
+    template.split('{').skip(1).filter_map(|s| {
+        let (f, _) = s.split_once('}')?;
+        (!f.is_empty() && f.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_'))
+            .then_some(f)
+    })
 }
 
 /// Whether `s` is a valid action name: dotted words of letters, digits and `_`.
@@ -483,6 +501,17 @@ impl ActionManifest {
         {
             return Err(err("widget: a path inside the folder".into()));
         }
+        if raw.label.as_ref().is_some_and(|l| l.trim().is_empty() || l.len() > 80) {
+            return Err(err("label: a short name, 1 to 80 bytes".into()));
+        }
+        if let Some(d) = &raw.done {
+            let fields: Vec<&str> = placeholders(d).collect();
+            for f in fields {
+                if f != "node" && !props.is_some_and(|p| p.contains_key(f)) {
+                    return Err(err(format!("done: {{{f}}} is not an input field")));
+                }
+            }
+        }
         Ok(Self {
             id: raw.id,
             former_ids: raw.former_ids,
@@ -491,6 +520,8 @@ impl ActionManifest {
             aliases: raw.aliases,
             category: raw.category.unwrap_or_default(),
             summary: raw.summary,
+            label: raw.label,
+            done: raw.done,
             executor: raw.executor,
             service: raw.service,
             mutates: raw.mutates,
@@ -556,6 +587,12 @@ impl ActionManifest {
         if let Some(c) = &self.command {
             meta.insert("command".into(), json!(c));
         }
+        if let Some(l) = &self.label {
+            meta.insert("label".into(), json!(l));
+        }
+        if let Some(d) = &self.done {
+            meta.insert("done".into(), json!(d));
+        }
         if !self.aliases.is_empty() {
             meta.insert("aliases".into(), json!(self.aliases));
         }
@@ -620,6 +657,17 @@ pub fn socle(id: &str) -> Option<Result<ActionManifest, ManifestError>> {
     Some(ActionManifest::parse(a.manifest, &file))
 }
 
+/// A file of socle action `id`'s folder (`widget/screen.js`: its screen in the Actions widget).
+pub fn socle_file(id: &str, name: &str) -> Option<&'static str> {
+    SOCLE
+        .iter()
+        .find(|a| a.id == id)?
+        .files
+        .iter()
+        .find(|(n, _)| *n == name)
+        .map(|(_, t)| *t)
+}
+
 /// The catalog's JSON form of socle action `id`.
 pub fn socle_schema(id: &str) -> Result<Value, ManifestError> {
     match socle(id) {
@@ -648,6 +696,15 @@ mod tests {
             assert!(m.command.is_some(), "{}: every action has a !command", a.id);
             assert!(!m.summary.is_empty(), "{}", a.id);
             assert_ne!(m.executor, ExecutorKind::Http, "{}", a.id);
+            assert!(m.label.is_some(), "{}: every action has a label for people", a.id);
+            // Julien (2026-12-11, decision 4): every action Stroma ships has its own screen
+            // (stroma-18), but the internal ones, which nobody launches by hand.
+            if m.category != Category::Internal {
+                assert_eq!(m.widget.as_deref(), Some("widget/screen.js"), "{}: its screen", a.id);
+                let screen = socle_file(a.id, "widget/screen.js")
+                    .unwrap_or_else(|| panic!("{}: no widget/screen.js", a.id));
+                assert!(screen.contains("export default"), "{}: a module", a.id);
+            }
         }
     }
 
