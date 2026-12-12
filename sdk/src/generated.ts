@@ -639,6 +639,11 @@ export interface ActionInputs {
     from?: string;
     to: string | null;
   };
+  /** Show the people whose role holds on a space (who may be in its room), by their names; the moderators are marked. */
+  "space.people": {
+    /** A node: slug~key (any current or former slug) or the key alone. The key decides. */
+    node: string;
+  };
   /** Remove one parent of a space that has several (removing the last one is a move). */
   "space.remove_parent": {
     node: string;

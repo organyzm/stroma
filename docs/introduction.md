@@ -1,54 +1,61 @@
-# Introduction and concepts
+# Introduction
 
-**Stroma turns a Matrix server into an organisation.** Matrix gives accounts, sign-in, discussion rooms, end-to-end
-encryption and federation. Stroma adds what an organisation needs on top, without patching the homeserver:
+**Stroma turns a Matrix space into an organisation. Actions are the key.**
 
-- **a tree of spaces**, as deep and as large as you need (organisation, teams, projects, deliverables, tasks), each a
-  Matrix space or room with stable identifiers that survive renames and moves;
-- **permissions that flow down the tree**, from a model you can extend, with Matrix room membership kept in line;
-- **actions**: every change is an action checked against the model, built-in or one of your **capabilities** (actions on
-  the outside world served by your own HTTP endpoints, in any language);
-- **human approval** of sensitive actions, and **requests the server cannot forge**, sent from people's own devices;
-- **agents**: an AI agent, through MCP, acts for a person within what that person delegated.
+This page is for the people who run an organisation: a founder, a team lead, an office manager. It explains the few
+ideas Stroma is made of, in the order you meet them. Developers will find the same story with the code in
+[For developers](developers.md).
 
-The [README](../README.md) shows it on a small studio, Acme; the [tutorials](tutorials/README.md) build it for real.
-
-## How it fits with Matrix
-
-Stroma is a Matrix **application service**: one account, `@stroma`, and an exclusive namespace `@stroma_*`. It works
-with any homeserver that supports application services and room version 12 (Synapse is tested).
-
-- **Postgres is the source of truth**: the tree, roles, history. Matrix is a projection: `@stroma` creates the spaces
-  and rooms, holds their structure (power levels, links, names) and corrects any drift.
-- `@stroma` is a member of every room it created but has **no device**: it never receives the keys of your
-  discussions. The only conversations encrypted for Stroma are each person's **command center** and **Impulse** room, with `@stroma_device`.
-- People sign in to Stroma's API with an OpenID token checked by **their own** homeserver.
-
-## Concepts
+## The ideas
 
 | | |
 |---|---|
-| **Space** (node) | A place in the tree: a kind, a visibility, people with roles, a Matrix space or room (created at once, when first opened, or never, as the kind says). |
-| **ID** | `slug~key` (`write-copy~k3x9a2`): the slug follows renames, the key never changes; the key alone resolves, and so do former slugs. |
-| **Kind** | Your vocabulary (organisation, project, task…) and its rules: which kinds go under which, whether a room is made, whether it is encrypted ([kinds](../kinds/README.md)). |
-| **Model** | Roles, permissions, visibility, the permission each action asks, the actions that wait for approval or need a device. `stroma/default` is shipped; yours extends it ([authorization](authz.md)). |
-| **Role** | Given to a person on a space, it holds there and on every space below. Default: owner ⊃ member ⊃ guest. |
-| **Visibility** | `private` (people with a role), `internal` (members of the root), `public` (anyone signed in). Rooms stay invite-only. |
-| **Action** | Anything a person can do, reading included. Each is a folder (`actions/<namespace>/<id>/`) with its `!command` and a category (main, expert, internal). Stroma's own (`space.*`, `role.*`, `action.enable`, `approval.decide`, `delegation.*`…, neither revocable nor editable), a capability's (`quotes.draft`), or added as a package (`action.create`). Same checks, same path, same journal ([actions](actions.md)). |
-| **Capability** | Your actions on the outside world: an HTTP service with a manifest (inputs, permission, approval, account) ([capabilities](capabilities.md)). |
-| **Account** | Credentials a capability uses: per space (inherited) or per person (OAuth). Write-only, sealed. |
-| **Request** | One call of an action. From the API, the command line, a widget, a Matrix command, or an encrypted message from a device. |
-| **Command center** | A person's encrypted room with Stroma's device, opened when they get a role: every action starts there (`!create`…; a command alone opens its form in a thread), with the Tree and Actions widgets ([requests](requests.md)). |
-| **Impulse** | A person's second encrypted room with Stroma: the approvals asked of them (a reply or a poll) and their news. |
-| **Identity** | The master key Stroma trusts for a person: verified by emojis or a vouch, or pinned on first use. |
-| **Approval** | A call held until someone who holds a permission (or the person themself, for an agent) decides, from a verified device ([approval](approval.md)). |
-| **Flow** | Work Stroma does by itself: a trigger (a time, a role given, a change made by hand in Matrix, a held call) and actions. The default flows match the rooms with the tree, post news in Impulse, ask, remind and expire approvals. A flow orchestrates, never decides. |
-| **Setup** | The first thing an organisation does: Stroma asks the owners named at installation, in Impulse, for its name and how its spaces nest; one owner approves it with a poll ([install](install.md)). |
-| **Agent** | An account that acts for people through MCP, within their **delegations**: which actions, where, until when ([agents and MCP](mcp.md)). |
-| **Widget** | A screen in a Matrix client: the Tree, Actions (the generic form of every action), capabilities' and received actions' screens, in the command center ([widgets](widgets.md)). |
+| **Action** | Anything someone does in the organisation: create a space, move it, give a role, invite someone, approve a request, send an e-mail from the project's mailbox. Even reading (the tree, who is in a space) is an action. Each has a short command word (`!create`, `!move`, `!grant`) and a screen in the Actions widget. Stroma comes with its own; your organisation adds others ([actions](actions.md)). |
+| **Command center** | Your private, encrypted room with Stroma. Write an action's word there and Stroma asks what it needs, one question at a time (polls for the choices), then says what it did, in a sentence. In Element Web, the **Actions** widget at the top of the room shows the same actions with their screens ([requests](requests.md)). |
+| **Impulse** | Your second room with Stroma: what waits for your approval and the news that concerns you. One tap on a poll answers. |
+| **Spaces** | Your organisation as a tree: the organisation, teams, clients, projects, tasks, as deep as you need. Each is a Matrix space or room. Moves keep history, links and addresses. |
+| **Rights** | A role given on a space holds there and on everything below it: owner, member, guest out of the box. Who sees a space follows (private, the whole organisation, or public). Stroma invites people to the rooms their role opens and removes them when it ends ([authorization](authz.md)). |
+| **Approval** | Some actions wait for someone: archiving a project for an owner, an e-mail to a client for its manager. They decide in Impulse; whoever asked is told. An agent never approves ([approval](approval.md)). |
+| **Agent** | An AI assistant with its own account, acting for one person within what they delegated: which actions, where, until when. It goes through the same checks as a person ([agents](mcp.md)). |
+| **Trace** | Every action is recorded, done, waiting or refused, and a short line appears in the space's room: who, what, how it ended. Reads are not recorded unless you ask. |
+| **Flow** | Work Stroma does by itself, made of actions: keeping the rooms in line with the tree, reminding approvers, telling people their news. An owner sees them (`!flows`), starts and stops them. |
+| **Setup** | The first thing an organisation does: Stroma asks the owners named at installation, in Impulse, its name and how its spaces nest; one owner approves, and the organisation exists ([install](install.md)). |
+
+## A day at Acme Studio
+
+Lea runs Acme Studio; Tom leads the website project of a client, Dupont Bakery; Ms Dupont follows her website.
+
+- Lea writes `!create` in her command center; Stroma asks the name (Website redesign), where it goes (under Dupont
+  Bakery), its kind (project, in a poll). ✅ *Website redesign is created.*
+- She opens the Actions widget, picks **Give a role**, chooses Website redesign in the tree, Tom among the people of
+  Acme, *Member*. The plate reads *Tom will be member in Website redesign and everything below it*; she confirms.
+  Tom is invited to the project's rooms.
+- Tom asks to e-mail Ms Dupont from the project's mailbox. That action waits for an owner: Lea gets it in Impulse
+  and approves with the poll; Tom reads *approved by Lea, done*.
+- Tom's assistant (an agent) creates the tasks of the week in the project, because Tom delegated that to it until
+  the end of the month. It cannot archive anything: Tom did not delegate that, and could not have, since he does not
+  hold it himself.
+
+## Underneath
+
+What makes the above trustworthy, for the curious:
+
+- Stroma is a Matrix **application service**: it works next to your Matrix server (Synapse, the Conduit family)
+  without changing it. Its account, `@stroma`, creates and administers the rooms of your spaces; it has no device in
+  them, so it never reads your discussions. The only conversations encrypted for Stroma are each person's command
+  center and Impulse.
+- **Postgres is the source of truth** for the tree and the rights; Matrix shows them. Stroma corrects any change made
+  by hand in Matrix that contradicts them.
+- **One path for every action**: whatever starts it (a command, a widget, the API, an agent, a flow), it is checked
+  against the model, held for an approval when the model says so, run, recorded.
+- **Requests the server cannot forge**: a request is an encrypted message from your own device, which Stroma checks
+  (your device, signed by your identity, the identity Stroma trusts for you) before it acts ([security](security.md)).
+- The words of the code, for reference: a space is a *node*, an action served by your developers' service is a
+  *capability*, a call waiting for approval is *held*. Identifiers (`write-copy~k3x9a2`) stay the same through
+  renames and moves.
 
 ## Where to go next
 
-- Install: [the installation guide](install.md), or [tutorial 1](tutorials/01-install.md) on a throwaway homeserver.
-- Build on it: the [API and command line](api.md), [`@matrix-stroma/sdk`](../sdk/README.md), [capabilities](capabilities.md).
-- Before production: [security and its limits](security.md), [operations](operations.md).
+- Set it up: [the installation guide](install.md), then [tutorial 2](tutorials/02-organisation.md).
+- See it: [the site](https://organyzm.github.io/stroma/), Acme Studio's year with Stroma, in real screenshots.
+- Build on it: [For developers](developers.md), the [API](api.md), [actions](actions.md), [capabilities](capabilities.md).

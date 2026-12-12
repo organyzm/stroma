@@ -13,7 +13,8 @@ Every action is a folder `actions/<namespace>/<id>/` with the same format:
 actions/stroma/space.create/
   action.toml           what the action is (below)
   input.schema.json     its input (JSON Schema 2020-12), when the manifest does not use the short form
-  widget/               optional: its own screen (static files)
+  widget/               its own screen: screen.js for the socle (a screen of the Actions widget),
+                        static files (index.html…) for a received action
 ```
 
 The actions Stroma ships are in `actions/stroma/` (embedded in the binary at build time): they are the **socle**. They are
@@ -27,6 +28,9 @@ id = "space.create"              # the action's name, unique in the catalog
 command = "create"               # !create in a command center
 aliases = ["new", "créer"]       # other words for it (unique in the catalog too)
 category = "main"                # main | expert | internal
+label = "Create a space"         # its name for people: the Actions widget, Stroma's messages
+done = "{name} is created."      # what Stroma says once it is done: {field} in words, {node} the space
+widget = "widget/screen.js"      # its screen in the Actions widget (every main and expert action of the socle)
 summary = "Create a space under a parent, or at the top level."
 executor = "builtin"             # builtin (Stroma's code) | http (a capability) | actions (other actions)
 mutates = true
@@ -45,7 +49,14 @@ parent = "contribute"
 Other fields: `version`, `former_ids` (names it had before: `action.enable` was `capability.enable`; both are
 accepted, by the API, the commands, models, approval rules and delegations), `output = "private"` (the output goes to the
 caller only, never journaled nor held), `kinds` (offered only in spaces of these kinds), `service` (executor `http`: the
-capability that serves it), `widget` (its page in the folder), `[[steps]]` (executor `actions`).
+capability that serves it), `[[steps]]` (executor `actions`).
+
+**What Stroma says** (stroma-18). Messages name the action by its `label`, the spaces and people by their names (a
+person's display name on their own homeserver), and never show raw JSON or a call's ID: those stay in the event's
+metadata (`call_id`, `node`…) for clients and scripts. Once done, Stroma says the action's `done` sentence, each
+`{field}` replaced by the input told in words (a space by its name, `null` as "the top level", a person by their name,
+a secret never); without `done`, "Done: <label>.". A held call says who will decide ("needs an approval from Lea. You
+will be told in Impulse."); a refusal gives Stroma's reason.
 
 **The short form of the input** (instead of a schema file): one line per field.
 
@@ -94,7 +105,8 @@ and its children, then calls `space.adopt` for each.
 ## Reading is an action
 
 `space.view` (a space: name, kind, description, parents, the spaces right below it that you see, its room),
-`space.list` (the spaces right below a space, or at the top), `space.tree` (the tree you see) and `action.list` (`!help`)
+`space.list` (the spaces right below a space, or at the top), `space.tree` (the tree you see), `space.people` (`!people`:
+who is in a space, by their names, the moderators marked; stroma-18) and `action.list` (`!help`)
 go through the same path as every other action: the catalog, their schema, the model's Authorizer (`view` on the space),
 the Gate. Only what the person may see is answered. A read that goes through is **not journaled** (`journal = false` in
 its manifest); a read refused is, like every request that does not go through. Messages are not actions: Matrix serves

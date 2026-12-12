@@ -5,6 +5,19 @@ may change formats, always with a migration and a note here.
 
 ## Unreleased
 
+- **A screen per action, Stroma in plain words, the story for organisations** (stroma-18): the **Actions** widget
+  becomes one app where every main and expert action of the socle has **its own screen**
+  (`actions/stroma/<id>/widget/screen.js`, served at `/_stroma/v0/widgets/action/screens/<id>.js`): a space is picked
+  in the tree, a person among the people of a space, a role or a visibility as buttons, and a recap says in words what
+  will happen before the button named by its verb; approvals waiting for you with Approve/Reject; flows with
+  Start/Stop; Stroma's own identity (fonts served by the daemon). Actions without a screen keep the generic form.
+  **Stroma's messages** (command center, Impulse, the journal line of a space's room, access requests) say the
+  action's `label` and its `done` sentence (new optional fields of `action.toml`), name spaces and people (display
+  names, new `MatrixApi::display_name`), and never show raw JSON nor a call's ID, kept in the event's metadata
+  (`response.v1` now also gives `changes` and `trust`). A held call's reason names who is asked ("needs an approval
+  from Lea"). New read `space.people` (`!people`). README rewritten for the people who run an organisation; the
+  developer material is in `docs/developers.md`; `docs/introduction.md` rewritten; the site tells Acme Studio's year
+  with Stroma.
 - **Installation in one gesture, then the setup in Element** (stroma-17): `stroma init --homeserver … --owner …`
   generates the secrets, the registration, `stroma.toml` (`[setup] owners`) and `compose.yaml`, adds the registration to
   Synapse (`--synapse`, a backup copy first) or prints the admin-room message for the Conduit family. At the first start

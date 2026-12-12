@@ -1,14 +1,16 @@
 # Stroma documentation
 
-Stroma turns a Matrix server into an organisation: a tree of spaces with permissions that flow, actions checked against a
-model, your own capabilities, human approval, requests the server cannot forge, and agents acting through MCP.
+**Turn a Matrix space into an organisation. Actions are the key.** Each member has a command center where every action
+starts and an Impulse room for what waits for them; rights flow down a tree of spaces; some actions wait for an
+approval; agents act within what people delegate; everything is recorded.
 
 The documentation is plain Markdown: read it here or on any Markdown viewer. Start with the
 [introduction](introduction.md).
 
 ## Get started
 
-- [Introduction and concepts](introduction.md)
+- [Introduction](introduction.md): the ideas, for the people who run an organisation
+- [For developers](developers.md): the same tour with the code
 - [Installation guide](install.md): one command for the administrator, `stroma init`; then the owners set the
   organisation up in Element
 - Tutorials, Acme Studio step by step ([index](tutorials/README.md)):
@@ -26,7 +28,7 @@ The documentation is plain Markdown: read it here or on any Markdown viewer. Sta
 - [Requests and trust](requests.md): command centers, rule R3, verifying Stroma
 - [Approval and flows](approval.md): held calls, deciders, the flow format
 - [Capabilities](capabilities.md): manifests, accounts, signed calls, webhooks
-- [Widgets](widgets.md): the Tree, capabilities' screens, `@matrix-stroma/widget-sdk`
+- [Widgets](widgets.md): the Actions widget (a screen per action), the Tree, capabilities' screens, `@matrix-stroma/widget-sdk`
 - [Agents and MCP](mcp.md): agent accounts, delegations, the MCP server, OAuth 2.1
 - [Matrix events](events.md): what Stroma writes in rooms
 - [Transfer](transfer.md): moving a branch to another Stroma (signed package, new rooms, tombstones, rollback, purge)
@@ -50,5 +52,4 @@ The documentation is plain Markdown: read it here or on any Markdown viewer. Sta
 ## Project
 
 - [Changes](../CHANGELOG.md) (0.1.0), [contributing](../CONTRIBUTING.md), [reporting a vulnerability](../SECURITY.md)
-- [Deviations from the original brief](ECARTS.md)
 - Licenses: daemon and crates AGPL-3.0-or-later; SDKs, schemas and protocol Apache-2.0 ([README](../README.md#license))
