@@ -252,6 +252,28 @@ impl DeviceHandle {
         Ok(root)
     }
 
+    /// Whether `user` has at least one device with end-to-end encryption (stroma-17): a message
+    /// encrypted before a person's first device exists can never be read by it, so the setup's
+    /// questionnaire waits for one. Asks the homeserver for the user's keys first.
+    pub async fn has_device(&self, user: &UserId) -> bool {
+        let Ok(dc) = self.get() else {
+            return false;
+        };
+        let Ok(mx) = OwnedUserId::try_from(user.as_str()) else {
+            return false;
+        };
+        let enc = dc.client.encryption();
+        // A keys query (its answer also refreshes the user's devices in the crypto store).
+        let _ = enc.request_user_identity(&mx).await;
+        match enc.get_user_devices(&mx).await {
+            Ok(devices) => devices.devices().next().is_some(),
+            Err(e) => {
+                tracing::debug!(user = %user, error = %e, "devices not read");
+                false
+            }
+        }
+    }
+
     /// Whether Stroma holds `user`'s identity as verified (emojis or a vouch).
     pub async fn is_verified(&self, user: &UserId) -> bool {
         let Ok(dc) = self.get() else {
