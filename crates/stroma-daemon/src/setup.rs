@@ -163,14 +163,8 @@ impl SetupWorker {
                     tracing::info!(owner = %owner, call = %call, "setup: a proposal already waits for approval");
                     self.device.open_for(owner).await.map(|_| String::new())
                 } else if !self.device.has_device(owner).await {
-                    // Not signed in anywhere yet: the rooms are opened, the questionnaire waits (a
-                    // message encrypted before their first device could never be read by it).
-                    use stroma_matrix::inbound::SecureRooms as _;
-                    if let Err(e) = self.device.open_for(owner).await
-                        && logged.insert(format!("o{owner}"))
-                    {
-                        tracing::info!(owner = %owner, error = %e, "setup: rooms not opened yet (retried)");
-                    }
+                    // Not signed in anywhere yet: the rooms and the questionnaire wait (a message
+                    // encrypted before their first device exists could never be read by it).
                     if logged.insert(format!("d{owner}")) {
                         tracing::info!(owner = %owner, "setup: waiting for the owner's first device before the questionnaire");
                     }

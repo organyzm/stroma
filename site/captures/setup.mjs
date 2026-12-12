@@ -40,7 +40,8 @@ async function acceptStromaVerification(p) {
   await shot(p, "setup-verify-request", "Element Web: Stroma asks Lea to verify it (a verification request from Stroma's device, at the first start)");
   await toast.getByRole("button", { name: /^(Verify|Accept|Start|Continue)/ }).first().click();
   await pg.getByRole("button", { name: "Verify by emoji" }).click({ timeout: 25000 }).catch(() => {});
-  await pg.locator(".mx_VerificationShowSas_emojiSas_block, .mx_VerificationShowSas").first().waitFor({ timeout: 90000 });
+  await pg.locator(".mx_VerificationShowSas_emojiSas_block, .mx_VerificationShowSas").first().waitFor({ timeout: 90000 })
+    .catch(async (e) => { await pg.screenshot({ path: "/tmp/stroma-setup-verify-failed.png" }).catch(() => {}); throw e; });
   const vp = await p.ctx.newPage();
   await vp.setViewportSize({ width: 1100, height: 760 });
   await vp.goto(env.verify);
