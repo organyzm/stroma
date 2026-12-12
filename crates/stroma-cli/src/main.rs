@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! `stroma`: command-line tool (registration file, model tests, admin calls).
 //!
+//! - `stroma init --homeserver … --owner …`: the installation (secrets, registration, configuration,
+//!   compose file; Synapse's `app_service_config_files`), `init.rs` (stroma-17).
 //! - `stroma register`: writes the application-service registration file.
 //! - `stroma init | nodes | search | grant | can | enable | approvals | calls | call …`: the HTTP API
 //!   (`/_stroma/v1`, `api.rs`).
@@ -11,6 +13,7 @@ use std::{path::PathBuf, process::ExitCode};
 
 mod api;
 mod authz;
+mod init;
 mod ops;
 mod register;
 mod remote;
@@ -58,7 +61,8 @@ fn main() -> ExitCode {
         }
         None | Some("--help" | "-h") => {
             println!(
-                "{USAGE}\n{}\n{}\n{}\n{}\n{}",
+                "{USAGE}\n{}\n{}\n{}\n{}\n{}\n{}",
+                init::USAGE,
                 api::USAGE,
                 ops::USAGE,
                 transfer::USAGE,
@@ -76,9 +80,12 @@ fn main() -> ExitCode {
             }
         },
         Some("authz") => authz::command(&args[1..]),
+        // The installation (stroma-17); `init <name>` without these options: the API command of before.
+        Some("init") if init::is_installation(&args[1..]) => init::command(&args[1..]),
         Some("install") => ops::install(&args[1..]),
         Some("rebuild") => ops::rebuild(&args[1..]),
         Some("import") => ops::import(&args[1..]),
+        Some("owner") => ops::owner(&args[1..]),
         Some("export") => transfer::export(&args[1..]),
         Some("transfer") => transfer::command(&args[1..]),
         Some("remote") => remote::command(&args[1..]),
