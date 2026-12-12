@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "SPDX-License-Identifier: Apache-2.0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "name",
+    "kinds"
+  ],
+  "properties": {
+    "name": {
+      "type": "string",
+      "title": "Name",
+      "description": "the name of your organisation",
+      "minLength": 1,
+      "maxLength": 255,
+      "pattern": "\\S"
+    },
+    "kinds": {
+      "type": "string",
+      "title": "Which kinds of spaces?",
+      "description": "how your spaces nest",
+      "enum": [
+        "simple",
+        "organyzm"
+      ],
+      "x-labels": {
+        "simple": "Simple: Space › Space or Item › Item",
+        "organyzm": "Organisation › Team, Folder or Project › Deliverable › Task"
+      }
+    },
+    "owners": {
+      "type": "array",
+      "description": "The other owners named at installation (Stroma fills it).",
+      "items": {
+        "type": "string",
+        "pattern": "^@[^:]+:.+$"
+      },
+      "maxItems": 50
+    },
+    "flows": {
+      "type": "array",
+      "description": "The default flows to start (Stroma fills it).",
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 50
+    }
+  }
+}

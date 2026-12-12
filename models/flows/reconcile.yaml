@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: Apache-2.0
+# stroma/default/reconcile: a default flow (stroma-17). Stroma matches every room with the tree, every night and every
+# few minutes, and a room at once when someone changes its structure by hand (a space child, power levels, a join
+# rule written by someone else than Stroma). Run as Stroma (@stroma), whose role is limited to the actions of its
+# flows. Format: schemas/flows/flow.v1.schema.json (a flow of actions: trigger + steps).
+format: stroma.flow.v1
+name: stroma/default/reconcile
+summary: Match the rooms with the tree every night, every few minutes, and a room at once when someone changes its structure by hand.
+params:
+  every: 10m          # [graph] reconcile_interval_secs of the daemon's configuration overrides it
+  night: "0 3 * * *"  # 03:00 UTC
+trigger:
+  start: 15s
+  every: every
+  cron: night
+  matrix: [structure]
+steps:
+  - action: matrix.reconcile
+    input: {node: "{{trigger.node}}"}   # absent (a time): every room

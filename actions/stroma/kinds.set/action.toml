@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: Apache-2.0
+id = "kinds.set"
+version = 1
+command = "kinds"
+aliases = ["genres"]
+category = "internal"
+summary = "Load a kind set (how spaces nest: simple, organyzm), at once, without a restart. Owners named at installation only; refused when spaces of other kinds exist. A step of the setup."
+executor = "builtin"
+mutates = true
+args = ["set"]
+
+[input]
+set = "string"

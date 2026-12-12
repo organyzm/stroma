@@ -5,8 +5,11 @@
 //!   recorded transaction, else every 2 s);
 //! - **projection**: the `projection` subscriber of the change outbox (every
 //!   300 ms when idle), resumed at its cursor after a restart;
-//! - **reconciliation**: every room against the graph, 15 s after start-up then
-//!   every `graph.reconcile_interval_secs`;
+//! - **flows of actions** (stroma-17): the default flows and those added, on
+//!   their times (every 5 s a look), as Stroma; among them
+//!   `stroma/default/reconcile`: every room against the graph, 15 s after
+//!   start-up, every `graph.reconcile_interval_secs` and every night (without
+//!   the flows: the reconciliation worker of before);
 //! - **authz tuples**: the `tuples` subscriber (OpenFGA written by difference,
 //!   root owners), woken by role writes, else every 300 ms; first the
 //!   one-time import of v0 power levels as roles;
@@ -112,18 +115,34 @@ pub fn spawn(
             }
         }
     });
-    let ctx = a.ctx.clone();
-    let pipeline = a.pipeline.clone();
-    let reconcile_task = tokio::spawn(async move {
-        tokio::time::sleep(Duration::from_secs(15)).await;
-        loop {
-            match stroma_matrix::projection::reconcile::reconcile_all(&ctx, Some(&pipeline)).await {
-                Ok((rooms, findings)) => tracing::info!(rooms, findings, "reconciliation done"),
-                Err(e) => tracing::warn!(error = %e, "reconciliation interrupted"),
+    let reconcile_task = match a.flows.clone() {
+        // stroma-17: the flows of actions (stroma/default/reconcile among them), on their times.
+        Some(flows) => tokio::spawn(async move {
+            loop {
+                let one = flows.clone();
+                let _ = pass("flows", async move { one.tick().await }).await;
+                tokio::time::sleep(Duration::from_secs(5)).await;
             }
-            tokio::time::sleep(every.reconcile).await;
+        }),
+        None => {
+            let ctx = a.ctx.clone();
+            let pipeline = a.pipeline.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(Duration::from_secs(15)).await;
+                loop {
+                    match stroma_matrix::projection::reconcile::reconcile_all(&ctx, Some(&pipeline))
+                        .await
+                    {
+                        Ok((rooms, findings)) => {
+                            tracing::info!(rooms, findings, "reconciliation done");
+                        }
+                        Err(e) => tracing::warn!(error = %e, "reconciliation interrupted"),
+                    }
+                    tokio::time::sleep(every.reconcile).await;
+                }
+            })
         }
-    });
+    };
     let tuples_authz = authz.clone();
     let import = authz_config.import_v0_levels;
     let tuples_task = tokio::spawn(async move {

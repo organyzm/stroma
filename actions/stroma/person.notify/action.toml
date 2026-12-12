@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: Apache-2.0
+id = "person.notify"
+version = 1
+command = "notify"
+category = "internal"
+summary = "Tell a person in Impulse (opening their command center and Impulse when they have none): a role received. Run by Stroma's flows only (stroma/default/news). Not journaled: it is news."
+executor = "builtin"
+mutates = false
+journal = false
+
+[input]
+user = "string"
+node = { type = "string", required = false }
+role = { type = "string", required = false }
+by = { type = "string", required = false }

@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: Apache-2.0
+id = "flow.disable"
+version = 1
+command = "stop-flow"
+aliases = ["arreter-flow"]
+category = "expert"
+summary = "Stop a flow of actions: it no longer runs on its triggers (the approval flows cannot be stopped: a waiting call needs them). Owners named at installation only."
+executor = "builtin"
+mutates = true
+args = ["name"]
+
+[input]
+name = "string"

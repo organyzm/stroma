@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: Apache-2.0
+id = "flow.enable"
+version = 1
+command = "start-flow"
+aliases = ["demarrer-flow"]
+category = "expert"
+summary = "Start a flow of actions (a default one or one added): it runs again on its triggers. Owners named at installation only."
+executor = "builtin"
+mutates = true
+args = ["name"]
+
+[input]
+name = "string"

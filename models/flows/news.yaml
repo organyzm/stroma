@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: Apache-2.0
+# stroma/default/news: a default flow (stroma-17). A person who receives a role gets their command center and
+# Impulse (opened when they have none), and Impulse tells them who gave it. Run as Stroma (@stroma).
+format: stroma.flow.v1
+name: stroma/default/news
+summary: A role received opens the person's command center and Impulse, and Impulse tells them.
+trigger:
+  roles: [granted]
+steps:
+  - action: person.notify
+    input: {user: "{{trigger.user}}", node: "{{trigger.node}}", role: "{{trigger.role}}", by: "{{trigger.by}}"}

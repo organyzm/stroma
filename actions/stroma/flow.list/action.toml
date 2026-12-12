@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: Apache-2.0
+id = "flow.list"
+version = 1
+command = "flows"
+aliases = ["automatismes"]
+category = "expert"
+summary = "What Stroma does by itself: its flows (the default ones and those added), when each runs and whether it is on."
+executor = "builtin"
+mutates = false
+journal = false

@@ -92,7 +92,19 @@ struct RawConfig {
     #[serde(default)]
     remote: RawRemote,
     #[serde(default)]
+    setup: SetupConfig,
+    #[serde(default)]
     log: LogConfig,
+}
+
+/// The installation (stroma-17): the owners the administrator names (`stroma init --owner`). At the
+/// first start, each one gets the setup's questionnaire in Impulse; one of them approves it. They
+/// also decide the instance's own settings (`by: owners`). Empty: no setup (an instance of before).
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetupConfig {
+    #[serde(default)]
+    pub owners: Vec<String>,
 }
 
 /// The widgets of received actions (`action.create`, stroma-15).
@@ -761,6 +773,7 @@ pub struct Config {
     /// Remote nodes (stroma-13 part B, docs/remote.md): how often a child asks
     /// its remote parent for the roles, and when they are withdrawn.
     pub remote: crate::remote::RemoteSettings,
+    pub setup: SetupConfig,
     pub log: LogConfig,
 }
 
@@ -1221,6 +1234,18 @@ impl Config {
             openid: raw.openid,
             graph: raw.graph,
             authz: raw.authz,
+            setup: {
+                for o in &raw.setup.owners {
+                    stroma_graph::UserId::parse(o)
+                        .map_err(|e| ConfigError(format!("setup.owners: {o:?}: {e}")))?;
+                }
+                if !raw.setup.owners.is_empty() && requests.is_none() {
+                    return err(
+                        "setup.owners needs [requests] (the questionnaire and the approval come from Stroma's device)",
+                    );
+                }
+                raw.setup
+            },
             requests,
             approval: raw.approval,
             agents: raw.agents,

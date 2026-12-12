@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: Apache-2.0
+id = "instance.done"
+version = 1
+command = "setup-done"
+category = "internal"
+summary = "The last step of the setup: the organisation it created is the instance's, and the setup is over (it is not offered again)."
+executor = "builtin"
+mutates = true
+args = ["node"]
+
+[input]
+node = "node:manage"
