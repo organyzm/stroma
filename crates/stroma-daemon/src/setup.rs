@@ -198,7 +198,11 @@ impl SetupWorker {
                     }
                 }
             }
-            if !asked.questionnaire.contains(owner) || self.device.is_verified(owner).await {
+            // The request is an event of a room they share: asked once they are in Impulse.
+            if !asked.questionnaire.contains(owner)
+                || self.device.is_verified(owner).await
+                || !self.device.has_joined(owner).await
+            {
                 continue;
             }
             let again = match asked.verification.get(owner) {

@@ -274,6 +274,27 @@ impl DeviceHandle {
         }
     }
 
+    /// Whether `user` joined their Impulse room (stroma-17): Stroma's verification request is an
+    /// event of a room they share, which a client shows only once they are in it.
+    pub async fn has_joined(&self, user: &UserId) -> bool {
+        let Ok(dc) = self.get() else {
+            return false;
+        };
+        let Ok(Some(room_id)) = dc.store.impulse_of(user).await else {
+            return false;
+        };
+        let (Ok(rid), Ok(mx)) = (
+            OwnedRoomId::try_from(room_id.as_str()),
+            OwnedUserId::try_from(user.as_str()),
+        ) else {
+            return false;
+        };
+        let Some(room) = dc.client.get_room(&rid) else {
+            return false;
+        };
+        matches!(room.get_member_no_sync(&mx).await, Ok(Some(m)) if *m.membership() == MembershipState::Join)
+    }
+
     /// Whether Stroma holds `user`'s identity as verified (emojis or a vouch).
     pub async fn is_verified(&self, user: &UserId) -> bool {
         let Ok(dc) = self.get() else {

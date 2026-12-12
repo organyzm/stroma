@@ -85,7 +85,14 @@ try {
   await shot(lea, "setup-impulse-welcome", "Element Web: Lea's Impulse at the first start: Stroma's welcome, its thread is the questionnaire");
   const verified = await acceptStromaVerification(lea).catch((e) => { console.log("verification by Stroma's request:", e.message); return false; });
   check("U3", verified, "Stroma's own verification request shows in Element Web, accepted there, emojis confirmed on Stroma's page");
-  if (!verified) await lea.verifyStroma(cmd, env.verify);
+  if (!verified) {
+    // Lea starts it herself; a request of Stroma still pending cancels both once (the Matrix rule): again.
+    try { await lea.verifyStroma(cmd, env.verify); } catch (e) {
+      console.log("verification started by Lea, again:", e.message);
+      await lea.page.waitForTimeout(20000);
+      await lea.verifyStroma(cmd, env.verify);
+    }
+  }
   await lea.goRoom(imp);
   await lea.openThread(imp, welcome.id);
   const q = await lea.threadMessages(imp, welcome.id, DEVICE);
