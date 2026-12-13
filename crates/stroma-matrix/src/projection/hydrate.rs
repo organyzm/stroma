@@ -11,9 +11,15 @@
 //! created, the room is attached to the node (`node.room_attached`), and the
 //! projection links it and invites its members when that change comes back.
 //!
-//! If the daemon stops between the creation of the room and its attachment,
-//! the room stays orphaned and a new one is created on replay (window of one
-//! HTTP answer; reported by reconciliation as an unknown room of @stroma).
+//! The creation and the attachment run in a task of their own, counted in
+//! flight: a daemon asked to stop lets them finish ([`settle`], a few
+//! seconds) instead of cutting between the two. If the daemon dies anyway
+//! between the creation of the room and its attachment, the room stays
+//! orphaned and a new one is created on replay (reported by reconciliation as
+//! an unknown room of @stroma).
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
 use serde_json::{Value, json};
 use stroma_graph::{Actor, Hydration, NodeKey, RoomOrigin, RoomType};
@@ -23,6 +29,35 @@ use crate::events::{
     power_levels, widget_content, widget_layout,
 };
 use crate::{MatrixCtx, SyncError, now_ms};
+
+/// Rooms being created and attached right now.
+static IN_FLIGHT: AtomicUsize = AtomicUsize::new(0);
+
+/// Waits (at most `max`) for the rooms being created to be attached: called
+/// by the daemon when it stops, before its tasks are cut.
+pub async fn settle(max: Duration) -> bool {
+    let deadline = tokio::time::Instant::now() + max;
+    while IN_FLIGHT.load(Ordering::SeqCst) > 0 {
+        if tokio::time::Instant::now() >= deadline {
+            return false;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    true
+}
+
+struct InFlight;
+impl InFlight {
+    fn new() -> Self {
+        IN_FLIGHT.fetch_add(1, Ordering::SeqCst);
+        Self
+    }
+}
+impl Drop for InFlight {
+    fn drop(&mut self) {
+        IN_FLIGHT.fetch_sub(1, Ordering::SeqCst);
+    }
+}
 
 /// Creates and attaches the room of `key` if it still asks for one.
 pub async fn hydrate(
@@ -106,11 +141,28 @@ pub async fn hydrate(
     if !creation.is_empty() {
         body["creation_content"] = Value::Object(creation);
     }
-    let room_id = ctx.matrix.create_room(&body).await?;
-    tracing::info!(node = %node.id(), room_id = %room_id, "room created");
-    let mut tx = ctx.store.begin().await?;
-    stroma_graph::actions::attach_room(tx.as_mut(), key, room_id, RoomOrigin::Created, now_ms())
+    // Created and attached by a task of its own: the projection's task may be
+    // cut when the daemon stops, this one is let finish (settle).
+    let guard = InFlight::new();
+    let (ctx, key, id) = (ctx.clone(), key.clone(), node.id().to_string());
+    let task = tokio::spawn(async move {
+        let _guard = guard;
+        let room_id = ctx.matrix.create_room(&body).await?;
+        tracing::info!(node = %id, room_id = %room_id, "room created");
+        let mut tx = ctx.store.begin().await?;
+        stroma_graph::actions::attach_room(
+            tx.as_mut(),
+            &key,
+            room_id,
+            RoomOrigin::Created,
+            now_ms(),
+        )
         .await?;
-    tx.commit().await?;
-    Ok(())
+        tx.commit().await?;
+        Ok::<(), SyncError>(())
+    });
+    match task.await {
+        Ok(done) => done,
+        Err(e) => std::panic::resume_unwind(e.into_panic()),
+    }
 }
