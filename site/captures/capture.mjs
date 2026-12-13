@@ -145,6 +145,10 @@ const steps = {
     const lea = await person("lea");
     await lea.goRoom(state.cmd.lea);
     await lea.allowWidgets();
+    // The Actions widget gets the width: Lea minimises the Tree and the E-mail widgets of her command center.
+    for (const t of ["Tree", "E-mail"]) {
+      await lea.page.locator(".mx_AppTile", { hasText: t }).getByRole("button", { name: /minimi[sz]e/i }).first().click({ timeout: 5000 }).catch(() => {});
+    }
     await lea.page.waitForTimeout(2500);
     const frame = lea.page.frames().find((f) => /widgets\/action\//.test(f.url()));
     if (!frame) throw new Error("no Actions widget in Lea's command center");
@@ -335,6 +339,11 @@ try {
 } finally {
   for (const p of Object.values(people)) await p.close().catch(() => {});
 }
-fs.writeFileSync(path.join(OUT, "captures.json"), JSON.stringify({ bench: env.domain, element: state.elementVersion,
-  taken: Object.values(shots).map((s) => s.at.slice(0, 10)).sort().pop() || null, agent: state.agent || null, ids: state.ids || null, shots }, null, 1));
+// The setup's pictures (setup-run.sh, setup.mjs) are kept: their entries are merged, not replaced.
+const capFile = path.join(OUT, "captures.json");
+const prev = fs.existsSync(capFile) ? JSON.parse(fs.readFileSync(capFile, "utf8")).shots || {} : {};
+const allShots = Object.assign({}, prev, shots);
+fs.writeFileSync(capFile, JSON.stringify({ bench: env.domain, element: state.elementVersion,
+  taken: Object.values(allShots).map((s) => s.at.slice(0, 10)).sort().pop() || null, agent: state.agent || null, ids: state.ids || null,
+  shots: allShots }, null, 1));
 if (failed) { console.error(failed); process.exit(1); }
