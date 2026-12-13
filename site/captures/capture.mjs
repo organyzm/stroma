@@ -198,12 +198,13 @@ const steps = {
     const tom = await person("tom"), lea = await person("lea");
     await cmd(tom, "mail.send node=" + ids().copy + ' to=contact@bakery.example subject="Your homepage" text="First draft is ready."',
               "approv|wait|held|owner");
-    await shot(tom, "approval-tom-asks", "Element Web: Tom asks mail.send from his command center; it waits for an owner");
+    await shot(tom, "approval-tom-asks", "Element Web: Tom asks to send an e-mail (mail.send) from his command center; it waits for an owner");
     await lea.goRoom(state.imp.lea);
-    const ask = await lea.waitMessage(state.imp.lea, DEVICE, "mail.send");
+    // Stroma names the action by its label (stroma-18): "Send an e-mail".
+    const ask = await lea.waitMessage(state.imp.lea, DEVICE, "e-mail|mail\\.send");
     await lea.page.waitForTimeout(3000);
     await shot(lea, "impulse-lea", "Element Web: Impulse, Lea's second room with Stroma: the approvals asked of her and her news (a role received), each request followed by its poll");
-    await shot(lea, "approval-lea-asked", "Element Web: Lea's Impulse room: Stroma asks her to approve Tom's mail.send, by a reply or by the poll that follows");
+    await shot(lea, "approval-lea-asked", "Element Web: Lea's Impulse room: Stroma asks her to approve Tom's e-mail, by a reply or by the poll that follows");
     const before = (await lea.messages(state.imp.lea, DEVICE)).length;
     await lea.replyTo(ask.id, "approve");
     for (let i = 0; i < 60 && (await lea.messages(state.imp.lea, DEVICE)).length <= before; i++) await lea.page.waitForTimeout(1500);
