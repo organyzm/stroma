@@ -8,7 +8,7 @@ and **actions**, the things people do there (create a project, move it, give som
 an e-mail), checked, approved when they should be, and written down.
 
 > **Status: early.** Stroma 0.1 runs in production behind one organisation. Everything below works today in Element
-> Web and Element X, unless marked otherwise. See it with real screenshots: [organyzm.github.io/stroma](https://organyzm.github.io/stroma/).
+> Web, unless marked otherwise; Element X gets the same questions and polls (checked in Element Web on our test bench). See it with real screenshots: [organyzm.github.io/stroma](https://organyzm.github.io/stroma/).
 
 ## Your command center
 
@@ -93,8 +93,9 @@ stroma init --homeserver https://matrix.acme.example --owner @lea:acme.example \
 systemctl restart synapse && docker compose up -d
 ```
 
-Then the owners named there find their command center and Impulse in Element. Stroma asks them a few questions (the
-organisation's name, how its spaces nest), and the first owner who approves the setup starts the organisation.
+Then the owners named there find their command center and Impulse in Element. Each one verifies Stroma once (the
+member Stroma → Verify, the same emojis on Stroma's page). Stroma asks them a few questions (the organisation's name,
+how its spaces nest), and the first owner who approves the setup starts the organisation.
 Nothing else to install. The [installation guide](docs/install.md) has every step.
 
 ## Where it stands

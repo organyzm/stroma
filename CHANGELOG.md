@@ -17,7 +17,8 @@ may change formats, always with a migration and a note here.
   (`response.v1` now also gives `changes` and `trust`). A held call's reason names who is asked ("needs an approval
   from Lea"). New read `space.people` (`!people`). README rewritten for the people who run an organisation; the
   developer material is in `docs/developers.md`; `docs/introduction.md` rewritten; the site tells Acme Studio's year
-  with Stroma.
+  with Stroma. **Fix**: a room being created when the daemon stops is attached before it exits, so the projection
+  no longer creates it a second time on replay (the GRAPH series' G11b, red one night).
 - **Installation in one gesture, then the setup in Element** (stroma-17): `stroma init --homeserver … --owner …`
   generates the secrets, the registration, `stroma.toml` (`[setup] owners`) and `compose.yaml`, adds the registration to
   Synapse (`--synapse`, a backup copy first) or prints the admin-room message for the Conduit family. At the first start
