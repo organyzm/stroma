@@ -515,6 +515,7 @@ fn schemas() -> Value {
             "name": str_(), "version": int(), "summary": str_(), "mutates": boolean(),
             "input_schema": json!({ "type": "object", "description": "JSON Schema (2020-12) with x-stroma: version, targets, command, category…" }),
             "command": nullable("string"), "aliases": arr(str_()), "former_names": arr(str_()),
+            "label": nullable("string"), "done": nullable("string"),
             "category": json!({ "enum": ["main", "expert", "internal"] }), "journal": boolean(),
             "executor": json!({ "enum": ["builtin", "http", "actions"] }), "socle": boolean(),
             "depends_on": arr(str_()), "args": arr(str_()),

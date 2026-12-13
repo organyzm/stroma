@@ -21,11 +21,13 @@ export interface Action {
   category?: "main" | "expert" | "internal";
   command?: string | null;
   depends_on?: string[];
+  done?: string | null;
   executor?: "builtin" | "http" | "actions";
   former_names?: string[];
   /** JSON Schema (2020-12) with x-stroma: version, targets, command, category… */
   input_schema: Record<string, unknown>;
   journal?: boolean;
+  label?: string | null;
   mutates: boolean;
   name: string;
   socle?: boolean;
