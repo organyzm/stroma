@@ -149,6 +149,9 @@ const steps = {
     const frame = lea.page.frames().find((f) => /widgets\/action\//.test(f.url()));
     if (!frame) throw new Error("no Actions widget in Lea's command center");
     const open = async (action) => {
+      // A screen replaces the list of actions: back to it first ("All actions").
+      const back = frame.locator("button.back");
+      if (await back.isVisible().catch(() => false)) { await back.click(); await lea.page.waitForTimeout(600); }
       await frame.locator('.item[data-action="' + action + '"]').first().click();
       await frame.locator("#form-title").waitFor({ timeout: 15000 });
       await lea.page.waitForTimeout(1200);
