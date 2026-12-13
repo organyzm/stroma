@@ -594,4 +594,10 @@ before any code. Each line: what changed, why, and where it is decided.
   first spaces of Acme are made by a script as Lea through the API (the same actions as the command and the widget),
   and Ms Dupont has an account on the bench's server, not on her own (federation is not tested). Element X is not
   captured.
-- **Stroma's own verification request still does not reach the emojis** (D210, D216): not taken up here.
+- **Stroma's own verification request still does not reach the emojis** (D210, D216): not taken up here. The setup's
+  check U3 (`site/captures/setup.mjs`) reports it as a known gap (GAP, not a failure) and the run goes on with the
+  verification Lea starts herself; it will show OK once the gap is closed.
+- **A room being created when the daemon stops**: its creation and attachment now run in a task of their own that the
+  daemon lets finish (five seconds at most) before it exits; the GRAPH series' G11b had seen one space get two rooms
+  after a cut, one night in five. A daemon killed outright in that window still leaves an orphan room (reported by
+  reconciliation).

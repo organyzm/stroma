@@ -55,4 +55,4 @@ jobs:
             ghcr.io/organyzm/stroma:latest
           labels: |
             org.opencontainers.image.version=${{ steps.v.outputs.version }}
-            org.opencontainers.image.description=Stroma: turn a Matrix server into an organisation (stroma-daemon and the stroma command line)
+            org.opencontainers.image.description=Stroma: turn a Matrix space into an organisation, actions are the key (stroma-daemon and the stroma command line)
