@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>1. Karim installs, Lea sets up: Stroma</title>
+<meta name="description" content="September. Acme Studio already talks in Matrix. Karim, who runs the server, adds Stroma with one command; Lea, the founder, sets the organisation up from Element.">
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="wrap">
+<a class="mark" href="index.html"><svg viewBox="0 0 26 26" aria-hidden="true"><rect x="1" y="1" width="24" height="24" rx="9" ry="9" fill="none" stroke="currentColor" stroke-width="2"/><rect x="6" y="6" width="14" height="14" rx="5" fill="none" stroke="currentColor" stroke-width="2"/><rect x="10.5" y="10.5" width="5" height="5" rx="1.5" fill="#c94470"/></svg>Stroma</a>
+<nav aria-label="Site"><a href="index.html#story">The story</a><a href="https://github.com/organyzm/stroma#readme">README</a><a href="https://github.com/organyzm/stroma/blob/main/docs/install.md">Install</a><a href="https://github.com/organyzm/stroma">GitHub</a></nav>
+</div></header>
+<main id="main">
+<div class="wrap feature"><p class="crumb"><a href="index.html">Stroma</a> / 1. Karim installs, Lea sets up</p><h1>1. Karim installs, Lea sets up</h1><p class="lead">September. Acme Studio already talks in Matrix. Karim, who runs the server, adds Stroma with one command; Lea, the founder, sets the organisation up from Element.</p><p>Karim gives one command, with the owners of the organisation: Lea, and Tom who leads the projects. Stroma writes what the Matrix server needs and starts next to it. That is the only gesture outside Element.</p>
+<section><h2>Karim's command</h2><pre><code>stroma init --homeserver https://matrix.acme.example \
+            --owner @lea:acme.example --owner @tom:acme.example \
+            --public-url https://stroma.acme.example --synapse /etc/synapse/homeserver.yaml
+systemctl restart synapse &amp;&amp; docker compose up -d</code></pre></section>
+<p>Lea opens Element. Two new rooms wait for her: her <b>command center</b>, where every action starts, and <b>Impulse</b>, where what waits for her arrives. Stroma introduces itself in Impulse.</p>
+<figure class="slide"><a class="full" href="img/setup-impulse-welcome.full.webp"><img src="img/setup-impulse-welcome.webp" alt="Element Web as Lea: her Impulse room at the first start, Stroma's welcome; its thread holds the questions." width="1600" height="1000"></a><figcaption><span class="who">Element Web</span>, signed in as Lea (<code>@lea:stroma.build.organyzm.me</code>), 2026-12-13.<span class="what">Lea's Impulse at the first start: Stroma's welcome, its thread is the questionnaire</span></figcaption></figure>
+<p>Stroma asks her to check it once, like a new device of her own: emojis to compare. From then on, Stroma knows that what she asks comes from her.</p>
+<figure class="slide"><a class="full" href="img/setup-verify-request.full.webp"><img src="img/setup-verify-request.webp" alt="Element Web as Lea: Stroma's verification request." width="1600" height="1000" loading="lazy"></a><figcaption><span class="who">Element Web</span>, signed in as Lea (<code>@lea:stroma.build.organyzm.me</code>), 2026-12-13.<span class="what">Stroma asks Lea to verify it (a verification request from Stroma's device, at the first start)</span></figcaption></figure>
+<p>A few questions in the thread: the organisation's name, then how its spaces nest, in a poll. The list of what members will be able to do comes for information: nothing to install.</p>
+<div class="pair"><figure class="slide"><a class="full" href="img/setup-questionnaire.full.webp"><img src="img/setup-questionnaire.webp" alt="Element Web as Lea: the thread lists the actions, then asks the organisation's name." width="1600" height="1000" loading="lazy"></a><figcaption><span class="who">Element Web</span>, signed in as Lea (<code>@lea:stroma.build.organyzm.me</code>), 2026-12-13.<span class="what">the questionnaire in Impulse's thread: the actions for information, then the name of the organisation</span></figcaption></figure><figure class="slide"><a class="full" href="img/setup-kinds-poll.full.webp"><img src="img/setup-kinds-poll.webp" alt="Element Web as Lea: a poll offers the ways spaces can nest." width="1600" height="1000" loading="lazy"></a><figcaption><span class="who">Element Web</span>, signed in as Lea (<code>@lea:stroma.build.organyzm.me</code>), 2026-12-12.<span class="what">the kinds of spaces proposed as a poll, each with its hierarchy</span></figcaption></figure></div>
+<p>Setting up the organisation is itself an action, so it waits for an owner's approval: each owner gets the summary and a poll. One is enough; Tom reads that Lea approved it.</p>
+<div class="pair"><figure class="slide"><a class="full" href="img/setup-approval-asked.full.webp"><img src="img/setup-approval-asked.webp" alt="Element Web as Lea: the setup proposed in Impulse, with its poll Approve / Reject." width="1600" height="1000" loading="lazy"></a><figcaption><span class="who">Element Web</span>, signed in as Lea (<code>@lea:stroma.build.organyzm.me</code>), 2026-12-13.<span class="what">Lea's Impulse: the setup proposed, summary and poll Approve / Reject</span></figcaption></figure><figure class="slide"><a class="full" href="img/setup-approved-tom.full.webp"><img src="img/setup-approved-tom.webp" alt="Element Web as Tom: Approved by Lea, and his role of owner." width="1600" height="1000" loading="lazy"></a><figcaption><span class="who">Element Web</span>, signed in as Tom (<code>@tom:stroma.build.organyzm.me</code>), 2026-12-13.<span class="what">Tom's Impulse: 'Approved by' Lea, and his role of owner</span></figcaption></figure></div>
+<div class="note"><p>Approved, the setup runs as a series of recorded actions: the kinds of spaces, the organisation itself, the owners' roles, and Stroma's routine work (see chapter 9).</p></div><nav class="pager" aria-label="Chapters"><a href="index.html"><span>Back to</span>The beginning</a><a class="next" href="build.html"><span>Next</span>2. Lea builds the organisation</a></nav></div>
+</main>
+<footer class="foot"><div class="wrap">
+<p>Stroma is open source: the server under AGPL-3.0-or-later, the SDKs under Apache-2.0. <a href="https://github.com/organyzm/stroma">organyzm/stroma</a>.</p>
+<p>Every screenshot is a real screen, taken by <a href="https://github.com/organyzm/stroma/tree/main/site/captures">a script</a> that plays Acme Studio's story on Stroma's test bench and drives Element Web 1.12.36 in a headless browser, on 2026-12-13. Nothing is drawn or retouched. Chapters: <a href="install.html" aria-current="page">1. Karim installs, Lea sets up</a>, <a href="build.html">2. Lea builds the organisation</a>, <a href="rights.html">3. Who may do what</a>, <a href="actions.html">4. An action of Acme's own</a>, <a href="approval.html">5. Lea approves from her phone</a>, <a href="trust.html">6. Requests nobody can forge</a>, <a href="agents.html">7. Claude works for Tom</a>, <a href="reorganise.html">8. February: reorganising</a>, <a href="flows.html">9. What Stroma does by itself</a>, <a href="any-client.html">10. On a phone, in any client</a>.</p>
+</div></footer>
+</body>
+</html>

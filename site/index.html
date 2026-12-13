@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Stroma: turn a Matrix server into an organisation</title>
-<meta name="description" content="Stroma adds nested spaces, permissions that flow, actions, moves, human approval and agents to any Matrix homeserver. Real screenshots of Element Web.">
+<title>Stroma: turn a Matrix space into an organisation</title>
+<meta name="description" content="Stroma turns a Matrix space into an organisation: a command center per person, Impulse for approvals, rights that flow, your own actions, agents. Real screenshots of Element Web.">
 <link rel="stylesheet" href="style.css">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 </head>
@@ -12,16 +12,16 @@
 <a class="skip" href="#main">Skip to content</a>
 <header class="top"><div class="wrap">
 <a class="mark" href="index.html"><svg viewBox="0 0 26 26" aria-hidden="true"><rect x="1" y="1" width="24" height="24" rx="9" ry="9" fill="none" stroke="currentColor" stroke-width="2"/><rect x="6" y="6" width="14" height="14" rx="5" fill="none" stroke="currentColor" stroke-width="2"/><rect x="10.5" y="10.5" width="5" height="5" rx="1.5" fill="#c94470"/></svg>Stroma</a>
-<nav aria-label="Site"><a href="index.html#features">Features</a><a href="https://github.com/organyzm/stroma#readme">README</a><a href="https://github.com/organyzm/stroma/blob/main/docs/install.md">Install</a><a href="https://github.com/organyzm/stroma">GitHub</a></nav>
+<nav aria-label="Site"><a href="index.html#story">The story</a><a href="https://github.com/organyzm/stroma#readme">README</a><a href="https://github.com/organyzm/stroma/blob/main/docs/install.md">Install</a><a href="https://github.com/organyzm/stroma">GitHub</a></nav>
 </div></header>
 <main id="main">
 <div class="wrap">
 <div class="hero">
 <div>
-<h1>Turn a Matrix server into an organisation.</h1>
-<p>Matrix gives you accounts, rooms, end-to-end encryption and federation. Stroma, an application service next to your homeserver, adds what an organisation needs on top: spaces nested as deep as you like, roles that flow down them, actions checked against a model, human approval, and agents that act for people.</p>
-<p>People keep their Matrix client. This site shows what they see in Element.</p>
-<div class="cta"><a class="btn primary" href="https://github.com/organyzm/stroma#readme">Read the README</a><a class="btn" href="https://github.com/organyzm/stroma/blob/main/docs/install.md">Install Stroma 0.1.0</a></div>
+<h1>Turn a Matrix space into an organisation. Actions are the key.</h1>
+<p>Your team already talks in Matrix. Stroma adds what an organisation needs around those conversations: spaces inside spaces as deep as the work goes, who may do what in each, and actions (create, move, give a role, invite, approve, send) that are checked, approved when they should be, and written down.</p>
+<p>People keep Element. This site follows a small studio for a year, with real screenshots.</p>
+<div class="cta"><a class="btn primary" href="install.html">Start the story</a><a class="btn" href="https://github.com/organyzm/stroma#readme">Read the README</a></div>
 </div>
 <div class="tissue" aria-label="The Quickstart's tree: Acme Studio contains Clients, which contains Dupont Bakery, Website redesign, Homepage and Write copy, nested.">
 <div class="cell"><div class="name">Acme Studio <span class="who"><b>Lea</b> owner</span></div>
@@ -37,26 +37,35 @@
 </div>
 </div>
 </div>
+<ul class="ideas">
+<li><h3>Your command center</h3><p>A private, encrypted room with Stroma. Write <code>!create</code>, <code>!move</code>, <code>!grant</code>: Stroma asks what it needs, then says what it did, in a sentence. In Element Web, each action also has its own screen.</p></li>
+<li><h3>Impulse</h3><p>Your second room with Stroma: what waits for your approval and the news that concerns you. One tap on a poll answers.</p></li>
+<li><h3>Who may do what</h3><p>A role given on a space holds on everything below it. Stroma invites people to the rooms their role opens, and removes them when it ends.</p></li>
+<li><h3>Your own actions</h3><p>Send an e-mail from the project's mailbox, open a ticket: your organisation adds the actions it needs, with the same word, screen and checks.</p></li>
+<li><h3>Agents</h3><p>An AI assistant acts for one person, within what they delegated, for a while. It never approves anything.</p></li>
+<li><h3>Approval and trace</h3><p>Some actions wait for someone who may decide. Every action is recorded, and a line in the space's room says who did what.</p></li>
+</ul>
 </div>
-<div class="band" id="features"><div class="wrap">
-<h2>What people see once Stroma is on the server</h2>
-<p class="lead">Each page below is one feature of the README, shown with screenshots of Element Web signed in as Lea, Tom or Ms Dupont from the Quickstart, on Stroma's test bench. When Element doesn't show something, the page says so.</p>
+<div class="band" id="story"><div class="wrap">
+<h2>Acme Studio, a year with Stroma</h2>
+<p class="lead">Karim runs the Matrix server; Lea founded the studio; Tom leads the projects; Ms Dupont owns a bakery and follows her website; Claude is Tom's assistant. Each chapter shows what they see in Element Web, on Stroma's test bench. When Element does not show something, the chapter says so.</p>
 <ul class="features">
-<li><div><h3><a href="setup.html">Install in one command</a></h3><p>The administrator runs one command; the owners set the organisation up in Element.</p></div><a href="setup.html" tabindex="-1" aria-hidden="true"><img src="img/thumb/setup-approval-asked.webp" alt="" width="560" height="350" loading="lazy"></a></li>
-<li><div><h3><a href="deep-nesting.html">Deep nesting</a></h3><p>Projects, deliverables and tasks are spaces too, each with its own discussion and members.</p></div><a href="deep-nesting.html" tabindex="-1" aria-hidden="true"><img src="img/thumb/nesting-element.webp" alt="" width="560" height="350" loading="lazy"></a></li>
-<li><div><h3><a href="permissions.html">Permissions that flow</a></h3><p>A role given on a space applies to every space below it.</p></div><a href="permissions.html" tabindex="-1" aria-hidden="true"><img src="img/thumb/permissions-dupont.webp" alt="" width="560" height="350" loading="lazy"></a></li>
-<li><div><h3><a href="actions.html">Actions</a></h3><p>Built-in actions and your capabilities, checked against the model through one path.</p></div><a href="actions.html" tabindex="-1" aria-hidden="true"><img src="img/thumb/approval-tom-asks.webp" alt="" width="560" height="350" loading="lazy"></a></li>
-<li><div><h3><a href="moves.html">Moves</a></h3><p>Reorganise freely: IDs, links and history survive, permissions follow the new place.</p></div><a href="moves.html" tabindex="-1" aria-hidden="true"><img src="img/thumb/moves-after-lea.webp" alt="" width="560" height="350" loading="lazy"></a></li>
-<li><div><h3><a href="approval.html">Human approval</a></h3><p>Sensitive actions wait for someone who holds the right.</p></div><a href="approval.html" tabindex="-1" aria-hidden="true"><img src="img/thumb/approval-lea-asked.webp" alt="" width="560" height="350" loading="lazy"></a></li>
-<li><div><h3><a href="requests.html">Requests the server can't forge</a></h3><p>A request reaches Stroma as an end-to-end encrypted message from the user's own device.</p></div><a href="requests.html" tabindex="-1" aria-hidden="true"><img src="img/thumb/forge-emoji-element.webp" alt="" width="560" height="350" loading="lazy"></a></li>
-<li><div><h3><a href="any-client.html">Any Matrix client</a></h3><p>Launch and approve actions from Element or any other client, not only your own front end.</p></div><a href="any-client.html" tabindex="-1" aria-hidden="true"><img src="img/thumb/anyclient-narrow.webp" alt="" width="560" height="350" loading="lazy"></a></li>
-<li><div><h3><a href="agents.html">Agents</a></h3><p>An AI agent acts on behalf of a Matrix user, never beyond that user's rights.</p></div><a href="agents.html" tabindex="-1" aria-hidden="true"><img src="img/thumb/agents-held.webp" alt="" width="560" height="350" loading="lazy"></a></li>
+<li><div><h3><a href="install.html">1. Karim installs, Lea sets up</a></h3><p>One command for the administrator; the organisation is set up in Element, approved by its owner.</p></div><a href="install.html" tabindex="-1" aria-hidden="true"><img src="img/thumb/setup-approval-asked.webp" alt="" width="560" height="350" loading="lazy"></a></li>
+<li><div><h3><a href="build.html">2. Lea builds the organisation</a></h3><p>Spaces inside spaces, created from a word in the command center or a screen that asks only what it needs.</p></div><a href="build.html" tabindex="-1" aria-hidden="true"><img src="img/thumb/screen-create.webp" alt="" width="560" height="350" loading="lazy"></a></li>
+<li><div><h3><a href="rights.html">3. Who may do what</a></h3><p>A role given on a space holds on everything below it; people are invited where their role opens.</p></div><a href="rights.html" tabindex="-1" aria-hidden="true"><img src="img/thumb/screen-grant.webp" alt="" width="560" height="350" loading="lazy"></a></li>
+<li><div><h3><a href="actions.html">4. An action of Acme's own</a></h3><p>Acme adds the actions it needs (here, e-mailing a client); they get the same word, form and checks.</p></div><a href="actions.html" tabindex="-1" aria-hidden="true"><img src="img/thumb/approval-tom-asks.webp" alt="" width="560" height="350" loading="lazy"></a></li>
+<li><div><h3><a href="approval.html">5. Lea approves from her phone</a></h3><p>What waits for you arrives in Impulse; one poll answers; the person who asked is told.</p></div><a href="approval.html" tabindex="-1" aria-hidden="true"><img src="img/thumb/approval-lea-asked.webp" alt="" width="560" height="350" loading="lazy"></a></li>
+<li><div><h3><a href="trust.html">6. Requests nobody can forge</a></h3><p>A request is an encrypted message from your own device; even the server cannot invent one.</p></div><a href="trust.html" tabindex="-1" aria-hidden="true"><img src="img/thumb/forge-emoji-element.webp" alt="" width="560" height="350" loading="lazy"></a></li>
+<li><div><h3><a href="agents.html">7. Claude works for Tom</a></h3><p>An AI agent acts for one person, within what they delegated, and never approves.</p></div><a href="agents.html" tabindex="-1" aria-hidden="true"><img src="img/thumb/agents-held.webp" alt="" width="560" height="350" loading="lazy"></a></li>
+<li><div><h3><a href="reorganise.html">8. February: reorganising</a></h3><p>Move a branch of the tree; rooms keep their history, rights follow the new place.</p></div><a href="reorganise.html" tabindex="-1" aria-hidden="true"><img src="img/thumb/screen-move.webp" alt="" width="560" height="350" loading="lazy"></a></li>
+<li><div><h3><a href="flows.html">9. What Stroma does by itself</a></h3><p>Routine work is made of actions too: keeping rooms in line, reminding approvers, telling people their news.</p></div><a href="flows.html" tabindex="-1" aria-hidden="true"><img src="img/thumb/flows-command.webp" alt="" width="560" height="350" loading="lazy"></a></li>
+<li><div><h3><a href="any-client.html">10. On a phone, in any client</a></h3><p>No front end of Stroma's: Element on the desktop, the web or the phone.</p></div><a href="any-client.html" tabindex="-1" aria-hidden="true"><img src="img/thumb/anyclient-narrow.webp" alt="" width="560" height="350" loading="lazy"></a></li>
 </ul>
 </div></div>
 </main>
 <footer class="foot"><div class="wrap">
 <p>Stroma is open source: the server under AGPL-3.0-or-later, the SDKs under Apache-2.0. <a href="https://github.com/organyzm/stroma">organyzm/stroma</a>.</p>
-<p>Every screenshot is a real screen, taken by <a href="https://github.com/organyzm/stroma/tree/main/site/captures">a script</a> that builds the README's Quickstart on Stroma's test bench and drives Element Web 1.12.36 in a headless browser, on 2026-12-11. Nothing is drawn or retouched. Features: <a href="setup.html">Install in one command</a>, <a href="deep-nesting.html">Deep nesting</a>, <a href="permissions.html">Permissions that flow</a>, <a href="actions.html">Actions</a>, <a href="moves.html">Moves</a>, <a href="approval.html">Human approval</a>, <a href="requests.html">Requests the server can't forge</a>, <a href="any-client.html">Any Matrix client</a>, <a href="agents.html">Agents</a>.</p>
+<p>Every screenshot is a real screen, taken by <a href="https://github.com/organyzm/stroma/tree/main/site/captures">a script</a> that plays Acme Studio's story on Stroma's test bench and drives Element Web 1.12.36 in a headless browser, on 2026-12-13. Nothing is drawn or retouched. Chapters: <a href="install.html">1. Karim installs, Lea sets up</a>, <a href="build.html">2. Lea builds the organisation</a>, <a href="rights.html">3. Who may do what</a>, <a href="actions.html">4. An action of Acme's own</a>, <a href="approval.html">5. Lea approves from her phone</a>, <a href="trust.html">6. Requests nobody can forge</a>, <a href="agents.html">7. Claude works for Tom</a>, <a href="reorganise.html">8. February: reorganising</a>, <a href="flows.html">9. What Stroma does by itself</a>, <a href="any-client.html">10. On a phone, in any client</a>.</p>
 </div></footer>
 </body>
 </html>
