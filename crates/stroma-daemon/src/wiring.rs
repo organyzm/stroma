@@ -465,9 +465,15 @@ pub fn assemble(c: &Components, authorizer: Arc<dyn Authorizer>) -> Result<Assem
         )),
         None => Arc::new(approval.agents.clone()),
     };
+    // How messages name spaces and people (stroma-18): the graph, the display names.
+    let names: Arc<dyn stroma_actions::Names> = Arc::new(stroma_matrix::names::MatrixNames::new(
+        c.store.clone(),
+        c.matrix.clone(),
+    ));
     // The policy's rules (the model's approvals: first), then the manifests' own (action.create…).
     let approval_gate = ApprovalGate::new(approval.policy.clone(), c.authz.clone(), clock.clone())
-        .with_catalog(catalog.clone());
+        .with_catalog(catalog.clone())
+        .with_names(names.clone());
     // Device-only actions: the model's, and those whose manifest says `device = true`.
     let mut device = c.authz.model().device.clone();
     for d in catalog.list().filter(|d| d.device) {
@@ -550,6 +556,7 @@ pub fn assemble(c: &Components, authorizer: Arc<dyn Authorizer>) -> Result<Assem
         .authorizer(authorizer)
         .gate(gate)
         .access(c.authz.clone())
+        .names(names.clone())
         .clock(clock.clone())
         .decision_identity(approval.decision_identity)
         .executor(
@@ -744,6 +751,7 @@ pub fn assemble(c: &Components, authorizer: Arc<dyn Authorizer>) -> Result<Assem
             forms: Arc::new(stroma_requests::Forms::new()),
             links: r.links.clone(),
             packages: c.packages.clone(),
+            names: names.clone(),
         }));
         api = api.merge(stroma_requests::verify::router(
             Arc::new(r.handle.clone()),
@@ -803,7 +811,8 @@ pub fn assemble(c: &Components, authorizer: Arc<dyn Authorizer>) -> Result<Assem
         clock,
     )
     .with_feed(c.feed.clone())
-    .with_agents(agents);
+    .with_agents(agents)
+    .with_names(names);
     Ok(Assembled {
         runner,
         relay,

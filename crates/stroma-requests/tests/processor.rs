@@ -71,6 +71,7 @@ async fn setup() -> (Processor, MemStore, MemRequestStore) {
         forms: Arc::new(stroma_requests::Forms::new()),
         links: stroma_requests::SecretLinks::new(Some("https://stroma.acme.example".into())),
         packages: None,
+        names: Arc::new(stroma_actions::NoNames),
     };
     (p, store, requests)
 }
@@ -126,7 +127,7 @@ async fn a_form_asks_in_a_thread_and_the_poll_confirms() {
         out[0].content["body"]
             .as_str()
             .unwrap()
-            .contains("name = Thread Org"),
+            .contains("name: Thread Org"),
         "{out:?}"
     );
     let confirm = poll.content[stroma_requests::form::POLL_START]["answers"][0]["id"]

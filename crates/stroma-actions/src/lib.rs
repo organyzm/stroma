@@ -23,6 +23,7 @@ pub mod pipeline;
 pub mod ports;
 pub mod reads;
 pub mod received;
+pub mod say;
 
 pub use catalog::{Catalog, CatalogError};
 pub use descriptor::{ActionDescriptor, ExecutorRef, TargetSpec};
@@ -38,6 +39,7 @@ pub use ports::access::{Access, AccessError, Audience, Explanation, OpenAccess};
 pub use ports::agents::{Agents, NoAgents};
 pub use ports::authorizer::{Authorizer, AuthzDecision, AuthzRequest, AuthzTarget, PermitAll};
 pub use ports::gate::{Gate, GateDecision, GateRequest, Hold, OpenGate};
+pub use ports::names::{Names, NoNames, person_name};
 pub use ports::widgets::{CAPABILITY_WIDGET_PREFIX, NoWidgets, WidgetSpec, Widgets};
 pub use stroma_graph;
 

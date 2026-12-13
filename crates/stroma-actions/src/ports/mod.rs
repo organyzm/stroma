@@ -5,4 +5,5 @@ pub mod access;
 pub mod agents;
 pub mod authorizer;
 pub mod gate;
+pub mod names;
 pub mod widgets;

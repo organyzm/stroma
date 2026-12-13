@@ -22,6 +22,7 @@ pub mod dm_commands;
 pub mod events;
 pub mod inbound;
 pub mod levels;
+pub mod names;
 pub mod projection;
 pub mod state;
 pub mod testing;

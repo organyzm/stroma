@@ -240,17 +240,33 @@ try {
     const name = "Form " + plan.run;
     const act = await open({ ...person("bob", plan.actions_url.replace("action=&", "action=space.create&"), { widgetId: "stroma-actions" }), room: plan.dm_room }, { width: 1000, height: 720 });
     d = await act.until(settled);
-    const fields = await act.evaluate("[...document.querySelectorAll('#fields [name]')].map((e) => e.name + ':' + e.tagName)");
-    const parents = await act.evaluate("[...document.getElementById('f-parent')?.options ?? []].map((o) => o.value)");
+    // stroma-18: the screen of space.create (its own, actions/stroma/space.create/widget/screen.js): the name, the
+    // parent picked in the tree, the kind among those allowed there, then Create.
+    const sleep = "(ms) => new Promise((r) => setTimeout(r, ms))";
+    await act.evaluate(`(async () => { for (let i = 0; i < 60 && !document.getElementById('form-title'); i++) await (${sleep})(250); return true; })()`);
+    const fields = await act.evaluate("[...document.querySelectorAll('[data-field]')].map((e) => e.dataset.field)");
+    const parents = await act.evaluate("[...document.querySelectorAll('[data-field=\"parent\"] .tree-row')].map((e) => e.dataset.id)");
     await act.shot("actions-bob-form");
-    await act.evaluate(`(() => { document.getElementById('f-kind').value = 'project'; document.getElementById('f-name').value = ${JSON.stringify(name)};
-      document.getElementById('f-parent').value = ${JSON.stringify(plan.dupont)}; document.getElementById('run').click(); return true; })()`);
+    const ran = await act.evaluate(`(async () => {
+      const wait = ${sleep};
+      const n = document.getElementById('f-name'); n.value = ${JSON.stringify(name)}; n.dispatchEvent(new Event('input'));
+      const want = ${JSON.stringify(plan.dupont)};
+      const row = [...document.querySelectorAll('[data-field="parent"] .tree-row')].find((r) => r.dataset.id === want || r.dataset.id.endsWith('~' + want.split('~').pop()));
+      if (!row) return 'no parent row';
+      row.click(); await wait(400);
+      const kinds = [...document.querySelectorAll('[data-field="kind"] .choice')];
+      const k = kinds.find((c) => c.dataset.value === 'project') ?? kinds[0];
+      if (!k) return 'no kind';
+      k.click(); await wait(300);
+      if (document.getElementById('run').disabled) return 'run disabled: ' + document.getElementById('recap').textContent;
+      document.getElementById('run').click(); return 'clicked';
+    })()`);
     const d3 = await act.until((x) => x.last);
     await act.shot("actions-bob-done");
     facts.actions_call = d3.call;
-    check("B10", "Bob's Actions widget (command center): the form of space.create from its schema (kind, name, a parent among his spaces), run through the API: done",
-      d.state === "ready" && (fields || []).includes("parent:SELECT") && (parents || []).includes(plan.dupont) && d3.last === "done",
-      { d, fields, d3 });
+    check("B10", "Bob's Actions widget (command center): the screen of space.create (the name, a parent picked in the tree of his spaces, the kind as a button), run through the API: done",
+      d.state === "ready" && (fields || []).includes("parent") && (parents || []).some((x) => x === plan.dupont || x.endsWith("~" + String(plan.dupont).split("~").pop())) && d3.last === "done",
+      { d, fields, ran, d3 });
     await act.close();
   }
 } catch (e) {

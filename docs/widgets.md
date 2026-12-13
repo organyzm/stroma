@@ -1,7 +1,7 @@
-# Widgets (stroma-08)
+# Widgets (stroma-08, stroma-18)
 
-A widget is a screen inside a Matrix client (Element Web and Desktop): the "Tree" widget of Stroma, and the screens of
-capabilities. **A widget never does more than the person using it**: it signs in with that person's OpenID token and
+A widget is a screen inside a Matrix client (Element Web and Desktop): Stroma's **Actions** widget (a screen per
+action), its "Tree" widget, and the screens of capabilities and received actions. **A widget never does more than the person using it**: it signs in with that person's OpenID token and
 calls Stroma's API like any client; Stroma checks every call again (the model, the Gate, approvals, the person's own
 device when the model asks for it). The widget only chooses what to show.
 
@@ -70,18 +70,33 @@ cookies. The widget SDK is served to any origin at `/_stroma/v0/widgets/sdk/inde
 
 The Tree widget is written on it (`widgets/tree/app.js` imports `../sdk/index.js`).
 
-## The Actions widget: the generic form (stroma-16)
+## The Actions widget: a screen per action (stroma-16, stroma-18)
 
 `widgets/action/`, served by the daemon at `/_stroma/v0/widgets/action/` (the API's origin, like the Tree), pinned in
-each command center: every action the person may launch (main, then expert; never the internal ones), and for each
-one a form **built from its input schema** (`form.js`): a choice is a list, a space is picked among those the person
-sees (the fields the action names as targets), a boolean a box, an object JSON, a **secret** a password field (sent to
-the API only, never in a message), a **package** a file (`POST /action-packages`, then its upload ID). Running it is
-`POST /actions/{name}`: done, held ("you will be told in Impulse") or the refusal with its reason; the command that does
-the same in the command center is shown under the form. `?action=<id>` opens one action. An action with its own widget
-(a received action, `widget` in its folder) shows that one instead, in the command center.
+each command center: **one app**, every action the person may launch (everyday ones, then expert ones; never the
+internal ones), each with **its own screen**. Design plan: [widgets/action/DESIGN.md](../widgets/action/DESIGN.md)
+(Stroma's own identity, the stained slide of the site).
 
-The same form exists as a thread of the command center for clients without widgets (Element X): see
+- **Every action of the socle has its screen** (Julien's decision 4): `actions/stroma/<id>/widget/screen.js`, declared
+  by `widget = "widget/screen.js"` in its `action.toml`, embedded in the binary and served at
+  `/_stroma/v0/widgets/action/screens/<id>.js`. A screen is a small ES module built with the app's kit
+  (`widgets/action/kit.js`): pick a **space in the tree** (depth as thin rules, a search that keeps the ancestors of a
+  match), pick a **person among the people of a space** (the read `space.people`, display names; or type a Matrix ID),
+  a role or a visibility as **buttons**, and a **recap plate** that says in plain words what will happen before the
+  button named by its verb (`Dupont Bakery and everything below it will move under Clients.`). Reads (`!tree`,
+  `!view`, `!people`, `!flows`, `!help`) show their answer at once; **Approve or reject** lists what waits for you
+  (`GET /approvals`) with Approve and Reject; the flows have Start and Stop.
+- An action **without a screen of its own** (one added as a package without `widget/`, a capability's) gets the
+  **generic form**, built from its input schema (`form.js`) with the same pieces: a choice is a set of buttons, a
+  space is picked in the tree, a secret is a password field (sent to the API only, never in a message), a package is a
+  file (`POST /action-packages`, then its upload ID).
+- Running is always `POST /actions/{name}`: done (the action's own sentence, the same as in the command center), held
+  ("… needs an approval from Lea. You will be told in Impulse.") or refused with Stroma's reason. The command that does
+  the same in the command center is shown under the button. `?action=<id>` opens one action.
+- A received action with its own widget (`widget` in its folder) shows that one, from the widgets' origin, in the
+  command center (below).
+
+The same forms exist as threads of the command center for clients without widgets (Element X): see
 [requests](requests.md).
 
 ## Confirmation from the person's device

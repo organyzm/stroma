@@ -76,6 +76,10 @@ export interface CallContext<I> {
 
 export interface ActionDef<D = InputDecl | undefined> {
   summary?: string;
+  /** Its name for people, in Stroma's messages and widgets: `Send an e-mail`. */
+  label?: string;
+  /** What Stroma says once it is done, `{field}` told in words: `An e-mail went to {to}.` */
+  done?: string;
   /** The permission asked on the space the call names (default in Stroma: `contribute`). */
   requires?: string;
   approval?: ApprovalDecl;
@@ -153,6 +157,8 @@ export function manifest(cap: CapabilityDef): string {
   for (const [name, a] of Object.entries(cap.actions)) {
     actions[name] = {
       summary: a.summary,
+      label: a.label,
+      done: a.done,
       requires: a.requires,
       approval: a.approval && { by: a.approval.by, when: a.approval.when, flow: a.approval.flow, params: a.approval.params },
       kinds: a.kinds,

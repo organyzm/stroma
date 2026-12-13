@@ -66,6 +66,12 @@
             },
             "type": "array"
           },
+          "done": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "executor": {
             "enum": [
               "builtin",
@@ -85,6 +91,12 @@
           },
           "journal": {
             "type": "boolean"
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "mutates": {
             "type": "boolean"

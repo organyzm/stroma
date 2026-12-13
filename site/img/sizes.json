@@ -65,7 +65,18 @@
   ],
   "cropped": false
  },
- "form-widget": {
+ "screen-create": {
+  "part": [
+   1600,
+   1000
+  ],
+  "full": [
+   1600,
+   1000
+  ],
+  "cropped": false
+ },
+ "screen-grant": {
   "part": [
    1600,
    1000
@@ -197,16 +208,27 @@
   ],
   "cropped": false
  },
- "moves-command": {
+ "screen-move": {
   "part": [
-   1060,
-   440
+   1600,
+   1000
   ],
   "full": [
    1600,
    1000
   ],
-  "cropped": true
+  "cropped": false
+ },
+ "screen-move-done": {
+  "part": [
+   1600,
+   1000
+  ],
+  "full": [
+   1600,
+   1000
+  ],
+  "cropped": false
  },
  "moves-after-lea": {
   "part": [
@@ -242,6 +264,28 @@
   "cropped": true
  },
  "moves-after-dupont": {
+  "part": [
+   1600,
+   1000
+  ],
+  "full": [
+   1600,
+   1000
+  ],
+  "cropped": false
+ },
+ "flows-command": {
+  "part": [
+   1600,
+   1000
+  ],
+  "full": [
+   1600,
+   1000
+  ],
+  "cropped": false
+ },
+ "people-command": {
   "part": [
    1600,
    1000
@@ -340,17 +384,6 @@
   ],
   "cropped": false
  },
- "setup-kinds-poll": {
-  "part": [
-   1600,
-   1000
-  ],
-  "full": [
-   1600,
-   1000
-  ],
-  "cropped": false
- },
  "setup-approval-asked": {
   "part": [
    1600,
@@ -385,6 +418,17 @@
   "cropped": false
  },
  "setup-approved-tom": {
+  "part": [
+   1600,
+   1000
+  ],
+  "full": [
+   1600,
+   1000
+  ],
+  "cropped": false
+ },
+ "setup-kinds-poll": {
   "part": [
    1600,
    1000

@@ -90,7 +90,7 @@ as tom delegate @stroma_agent_claude:acme.test $REDESIGN quotes.draft space.crea
 ```json
 {
   "code": "denied",
-  "error": "denied: delegation.grant only runs from a checked device: send it in your encrypted command room with Stroma (!secure)",
+  "error": "denied: delegation.grant only runs from a checked device: send it from your command center with Stroma",
   "status": "denied"
 }
 ```
@@ -130,13 +130,13 @@ as tom delegate @stroma_agent_claude:acme.test $REDESIGN quotes.draft space.crea
 The grant is now held for Tom's confirmation from his device:
 
 ```json
-{ "status": "held", "call_id": "…", "reason": "…needs your own device: confirm it in your encrypted command room" }
+{ "status": "held", "call_id": "…", "reason": "needs your own device: confirm it in Impulse (answer its poll, or reply approve)" }
 ```
 
-Tom opens a direct message with `@stroma:acme.test` in Element and sends `!secure`: Stroma's device opens his
-encrypted command room. He verifies Stroma once (Verify on the member Stroma: the emojis also show on
-`http://127.0.0.1:8009/_stroma/verify`, signed in with the code in `secrets/verify_code`, user `stroma`), then replies
-`approve` to Stroma's message asking him to confirm. Or his own client sends the grant directly from his device:
+Tom finds his command center and his Impulse room in Element (Stroma's device opened them when he got his role). He
+verifies Stroma once (Verify on the member Stroma: the emojis also show on
+`http://127.0.0.1:8009/_stroma/verify`, signed in with the code in `secrets/verify_code`, user `stroma`), then answers
+the poll (or replies `approve`) under Stroma's message in Impulse: *Confirm from this device: Let an agent act for you…*. Or his own client sends the grant directly from his device:
 
 ```ts
 import { commandRoom, fromMatrixJs } from "@matrix-stroma/sdk";

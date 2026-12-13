@@ -502,6 +502,12 @@ async fn serve(config: Config) -> std::io::Result<()> {
     {
         t.abort();
     }
+    // A room being created is still attached (its task outlives the
+    // projection's), else a replay would create it twice; well within a
+    // container's stop timeout.
+    if !stroma_matrix::projection::hydrate::settle(std::time::Duration::from_secs(5)).await {
+        tracing::warn!("stopped while a room was still being created");
+    }
     tracing::info!("stopped");
     Ok(())
 }

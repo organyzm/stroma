@@ -55,6 +55,12 @@ pub struct ActionDescriptor {
     /// Other words for it.
     #[serde(default)]
     pub aliases: Vec<String>,
+    /// Its name for people (`Move a space`), in messages and widgets.
+    #[serde(default)]
+    pub label: Option<String>,
+    /// What Stroma says once it is done (`{node} moved under {to}.`).
+    #[serde(default)]
+    pub done: Option<String>,
     /// Former names, still accepted (`capability.enable` for `action.enable`).
     #[serde(default)]
     pub former_ids: Vec<String>,
@@ -117,6 +123,10 @@ pub(crate) struct SchemaMeta {
     pub command: Option<String>,
     #[serde(default)]
     pub aliases: Vec<String>,
+    #[serde(default)]
+    pub label: Option<String>,
+    #[serde(default)]
+    pub done: Option<String>,
     #[serde(default)]
     pub former_ids: Vec<String>,
     #[serde(default)]

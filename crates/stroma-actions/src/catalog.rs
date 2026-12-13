@@ -277,6 +277,8 @@ impl Catalog {
             private_output,
             command: meta.command,
             aliases: meta.aliases,
+            label: meta.label,
+            done: meta.done,
             former_ids: meta.former_ids,
             category: meta.category.unwrap_or_default(),
             journal,

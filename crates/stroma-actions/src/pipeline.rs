@@ -198,6 +198,7 @@ pub struct PipelineBuilder {
     access: Option<Arc<dyn Access>>,
     clock: Arc<dyn Clock>,
     decision_identity: IdentityTrust,
+    names: Option<Arc<dyn crate::Names>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -241,6 +242,12 @@ impl PipelineBuilder {
         self
     }
 
+    /// People's display names for the reads (`space.people`, stroma-18).
+    pub fn names(mut self, n: Arc<dyn crate::Names>) -> Self {
+        self.names = Some(n);
+        self
+    }
+
     pub fn clock(mut self, c: Arc<dyn Clock>) -> Self {
         self.clock = c;
         self
@@ -261,11 +268,13 @@ impl PipelineBuilder {
         let mut executors = self.executors;
         executors.insert(
             ExecutorRef(READS_EXECUTOR.to_owned()),
-            Arc::new(ReadExecutor::new(
-                self.store.clone(),
-                catalog.clone(),
-                self.access.clone(),
-            )),
+            Arc::new({
+                let r = ReadExecutor::new(self.store.clone(), catalog.clone(), self.access.clone());
+                match &self.names {
+                    Some(n) => r.with_names(n.clone()),
+                    None => r,
+                }
+            }),
         );
         for d in catalog.list() {
             if d.executor.0 != CORE_EXECUTOR
@@ -330,6 +339,7 @@ impl Pipeline {
             access: None,
             clock: Arc::new(SystemClock),
             decision_identity: IdentityTrust::Verified,
+            names: None,
         }
     }
 
