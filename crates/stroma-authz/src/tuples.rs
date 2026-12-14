@@ -47,6 +47,16 @@ impl Authz {
                     }
                     // an import writes the file's roles and nothing else: its operator is no creator
                     ChangeEvent::NodeCreated { .. } if item.change.imported => continue,
+                    // A barrier (`inherit: false`) keeps an owner like a root: its creator.
+                    ChangeEvent::NodeCreated { node } if self.engine.is_barrier(&node.kind) => {
+                        node.key.clone()
+                    }
+                    // A node that becomes a barrier: who made it one runs it, when nobody does.
+                    ChangeEvent::KindChanged { key, from, to }
+                        if self.engine.is_barrier(to) && !self.engine.is_barrier(from) =>
+                    {
+                        key.clone()
+                    }
                     ChangeEvent::NodeCreated { node } => {
                         let role = self.engine.kind_def(&node.kind).and_then(|d| d.creator);
                         if let (Some(role), Some(actor)) = (role, &item.change.actor)
@@ -110,6 +120,7 @@ impl Authz {
             call_id,
             journal: None,
             only_if_none: false,
+            ..Default::default()
         };
         match self.store().write(&w, &ctx).await {
             Ok(c) => {
@@ -149,6 +160,7 @@ impl Authz {
             call_id,
             journal: None,
             only_if_none: false,
+            ..Default::default()
         };
         match self.store().write(&w, &ctx).await {
             Ok(c) => {
@@ -233,9 +245,14 @@ impl Authz {
                     dirty.extend(gained.iter().cloned());
                     dirty.extend(lost.iter().cloned());
                 }
-                // `from_parents` of the kind: its `shared_by` tuples.
-                ChangeEvent::KindChanged { key, .. } => {
+                // `from_parents` of the kind: its `shared_by` tuples; `inherit`: what reaches
+                // it and below it, and the insiders of the roots above it.
+                ChangeEvent::KindChanged { key, from, to } => {
                     dirty.insert(key.clone());
+                    if self.engine.is_barrier(from) != self.engine.is_barrier(to) {
+                        dirty.extend(self.engine.subtree(key).await?);
+                        dirty.extend(self.engine.ancestors_all(key).await?);
+                    }
                 }
                 _ => {}
             }

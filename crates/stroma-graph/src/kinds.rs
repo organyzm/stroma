@@ -120,6 +120,20 @@ pub struct KindDef {
     /// one away (`space.add_parent`, `space.remove_parent`; default: the model's).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub link: Option<String>,
+    /// Roles and rights held above reach a node of this kind (default true).
+    /// `false`: a **barrier**: on such a node, and so below it, no role given
+    /// above it holds, nor any right drawn from them, nor the visibility of the
+    /// spaces above; the node is worth only the roles given on it and below it
+    /// (a person's own space under an organisation, a private space between a
+    /// few people). Its roles do not make anyone a member of the roots above it;
+    /// it keeps an owner like a root.
+    #[serde(default = "yes", skip_serializing_if = "is_true")]
+    pub inherit: bool,
+    /// At most one node of this kind per person directly under a parent (the
+    /// person: whoever holds owner given on it; default false), e.g. a
+    /// person's own space in each organisation.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub one_per_person: bool,
 }
 
 /// Level needed to redact in a room Stroma created, unless the kind says otherwise.
@@ -140,6 +154,11 @@ fn is_false(b: &bool) -> bool {
 impl KindDef {
     pub fn encrypted(&self) -> bool {
         self.encrypted.unwrap_or(self.room == RoomType::Room)
+    }
+
+    /// A barrier (`inherit: false`): nothing held above it holds on it.
+    pub fn barrier(&self) -> bool {
+        !self.inherit
     }
 
     /// The `redact` level of the rooms of this kind.
@@ -351,6 +370,23 @@ mod tests {
             KindSet::from_yaml("name: t\nversion: 1\nkinds:\n  a: {room: room, hydrate: always, root: true, share_below: true}\n")
                 .is_err()
         );
+    }
+
+    #[test]
+    fn inherit_and_one_per_person() {
+        let s = KindSet::from_yaml(
+            "name: t\nversion: 1\nkinds:\n  org: {room: space, hydrate: always, root: true, children: [me]}\n  me: {room: space, hydrate: always, children: [], inherit: false, one_per_person: true, share: false, share_below: true}\n",
+        )
+        .unwrap();
+        let org = s.get(&k("org")).unwrap();
+        let me = s.get(&k("me")).unwrap();
+        assert!(org.inherit && !org.barrier() && !org.one_per_person);
+        assert!(!me.inherit && me.barrier() && me.one_per_person && !me.root);
+        let v = serde_json::to_value(&s).unwrap();
+        assert!(v["kinds"]["org"].get("inherit").is_none());
+        assert_eq!(v["kinds"]["me"]["inherit"], false);
+        assert_eq!(v["kinds"]["me"]["one_per_person"], true);
+        assert_eq!(KindSet::from_json(v).unwrap(), s);
     }
 
     #[test]

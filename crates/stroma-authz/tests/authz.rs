@@ -8,7 +8,7 @@ mod common;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use common::{Stores, act, create, user};
+use common::{Stores, act, act_in, create, user};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use stroma_actions::{
@@ -52,14 +52,61 @@ struct ModelTests {
     #[serde(default)]
     visibility: BTreeMap<String, Visibility>,
     checks: Vec<Check>,
+    /// The kind of each node, when the model has its kinds (`kinds:` of `model_yaml`).
+    #[serde(default)]
+    kinds: BTreeMap<String, String>,
+    /// Then: people removed (`member.remove`, through the write path) and what holds after.
+    #[serde(default)]
+    then: Option<Then>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Removal {
+    node: String,
+    user: String,
+    by: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct Then {
+    remove: Vec<Removal>,
+    checks: Vec<Check>,
 }
 
 const TESTS: &str = include_str!("../../../models/default.tests.yaml");
 /// A model whose member and guest hold on their node only (`scope: here`).
 const SCOPED_TESTS: &str = include_str!("../../../models/scoped.tests.yaml");
+/// Barriers (`inherit: false`, stroma-19): a person's own space and private spaces under an organisation.
+const BARRIER_TESTS: &str = include_str!("../../../models/barrier.tests.yaml");
 
 /// Builds the tree of the test file; returns the keys by name.
-async fn build(s: &mut Stores, t: &ModelTests) -> BTreeMap<String, NodeKey> {
+/// Creates a node of the test tree, of its kind (`kinds:`, else `n`).
+async fn create_node(
+    s: &mut Stores,
+    t: &ModelTests,
+    kinds: &stroma_graph::KindSet,
+    name: &str,
+    parent: Option<&NodeKey>,
+) -> NodeKey {
+    let kind = t.kinds.get(name).cloned().unwrap_or_else(|| "n".to_owned());
+    assert!(
+        kinds
+            .get(&stroma_graph::KindName::parse(&kind).unwrap())
+            .is_some(),
+        "no kind {kind} for {name} (kinds:)"
+    );
+    let mut input = json!({ "name": name, "kind": kind });
+    if let Some(p) = parent {
+        input["parent"] = json!(p.to_string());
+    }
+    act_in(s, kinds, "@builder:acme.example", "space.create", input).await
+}
+
+async fn build(
+    s: &mut Stores,
+    t: &ModelTests,
+    kinds: &stroma_graph::KindSet,
+) -> BTreeMap<String, NodeKey> {
     let mut keys: BTreeMap<String, NodeKey> = BTreeMap::new();
     let mut left: Vec<(&String, &Option<String>)> = t.tree.iter().collect();
     while !left.is_empty() {
@@ -68,12 +115,12 @@ async fn build(s: &mut Stores, t: &ModelTests) -> BTreeMap<String, NodeKey> {
         for (name, parent) in left {
             match parent {
                 None => {
-                    let k = create(s, "@builder:acme.example", name, None).await;
+                    let k = create_node(s, t, kinds, name, None).await;
                     keys.insert(name.clone(), k);
                 }
                 Some(p) => match keys.get(p).cloned() {
                     Some(pk) => {
-                        let k = create(s, "@builder:acme.example", name, Some(&pk)).await;
+                        let k = create_node(s, t, kinds, name, Some(&pk)).await;
                         keys.insert(name.clone(), k);
                     }
                     None => next.push((name, parent)),
@@ -84,8 +131,9 @@ async fn build(s: &mut Stores, t: &ModelTests) -> BTreeMap<String, NodeKey> {
         left = next;
     }
     for (child, parent) in &t.second_parents {
-        act(
+        act_in(
             s,
+            kinds,
             "@builder:acme.example",
             "space.add_parent",
             json!({ "node": keys[child].to_string(), "parent": keys[parent].to_string() }),
@@ -156,47 +204,37 @@ async fn model_tests_of(mut s: Stores, fga: Option<stroma_authz::Fga>, text: &st
         None => Model::default_model(),
     };
     assert_eq!(t.model, model.name);
-    let keys = build(&mut s, &t).await;
+    let kinds = model.kinds.clone().unwrap_or_else(common::kinds);
+    let keys = build(&mut s, &t, &kinds).await;
     let a = authz_with(&s, model, fga.clone(), None);
     a.start().await.unwrap();
-    for c in &t.checks {
-        let ex = a
-            .engine
-            .explain(&user(&c.user), &c.permission, &keys[&c.node])
+    checks(&a, fga.as_ref(), &keys, &t.checks).await;
+    if let Some(then) = &t.then {
+        // Through the write path, as the people would.
+        let p = pipeline_in(&a, &s, kinds.clone());
+        for r in &then.remove {
+            let out = call(
+                &p,
+                &r.by,
+                "member.remove",
+                json!({ "node": keys[&r.node].to_string(), "user": r.user }),
+            )
             .await
-            .unwrap();
-        assert_eq!(
-            ex.allowed, c.allowed,
-            "postgres facts: {c:?}: {}",
-            ex.reason
-        );
+            .unwrap_or_else(|e| panic!("member.remove {r:?}: {e}"));
+            assert_eq!(out["changed"], true, "{out}");
+        }
+        checks(&a, fga.as_ref(), &keys, &then.checks).await;
     }
     let Some(fga) = fga else {
         return;
     };
-    while a.tuples_once(500).await.unwrap() > 0 {}
-    assert!(!a.lagging().await.unwrap());
-    for c in &t.checks {
-        let got = fga
-            .check(
-                &user_object(&user(&c.user)),
-                &c.permission,
-                &node_object(&keys[&c.node]),
-            )
-            .await
-            .unwrap();
-        assert_eq!(got, c.allowed, "openfga: {c:?}");
-        assert_eq!(
-            a.allowed(&user(&c.user), &c.permission, &keys[&c.node])
-                .await
-                .unwrap(),
-            c.allowed
-        );
-    }
     // Rebuild and comparison: nothing differs.
     let r = a.compare(false).await.unwrap();
     assert_eq!(r.differences(), 0, "{r:?}");
     assert!(r.expected > 0);
+    if !keys.contains_key("dupont") || !keys.contains_key("ops") {
+        return;
+    }
     // A move written by difference, then compared again.
     act(
         &mut s,
@@ -263,6 +301,19 @@ async fn scoped_model_tests_in_memory() {
 }
 
 #[tokio::test]
+async fn barrier_model_tests_in_memory() {
+    model_tests_of(common::mem(), None, BARRIER_TESTS).await;
+}
+
+#[tokio::test]
+async fn barrier_model_tests_on_postgres_and_openfga() {
+    let Some(s) = common::pg().await else {
+        return;
+    };
+    model_tests_of(s, common::fga().await, BARRIER_TESTS).await;
+}
+
+#[tokio::test]
 async fn scoped_model_tests_on_postgres_and_openfga() {
     let Some(s) = common::pg().await else {
         return;
@@ -270,22 +321,65 @@ async fn scoped_model_tests_on_postgres_and_openfga() {
     model_tests_of(s, common::fga().await, SCOPED_TESTS).await;
 }
 
+/// The checks of a test file: over Postgres facts, then (with OpenFGA) in OpenFGA once the tuples are written.
+async fn checks(
+    a: &Authz,
+    fga: Option<&stroma_authz::Fga>,
+    keys: &BTreeMap<String, NodeKey>,
+    checks: &[Check],
+) {
+    for c in checks {
+        let ex = a
+            .engine
+            .explain(&user(&c.user), &c.permission, &keys[&c.node])
+            .await
+            .unwrap();
+        assert_eq!(
+            ex.allowed, c.allowed,
+            "postgres facts: {c:?}: {}",
+            ex.reason
+        );
+    }
+    let Some(fga) = fga else {
+        return;
+    };
+    while a.tuples_once(500).await.unwrap() > 0 {}
+    assert!(!a.lagging().await.unwrap());
+    for c in checks {
+        let got = fga
+            .check(
+                &user_object(&user(&c.user)),
+                &c.permission,
+                &node_object(&keys[&c.node]),
+            )
+            .await
+            .unwrap();
+        assert_eq!(got, c.allowed, "openfga: {c:?}");
+        assert_eq!(
+            a.allowed(&user(&c.user), &c.permission, &keys[&c.node])
+                .await
+                .unwrap(),
+            c.allowed
+        );
+    }
+}
+
 fn pipeline(a: &Arc<Authz>, s: &Stores) -> Pipeline {
+    pipeline_in(a, s, common::kinds())
+}
+
+fn pipeline_in(a: &Arc<Authz>, s: &Stores, kinds: stroma_graph::KindSet) -> Pipeline {
     let catalog = Catalog::builtin().unwrap();
     stroma_authz::executor::register(&catalog).unwrap();
-    Pipeline::builder(
-        catalog,
-        s.graph.clone(),
-        Arc::new(StaticKinds::new(common::kinds())),
-    )
-    .authorizer(a.clone())
-    .executor(
-        ExecutorRef(EXECUTOR.into()),
-        Arc::new(AuthzExecutor::new(a.clone())),
-    )
-    .impacts(a.clone())
-    .build()
-    .unwrap()
+    Pipeline::builder(catalog, s.graph.clone(), Arc::new(StaticKinds::new(kinds)))
+        .authorizer(a.clone())
+        .executor(
+            ExecutorRef(EXECUTOR.into()),
+            Arc::new(AuthzExecutor::new(a.clone())),
+        )
+        .impacts(a.clone())
+        .build()
+        .unwrap()
 }
 
 async fn call(p: &Pipeline, who: &str, action: &str, input: Value) -> Result<Value, String> {

@@ -556,6 +556,11 @@ export interface ActionInputs {
     /** A role the model opens to entries (joins:). */
     role: string;
   };
+  /** Take back every role a person holds in a space and below it, private spaces (inherit: false) included: someone who leaves the organisation keeps nothing in it. The last owner of an organisation stays. */
+  "member.remove": {
+    node: string;
+    user: string;
+  };
   /** Vouch for a person's identity: you checked their master key out of band (in person, by emojis with them); Stroma then trusts that key as verified. Only from your encrypted command room, with an identity Stroma verified. The key must be the one Stroma sees for them now. */
   "member.vouch": {
     node: string;

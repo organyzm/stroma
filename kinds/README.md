@@ -35,6 +35,18 @@ kinds:
                         # such kinds (default false): an action worked on by the people of each space it belongs to
     link: contribute    # the permission asked on a node of this kind to give it a parent or take one away
                         # (space.add_parent, space.remove_parent; default: the model's)
+    inherit: false      # a barrier (default true): nothing held above it holds on it or below it (roles, rights,
+                        # visibility); it keeps an owner like a root, its people are not members of the roots above
+    one_per_person: true # at most one node of this kind per person (who holds owner on it) under a parent (default false)
+```
+
+A person's own space in each organisation, and private spaces between a few people below it:
+
+```yaml
+    organization: {room: space, hydrate: always, root: true, children: [team, myspace]}
+    myspace: {room: space, hydrate: always, children: [private, task], inherit: false, one_per_person: true,
+              share: false, share_below: true, move: false}
+    private: {room: space, hydrate: always, children: [task], inherit: false}
 ```
 
 Rules enforced by `stroma-graph` on every write: a node is created only under a parent whose kind
@@ -52,7 +64,10 @@ already has, and only for capabilities the daemon is configured with. `share: fa
 (`role.grant` to someone else, `member.invite`, `member.join`, `space.set_visibility` other than private, on the node
 or below it; on the node only with `share_below`). `from_parents` is evaluated by stroma-authz (Postgres and OpenFGA:
 `node:N#shared_by@node:P` for each parent `P` of such a node, docs/authz.md); `link` by its Authorizer, like `create`. A node of a kind `share: false` placed under a space that is already open stays as open as that space
-(visibility is inherited): use it for roots.
+(visibility is inherited), unless its kind is also `inherit: false`: a barrier takes nothing from above, visibility
+included, so a person's own space may sit under her organisation (docs/authz.md, Barriers). `inherit` is evaluated by
+stroma-authz (Postgres, OpenFGA tuples, rooms, the tree one reads; the store keeps a barrier's last owner);
+`one_per_person` by its Authorizer (`space.create`, `space.adopt`, `space.move`, `space.add_parent`).
 
 `encrypted` is designed for and not tested yet. The tree itself lives in state events, which are
 never encrypted, so it works in encrypted rooms too. The shipped sets keep rooms unencrypted in v0.

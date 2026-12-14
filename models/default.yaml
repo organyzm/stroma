@@ -66,6 +66,8 @@ actions:
   member.join: {node: view}
   role.grant: {node: grant}
   role.revoke: {node: manage}
+  # Every role of a person here and below, private spaces (inherit: false) included: leaving an organisation.
+  member.remove: {node: manage}
   # Reading is an action too (stroma-15): not journaled when it goes through.
   space.view: {node: view}
   space.list: {node: view}

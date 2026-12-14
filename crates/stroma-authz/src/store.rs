@@ -15,7 +15,7 @@ use std::fmt;
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use stroma_graph::ports::store::{JournalEntry, StoreError};
-use stroma_graph::{NodeKey, UserId};
+use stroma_graph::{KindName, NodeKey, UserId};
 
 use crate::model::Visibility;
 use crate::tuple::Tuple;
@@ -113,6 +113,12 @@ impl Write {
 /// Who writes, for the log.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct WriteCtx {
+    /// The kinds of `inherit: false` (barriers), whose nodes keep an owner like
+    /// roots; filled by the store from [`AuthzStore::set_barrier_kinds`] when empty.
+    pub barrier_kinds: BTreeSet<KindName>,
+    /// A removal from a space and below it (`member.remove`): a barrier below
+    /// may lose its last owner (it stays, nobody's, until `stroma owner`).
+    pub orphan_barrier: bool,
     pub by: Option<UserId>,
     pub call_id: Option<String>,
     /// Written in the same transaction (status done), when the write is an action call.
@@ -124,9 +130,9 @@ pub struct WriteCtx {
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum AuthzError {
-    /// Decision 4: the last owner of a root cannot be removed.
+    /// Decision 4: the last owner of a root (or of a barrier, `inherit: false`) cannot be removed.
     #[error(
-        "{user} is the last owner of {node}: every root keeps an owner (give the role to someone else first)"
+        "{user} is the last owner of {node}: every root (and every barrier, inherit: false) keeps an owner (give the role to someone else first)"
     )]
     LastOwner { node: String, user: String },
     #[error("not found: {0}")]
@@ -170,6 +176,9 @@ pub trait AuthzStore: Send + Sync + fmt::Debug {
     async fn mirror_apply(&self, add: &[Tuple], remove: &[Tuple]) -> Result<(), AuthzError>;
     /// Replaces the whole mirror (after a full rebuild).
     async fn mirror_replace(&self, all: &BTreeSet<Tuple>) -> Result<(), AuthzError>;
+
+    /// The kinds whose nodes are barriers (`inherit: false`): they keep an owner like roots.
+    fn set_barrier_kinds(&self, _kinds: BTreeSet<KindName>) {}
 
     async fn meta_get(&self, key: &str) -> Result<Option<serde_json::Value>, AuthzError>;
     async fn meta_set(&self, key: &str, value: &serde_json::Value) -> Result<(), AuthzError>;

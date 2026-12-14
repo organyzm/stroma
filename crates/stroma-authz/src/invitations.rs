@@ -824,6 +824,7 @@ impl InvitationsExecutor {
                 call_id: Some(call.call_id.clone()),
                 journal: Some(entry),
                 only_if_none: false,
+                ..Default::default()
             };
             match self.authz.store().write(&w, &ctx).await {
                 Ok(change) => {

@@ -116,15 +116,25 @@ pub async fn fga() -> Option<stroma_authz::Fga> {
 
 /// Runs a space action as `actor`.
 pub async fn act(s: &mut Stores, actor: &str, name: &str, input: serde_json::Value) -> NodeKey {
+    act_in(s, &kinds(), actor, name, input).await
+}
+
+/// Runs a space action as `actor` against a kind set.
+pub async fn act_in(
+    s: &mut Stores,
+    kinds: &KindSet,
+    actor: &str,
+    name: &str,
+    input: serde_json::Value,
+) -> NodeKey {
     let action = SpaceAction::parse(name, &input).unwrap().unwrap();
-    let kinds = kinds();
     let actor = Actor::person(user(actor));
     let mut tx = s.graph.begin().await.unwrap();
     let mut ctx = ExecCtx {
         actor: &actor,
         call_id: Some("test"),
         now_ms: 0,
-        kinds: &kinds,
+        kinds,
         keys: &mut s.keys,
     };
     let done = execute(tx.as_mut(), &mut ctx, &action).await.unwrap();

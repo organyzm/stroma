@@ -235,6 +235,7 @@ pub fn owner(args: &[String]) -> ExitCode {
                     call_id: Some(call_id.clone()),
                     journal: Some(journal),
                     only_if_none: false,
+                    ..Default::default()
                 },
             )
             .await

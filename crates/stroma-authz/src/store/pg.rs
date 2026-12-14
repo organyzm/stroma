@@ -45,11 +45,15 @@ fn grant_of(row: (String, String, String)) -> Result<Grant, AuthzError> {
 #[derive(Debug, Clone)]
 pub struct PgAuthzStore {
     store: PgStore,
+    barriers: std::sync::Arc<std::sync::RwLock<std::collections::BTreeSet<stroma_graph::KindName>>>,
 }
 
 impl PgAuthzStore {
     pub fn new(store: PgStore) -> Self {
-        Self { store }
+        Self {
+            store,
+            barriers: std::sync::Arc::default(),
+        }
     }
 
     fn pool(&self) -> &PgPool {
@@ -99,8 +103,28 @@ impl AuthzStore for PgAuthzStore {
             .collect()
     }
 
+    fn set_barrier_kinds(&self, kinds: std::collections::BTreeSet<stroma_graph::KindName>) {
+        *self
+            .barriers
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = kinds;
+    }
+
     async fn write(&self, w: &Write, ctx: &WriteCtx) -> Result<Option<AuthzChange>, AuthzError> {
         let node = w.node();
+        let filled;
+        let ctx = if ctx.barrier_kinds.is_empty() {
+            let mut c = ctx.clone();
+            c.barrier_kinds = self
+                .barriers
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone();
+            filled = c;
+            &filled
+        } else {
+            ctx
+        };
         let mut last = AuthzError::Store(StoreError::Retry("not attempted".into()));
         for _ in 0..3 {
             let mut tx = self.store.begin_pg().await?;
@@ -286,7 +310,9 @@ pub async fn write_in(
     let Some(n) = tx.node(node).await? else {
         return Err(AuthzError::NotFound(format!("node {node}")));
     };
-    let is_root = n.parents.is_empty();
+    // A root, or a barrier (unless a removal from above leaves it without owner).
+    let is_root =
+        n.parents.is_empty() || (ctx.barrier_kinds.contains(&n.kind) && !ctx.orphan_barrier);
     let conn = tx.conn();
     let last_owner = |user: &UserId| AuthzError::LastOwner {
         node: n.id().to_string(),

@@ -5,6 +5,15 @@ may change formats, always with a migration and a note here.
 
 ## Unreleased
 
+- **Barriers: a kind that stops what is held above it** (stroma-19): `inherit: false` of a kind makes its nodes
+  worth only the roles given on them and below them — no role, right or visibility from above (an organisation's
+  owners see nothing of a person's own space under it), a barrier keeps an owner like a root, and its people are not
+  members of the organisation. Evaluated everywhere rights are (Postgres, OpenFGA tuples: `ancestor` stops at a
+  barrier, which gets its own `insider` tuples; rooms; the tree one reads; previews). **New action
+  `member.remove {node, user}`** (`!remove`, permission `manage`): every role of a person in a space and below it,
+  barriers included, to remove someone from an organisation. **`one_per_person: true`** of a kind: one node of it per
+  person under a parent (one own space per organisation). Model tests `models/barrier.tests.yaml`; AUTHZ series
+  H1-H6 on the bench (kinds `myspace` and `private` added to the bench's model).
 - **A screen per action, Stroma in plain words, the story for organisations** (stroma-18): the **Actions** widget
   becomes one app where every main and expert action of the socle has **its own screen**
   (`actions/stroma/<id>/widget/screen.js`, served at `/_stroma/v0/widgets/action/screens/<id>.js`): a space is picked

@@ -106,6 +106,7 @@ impl Authz {
                     call_id: Some("import-v0".into()),
                     journal: None,
                     only_if_none: false,
+                    ..Default::default()
                 };
                 if self.store().write(&w, &ctx).await?.is_some() {
                     given += 1;

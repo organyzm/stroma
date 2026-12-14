@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: Apache-2.0
+id = "member.remove"
+version = 1
+command = "remove"
+aliases = ["exclure"]
+category = "expert"
+label = "Remove a person from a space"
+done = "{user} no longer has a role in {node} or below it."
+widget = "widget/screen.js"
+summary = "Take back every role a person holds in a space and below it, private spaces (inherit: false) included: someone who leaves the organisation keeps nothing in it. The last owner of an organisation stays."
+executor = "builtin"
+mutates = true
+input = "input.schema.json"
+args = ["node", "user"]
+
+# The permission asked on each input field naming a space (the model may set another one).
+[targets]
+node = "manage"
