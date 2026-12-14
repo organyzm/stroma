@@ -79,6 +79,15 @@ class Plan:
         self.keys = {}     # name -> key
         self.refs = {}     # name -> ref as created (slug~key)
         self.owner_of_root = {}
+        # barriers (inherit: false of a kind, stroma-19): built, asked and given roles by their own owner, as a root
+        try:
+            kinds = ((yaml.safe_load(open(MODEL, encoding="utf-8")) or {}).get("kinds") or {}).get("kinds") or {}
+        except OSError:
+            kinds = {}
+        self.barrier_kinds = {k for k, d in kinds.items() if (d or {}).get("inherit") is False}
+
+    def barrier(self, name):
+        return (self.t.get("kinds") or {}).get(name) in self.barrier_kinds
 
     def person(self, user):
         local = bench_user(user)
@@ -87,7 +96,8 @@ class Plan:
         return self.people[local]
 
     def root_of(self, name):
-        while self.t["tree"].get(name):
+        """The root above a node, or the nearest barrier (itself included): who owns it sees all of it."""
+        while self.t["tree"].get(name) and not self.barrier(name):
             name = self.t["tree"][name]
         return name
 
@@ -102,12 +112,30 @@ class Plan:
         if missing:
             raise SystemExit("model.tests.yaml: no kind for %s" % missing)
         for r in t.get("roles", []):
-            if r["role"] == "owner" and t["tree"].get(r["node"]) is None and r["node"] not in self.owner_of_root:
+            if r["role"] == "owner" and (t["tree"].get(r["node"]) is None or self.barrier(r["node"])) \
+                    and r["node"] not in self.owner_of_root:
                 self.owner_of_root[r["node"]] = self.person(r["user"])
-        roots = [n for n, p in t["tree"].items() if p is None]
+        roots = [n for n, p in t["tree"].items() if p is None or self.barrier(n)]
         if any(r not in self.owner_of_root for r in roots):
-            raise SystemExit("model.tests.yaml: every root needs an owner among the roles")
-        left = list(t["tree"].items())
+            raise SystemExit("model.tests.yaml: every root and barrier needs an owner among the roles")
+        problems = []
+        self.confirmed_from_device = 0
+        # Outside the barriers first (built by the owners of the roots), with its roles and visibility; then the
+        # barriers and what lies below them, built by their own owners once these hold their roles above (a member of
+        # the organisation makes her own space there).
+        outside = [(n, p) for n, p in t["tree"].items() if not self.barrier(self.root_of(n)) or p is None]
+        inside = [(n, p) for n, p in t["tree"].items() if (n, p) not in outside]
+        for part in (outside, inside):
+            self.create(part, kinds)
+            self.give({n for n, _ in part}, problems)
+        for child, parent in (t.get("second_parents") or {}).items():
+            s, out = self.asker(child).call("space.add_parent", {"node": self.refs[child], "parent": self.refs[parent]})
+            if s != 200:
+                problems.append(("second parent", child, parent, s, out))
+        return problems
+
+    def create(self, part, kinds):
+        left = list(part)
         while left:
             nxt = []
             for name, parent in left:
@@ -121,15 +149,16 @@ class Plan:
             if len(nxt) == len(left):
                 raise SystemExit("model.tests.yaml: tree with unknown parents %s" % nxt)
             left = nxt
-        problems = []
-        for child, parent in (t.get("second_parents") or {}).items():
-            s, out = self.asker(child).call("space.add_parent", {"node": self.refs[child], "parent": self.refs[parent]})
-            if s != 200:
-                problems.append(("second parent", child, parent, s, out))
+
+    def give(self, names, problems):
+        """The roles and visibility of the nodes [names]."""
+        t = self.t
         # A model may keep roles or visibility for devices (device:): asked through the API, the call waits for the
         # asker's own device; the setup confirms it from there (devices.py), one client run per asker.
         held = {}
         for r in t.get("roles", []):
+            if r["node"] not in names:
+                continue
             who = self.person(r["user"])
             if r["role"] == "owner" and self.owner_of_root.get(r["node"]) is who:
                 continue
@@ -140,13 +169,14 @@ class Plan:
             elif s != 200:
                 problems.append(("role", r, s, out))
         for name, vis in (t.get("visibility") or {}).items():
+            if name not in names:
+                continue
             asker = self.asker(name)
             s, out = asker.call("space.set_visibility", {"node": self.refs[name], "visibility": vis})
             if devices.held_for_device(s, out):
                 held.setdefault(asker, []).append((devices.held_for_device(s, out), ("visibility", name, vis)))
             elif s != 200:
                 problems.append(("visibility", name, vis, s, out))
-        self.confirmed_from_device = 0
         for asker, calls in held.items():
             answers = devices.decide(asker, [c for c, _ in calls])
             for c, what in calls:
@@ -154,7 +184,6 @@ class Plan:
                     self.confirmed_from_device += 1
                 else:
                     problems.append(what + ("not confirmed from %s's device" % asker.user, answers.get(c)))
-        return problems
 
     def value(self, v):
         if isinstance(v, str) and v.startswith("$") and v[1:] in self.refs:
