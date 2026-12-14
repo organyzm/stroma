@@ -86,6 +86,7 @@ fn main() -> ExitCode {
         Some("rebuild") => ops::rebuild(&args[1..]),
         Some("import") => ops::import(&args[1..]),
         Some("owner") => ops::owner(&args[1..]),
+        Some("place") => ops::place(&args[1..]),
         Some("export") => transfer::export(&args[1..]),
         Some("transfer") => transfer::command(&args[1..]),
         Some("remote") => remote::command(&args[1..]),

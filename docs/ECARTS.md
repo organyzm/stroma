@@ -646,3 +646,10 @@ before any code. Each line: what changed, why, and where it is decided.
   its settings and its space account, never the spaces below nor a person's own accounts; the account is re-sealed
   for the other space's row. A copy onto a space where the same instance already lives replaces it. Not offered by a
   kind nor a flow; an agent waits like for `action.enable` when the model says so.
+
+## oz-stroma-22 (stroma place)
+
+- **`stroma place` is an operator command, not an action**: it moves a node of a kind `move: false` (Organyzm's own
+  spaces, roots before, now under their organisation) without asking the Authorizer; `one_per_person` and the model's
+  permissions are the list's to respect (Organyzm's migration tool builds it). Each entry is its own transaction: a
+  failure midway leaves the entries already placed placed; played again, they write nothing.
