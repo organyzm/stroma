@@ -208,7 +208,8 @@ async fn serve(config: Config) -> std::io::Result<()> {
             fga,
             Some(matrix.clone()),
         )
-        .with_kinds(kinds.clone()),
+        .with_kinds(kinds.clone())
+        .with_node_agent(config.agents.node_agent.clone()),
     );
     tracing::info!(model = %authz.model().name, openfga = authz.fga().is_some(), "authorization model loaded");
     // Remote nodes (stroma-13 part B): the routes the other Stroma calls, and the worker that asks remote parents.

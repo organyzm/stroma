@@ -378,7 +378,9 @@ impl Authz {
 
     /// `share: false` (a kind that is never shared, e.g. a person's own space):
     /// on such a node or below it, nobody else is given a role, invited or let in,
-    /// and its visibility stays private.
+    /// and its visibility stays private. Only the node's own agent (`[agents]
+    /// node_agent`, its account named after the node's key) may be given a role
+    /// on the node itself: the assistant of a person's own space.
     async fn share_refusal(&self, req: &AuthzRequest) -> Result<Option<String>, AuthzError> {
         let shares = match req.action.as_str() {
             ROLE_GRANT => {
@@ -401,6 +403,15 @@ impl Authz {
         else {
             return Ok(None);
         };
+        if req.action == ROLE_GRANT
+            && let (Some(own), Some(grantee)) = (
+                self.node_agent(&node),
+                req.input.get("user").and_then(Value::as_str),
+            )
+            && own.eq_ignore_ascii_case(grantee)
+        {
+            return Ok(None);
+        }
         Ok(self.engine.unshared(&node).await?.map(|n| {
             let place = if n.key == node {
                 format!("{} is", n.name)

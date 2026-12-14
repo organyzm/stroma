@@ -638,3 +638,12 @@ before any code. Each line: what changed, why, and where it is decided.
   spaces, roots before, now under their organisation) without asking the Authorizer; `one_per_person` and the model's
   permissions are the list's to respect (Organyzm's migration tool builds it). Each entry is its own transaction: a
   failure midway leaves the entries already placed placed; played again, they write nothing.
+
+## oz-stroma-22 B (a space never shared lets in its own agent)
+
+- **The own agent is named by the configuration, not by the model** (`[agents] node_agent`, a full Matrix ID with
+  `{key}`): the agent's server is the operator's to say (no server name in a model), and the account need not exist
+  nor be registered as an agent when it is given its role (Organyzm's Glia service makes the account at its
+  invitation). Only `role.grant` on the node itself is let through: `member.invite`/`member.join` and visibility stay
+  refused, and only the agent of the node granted on (a node below has its own). The match ignores ASCII case
+  (Organyzm writes the key in lower case). Default taken: a-trancher D249.

@@ -71,7 +71,9 @@ input: the fingerprint keeps it out of the invitation, not out of the journal (d
 **Spaces never shared** (`share: false` of a kind, oz-stroma-02b; with `share_below: true`, on the node only, oz-stroma-12:
 a person's own space, root of private spaces she may share): on such a node or below it, the Authorizer refuses
 `role.grant` to anyone but oneself, `member.invite`, `member.join` and `space.set_visibility` other than `private`
-("… is a personal (share: false): never shared …"). Its owner works there as anywhere.
+("… is a personal (share: false): never shared …"). Its owner works there as anywhere. One exception: the node's own
+agent, `[agents] node_agent` of the configuration with `{key}` for the node's key (e.g. `@glia-{key}:example.org`), may
+be given a role on that node by `role.grant` (an assistant in each person's own space; oz-stroma-22).
 
 **Who owns a root**: the person who creates it (or adopts it, or moves a node to the top level) becomes its
 owner when it has none (outbox subscriber `owners`, also run before each decision).

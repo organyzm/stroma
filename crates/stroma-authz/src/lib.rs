@@ -91,6 +91,10 @@ pub struct Authz {
     /// Wakes the tuples writer and the room worker after a role write.
     pub wake: Arc<Notify>,
     subscribed: std::sync::atomic::AtomicBool,
+    /// The account of a node's own agent, `{key}` standing for the node's key
+    /// (`[agents] node_agent`, e.g. `@glia-{key}:example.org`): given a role on
+    /// a node of a kind never shared (`share: false`) despite it.
+    node_agent: Option<String>,
 }
 
 impl Authz {
@@ -121,7 +125,22 @@ impl Authz {
             cache: Mutex::new(Cache::default()),
             wake: Arc::new(Notify::new()),
             subscribed: std::sync::atomic::AtomicBool::new(false),
+            node_agent: None,
         }
+    }
+
+    /// The account of each node's own agent (`{key}`: the node's key), let in a
+    /// node of a kind never shared (`share: false`) by a `role.grant`.
+    pub fn with_node_agent(mut self, template: Option<String>) -> Self {
+        self.node_agent = template;
+        self
+    }
+
+    /// The own agent of the node `key`, when the configuration names one.
+    pub fn node_agent(&self, key: &NodeKey) -> Option<String> {
+        self.node_agent
+            .as_ref()
+            .map(|t| t.replace("{key}", &key.to_string()))
     }
 
     /// The active kinds, when they are not the model's (`members:` of a kind).

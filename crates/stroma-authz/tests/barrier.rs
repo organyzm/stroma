@@ -316,3 +316,112 @@ async fn barriers_on_postgres() {
     };
     barriers(s).await;
 }
+
+/// A person's own space (`share: false`) lets in its own agent (`[agents] node_agent`, named after its key), and
+/// nobody else: not another space's agent, not a person; below it, nothing changes.
+async fn own_agent(s: Stores) {
+    let (_a, p) = setup(&s);
+    let a2 = Arc::new(
+        Authz::new(
+            Model::default_model(),
+            s.graph.clone(),
+            s.feed.clone(),
+            s.authz.clone(),
+            None,
+            None,
+        )
+        .with_kinds(Arc::new(StaticKinds::new(kinds())))
+        .with_node_agent(Some("@glia-{key}:acme.example".into())),
+    );
+    let catalog = Catalog::builtin().unwrap();
+    stroma_authz::executor::register(&catalog).unwrap();
+    let p2 = Pipeline::builder(
+        catalog,
+        s.graph.clone(),
+        Arc::new(StaticKinds::new(kinds())),
+    )
+    .authorizer(a2.clone())
+    .access(a2.clone())
+    .executor(
+        ExecutorRef(EXECUTOR.into()),
+        Arc::new(AuthzExecutor::new(a2.clone())),
+    )
+    .build()
+    .unwrap();
+    let acme = key(&call(
+        &p,
+        CARLA,
+        "space.create",
+        json!({"name": "Acme", "kind": "org"}),
+    )
+    .await
+    .unwrap());
+    grant(&s, &acme, ALICE, "member").await;
+    let mine = key(&call(
+        &p,
+        ALICE,
+        "space.create",
+        json!({"name": "My space", "kind": "personal", "parent": acme.to_string()}),
+    )
+    .await
+    .unwrap());
+    let web = key(&call(
+        &p,
+        CARLA,
+        "space.create",
+        json!({"name": "Web", "kind": "team", "parent": acme.to_string()}),
+    )
+    .await
+    .unwrap());
+    let own = format!("@glia-{mine}:acme.example");
+    let other = format!("@glia-{web}:acme.example");
+    let grant_on = |u: &str| json!({"node": mine.to_string(), "user": u, "role": "member"});
+    // Without node_agent, the agent is refused like anyone (share: false).
+    let e = call(&p, ALICE, "role.grant", grant_on(&own))
+        .await
+        .unwrap_err();
+    assert!(e.contains("share: false"), "{e}");
+    // Refused: another space's agent, a person, the agent on another server.
+    for u in [
+        other.as_str(),
+        BOB,
+        &format!("@glia-{mine}:partner.example"),
+    ] {
+        let e = call(&p2, ALICE, "role.grant", grant_on(u))
+            .await
+            .unwrap_err();
+        assert!(e.contains("share: false"), "{u}: {e}");
+    }
+    // Refused: the owner of the organisation, who holds nothing behind the barrier.
+    assert!(
+        call(&p2, CARLA, "role.grant", grant_on(&own))
+            .await
+            .is_err()
+    );
+    // Permitted: Alice gives her space's own agent a role there; it works there, sees nothing above.
+    call(&p2, ALICE, "role.grant", grant_on(&own))
+        .await
+        .unwrap();
+    assert!(can(&a2, &own, "contribute", &mine).await);
+    assert!(!can(&a2, &own, "view", &acme).await);
+    assert!(
+        a2.audience(&mine)
+            .await
+            .unwrap()
+            .members
+            .contains(&user(&own))
+    );
+}
+
+#[tokio::test]
+async fn own_agent_in_memory() {
+    own_agent(common::mem()).await;
+}
+
+#[tokio::test]
+async fn own_agent_on_postgres() {
+    let Some(s) = common::pg().await else {
+        return;
+    };
+    own_agent(s).await;
+}

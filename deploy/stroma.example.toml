@@ -105,6 +105,9 @@ owners = []
 # one (agent.register); people then delegate to them (delegation.grant, from their own device). See docs/mcp.md.
 [agents]
 users = []
+# Each node's own agent ({key}: the node's key), the only account given a role on a node of a kind never shared
+# (share: false, a person's own space): e.g. an assistant per space. Unset: nobody there but its people.
+# node_agent = "@assistant-{key}:example.org"
 
 # The MCP server on /_stroma/mcp (stroma-10), served when [api] public_url is set: AI agents sign in with their own
 # accounts (OAuth 2.1, PKCE) and act for the people who delegated to them. See docs/mcp.md.
