@@ -102,6 +102,16 @@ impl Authz {
         fga: Option<Fga>,
         matrix: Option<Arc<dyn MatrixApi>>,
     ) -> Self {
+        // The barriers (`inherit: false`) keep an owner like roots: the store checks it.
+        if let Some(k) = &model.kinds {
+            store.set_barrier_kinds(
+                k.kinds
+                    .iter()
+                    .filter(|(_, d)| d.barrier())
+                    .map(|(n, _)| n.clone())
+                    .collect(),
+            );
+        }
         Self {
             engine: Engine::new(Arc::new(model), graph, store),
             feed,
@@ -117,6 +127,9 @@ impl Authz {
     /// The active kinds, when they are not the model's (`members:` of a kind).
     pub fn with_kinds(mut self, kinds: Arc<dyn stroma_graph::ports::kinds::KindSource>) -> Self {
         self.engine.kinds = Some(kinds);
+        self.engine
+            .store
+            .set_barrier_kinds(self.engine.barrier_kinds());
         self
     }
 

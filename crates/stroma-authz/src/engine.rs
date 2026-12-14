@@ -11,7 +11,12 @@
 //!   visibility opens (`view`), when the node is public, or internal and the
 //!   person is an *insider* of one of its roots (has a role somewhere in that
 //!   root's tree, from any homeserver);
-//! - a node is as open as the most open of itself and its ancestors.
+//! - a node is as open as the most open of itself and its ancestors;
+//! - a **barrier** (a node of a kind `inherit: false`) stops all of it: no
+//!   role given above it holds on it or below it, nor the visibility of the
+//!   spaces above; it counts as a root (its people are its insiders, not the
+//!   insiders of the roots above it). A node with several parents still
+//!   inherits through the parents that are not behind a barrier.
 //!
 //! Also what the tuples of a node are ([`Engine::tuples_of`]).
 
@@ -22,7 +27,7 @@ use stroma_actions::{AccessError, Audience, Explanation};
 use stroma_graph::kinds::MembersPolicy;
 use stroma_graph::ports::kinds::KindSource;
 use stroma_graph::ports::store::{GraphStore, GraphTx, StoreError};
-use stroma_graph::{Node, NodeKey, UserId};
+use stroma_graph::{KindName, Node, NodeKey, UserId};
 
 use crate::compile::SHARED_BY;
 use crate::model::{Model, Visibility};
@@ -39,8 +44,13 @@ impl From<AuthzError> for AccessError {
 #[derive(Debug, Clone)]
 pub struct Path {
     pub node: Node,
-    /// Strict ancestors with their distance (1 = a parent), nearest first.
+    /// Strict ancestors whose roles reach the node (not past a barrier), with
+    /// their distance (1 = a parent), nearest first.
     pub above: Vec<(Node, usize)>,
+    /// Strict ancestors reached only through a barrier: their roles stop there.
+    pub beyond: Vec<(Node, usize)>,
+    /// The barriers met: the node itself, or ancestors of a kind `inherit: false`.
+    pub barriers: BTreeSet<NodeKey>,
 }
 
 impl Path {
@@ -51,10 +61,27 @@ impl Path {
         v
     }
 
+    /// The roots of the node for its rights: the roots above it and the
+    /// barriers it meets (a barrier counts as a root).
     pub fn roots(&self) -> BTreeSet<NodeKey> {
         let mut out: BTreeSet<NodeKey> = self
             .above
             .iter()
+            .filter(|(n, _)| n.parents.is_empty() || self.barriers.contains(&n.key))
+            .map(|(n, _)| n.key.clone())
+            .collect();
+        if self.node.parents.is_empty() || self.barriers.contains(&self.node.key) {
+            out.insert(self.node.key.clone());
+        }
+        out
+    }
+
+    /// The roots of the graph above the node (or the node), barriers or not.
+    pub fn top_roots(&self) -> BTreeSet<NodeKey> {
+        let mut out: BTreeSet<NodeKey> = self
+            .above
+            .iter()
+            .chain(self.beyond.iter())
             .filter(|(n, _)| n.parents.is_empty())
             .map(|(n, _)| n.key.clone())
             .collect();
@@ -62,6 +89,17 @@ impl Path {
             out.insert(self.node.key.clone());
         }
         out
+    }
+
+    /// The nearest barrier the node meets (itself, or above it), if any.
+    pub fn nearest_barrier(&self) -> Option<&Node> {
+        if self.barriers.contains(&self.node.key) {
+            return Some(&self.node);
+        }
+        self.above
+            .iter()
+            .find(|(n, _)| self.barriers.contains(&n.key))
+            .map(|(n, _)| n)
     }
 
     fn get(&self, key: &NodeKey) -> Option<(&Node, usize)> {
@@ -75,9 +113,19 @@ impl Path {
     }
 }
 
-/// Reads a node's path: the ancestors table for the set, a walk over the
-/// parents (only those) for distances.
+/// Reads a node's path, without barriers (every ancestor's roles reach it).
 pub async fn path(tx: &mut dyn GraphTx, key: &NodeKey) -> Result<Option<Path>, StoreError> {
+    path_in(tx, key, &BTreeSet::new()).await
+}
+
+/// Reads a node's path: the ancestors table for the set, a walk over the
+/// parents (only those) for distances; the ancestors past a node of one of
+/// `barrier_kinds` (`inherit: false`) go to [`Path::beyond`].
+pub async fn path_in(
+    tx: &mut dyn GraphTx,
+    key: &NodeKey,
+    barrier_kinds: &BTreeSet<KindName>,
+) -> Result<Option<Path>, StoreError> {
     let Some(node) = tx.node(key).await? else {
         return Ok(None);
     };
@@ -96,15 +144,76 @@ pub async fn path(tx: &mut dyn GraphTx, key: &NodeKey) -> Result<Option<Path>, S
             nodes.insert(k, n);
         }
     }
-    let mut above: Vec<(Node, usize)> = nodes
+    // The ancestors reached without crossing a barrier (a barrier is reached, not crossed).
+    let mut barriers: BTreeSet<NodeKey> = BTreeSet::new();
+    let mut reach: BTreeSet<NodeKey> = BTreeSet::new();
+    if barrier_kinds.contains(&node.kind) {
+        barriers.insert(node.key.clone());
+    } else {
+        let mut stack: Vec<NodeKey> = node.parents.clone();
+        while let Some(k) = stack.pop() {
+            let Some(n) = nodes.get(&k) else {
+                continue;
+            };
+            if !reach.insert(k.clone()) {
+                continue;
+            }
+            if barrier_kinds.contains(&n.kind) {
+                barriers.insert(k);
+            } else {
+                stack.extend(n.parents.iter().cloned());
+            }
+        }
+    }
+    let mut all: Vec<(Node, usize)> = nodes
         .into_iter()
         .map(|(k, n)| {
             let d = dist.get(&k).copied().unwrap_or(usize::MAX);
             (n, d)
         })
         .collect();
-    above.sort_by(|a, b| (a.1, &a.0.key).cmp(&(b.1, &b.0.key)));
-    Ok(Some(Path { node, above }))
+    all.sort_by(|a, b| (a.1, &a.0.key).cmp(&(b.1, &b.0.key)));
+    let (above, beyond) = all.into_iter().partition(|(n, _)| reach.contains(&n.key));
+    Ok(Some(Path {
+        node,
+        above,
+        beyond,
+        barriers,
+    }))
+}
+
+/// Every strict descendant of `key` that the roles given on `key` reach:
+/// not a node of one of `barrier_kinds`, nor what is reached only through one.
+/// One read (`nodes_below`) and a walk in memory.
+pub async fn descendants_in(
+    tx: &mut dyn GraphTx,
+    key: &NodeKey,
+    barrier_kinds: &BTreeSet<KindName>,
+) -> Result<Vec<NodeKey>, StoreError> {
+    if barrier_kinds.is_empty() {
+        return tx.descendants(key).await;
+    }
+    let below = tx.nodes_below(key).await?;
+    if !below.iter().any(|n| barrier_kinds.contains(&n.kind)) {
+        return Ok(below.into_iter().map(|n| n.key).collect());
+    }
+    let mut kids: HashMap<&NodeKey, Vec<&Node>> = HashMap::new();
+    for n in &below {
+        for p in &n.parents {
+            kids.entry(p).or_default().push(n);
+        }
+    }
+    let mut out: BTreeSet<NodeKey> = BTreeSet::new();
+    let mut stack: Vec<&NodeKey> = vec![key];
+    while let Some(k) = stack.pop() {
+        for c in kids.get(k).into_iter().flatten() {
+            if c.key == *key || barrier_kinds.contains(&c.kind) || !out.insert(c.key.clone()) {
+                continue;
+            }
+            stack.push(&c.key);
+        }
+    }
+    Ok(out.into_iter().collect())
 }
 
 /// The model over the facts.
@@ -156,9 +265,31 @@ impl Engine {
         def.unwrap_or_default()
     }
 
+    /// The kinds of `inherit: false` (barriers) in the active kind set.
+    pub fn barrier_kinds(&self) -> BTreeSet<KindName> {
+        let pick = |set: &stroma_graph::KindSet| -> BTreeSet<KindName> {
+            set.kinds
+                .iter()
+                .filter(|(_, d)| d.barrier())
+                .map(|(k, _)| k.clone())
+                .collect()
+        };
+        match &self.kinds {
+            Some(k) => pick(&k.kind_set()),
+            None => self.model.kinds.as_ref().map(pick).unwrap_or_default(),
+        }
+    }
+
+    /// Whether a node of this kind is a barrier (`inherit: false`).
+    pub fn is_barrier(&self, kind: &KindName) -> bool {
+        self.kind_def(kind).is_some_and(|d| d.barrier())
+    }
+
+    /// The path of a node for its rights (barriers apply).
     pub async fn path(&self, key: &NodeKey) -> Result<Option<Path>, AuthzError> {
+        let barriers = self.barrier_kinds();
         let mut tx = self.graph.begin().await?;
-        let p = path(tx.as_mut(), key).await?;
+        let p = path_in(tx.as_mut(), key, &barriers).await?;
         tx.rollback().await?;
         Ok(p)
     }
@@ -171,6 +302,8 @@ impl Engine {
         let here = p.node.key.clone();
         let mut chain = vec![p.node];
         chain.extend(p.above.into_iter().map(|(n, _)| n));
+        // `share: false` above a barrier still holds: never shared is about the content.
+        chain.extend(p.beyond.into_iter().map(|(n, _)| n));
         // `share_below`: the node itself is never shared, the spaces below it may be.
         Ok(chain.into_iter().find(|n| {
             self.kind_def(&n.kind)
@@ -190,7 +323,8 @@ impl Engine {
         let mut out = BTreeSet::new();
         let mut stack = vec![&p.node];
         while let Some(n) = stack.pop() {
-            if !self.from_parents(&n.kind) {
+            // A barrier takes nothing from its parents, `from_parents` or not.
+            if !self.from_parents(&n.kind) || p.barriers.contains(&n.key) {
                 continue;
             }
             for parent in &n.parents {
@@ -231,10 +365,11 @@ impl Engine {
     /// The roots `user` is an insider of (has a role at or below).
     async fn insider_roots(&self, user: &UserId) -> Result<BTreeSet<NodeKey>, AuthzError> {
         let grants = self.store.grants_of(user).await?;
+        let barriers = self.barrier_kinds();
         let mut out = BTreeSet::new();
         let mut tx = self.graph.begin().await?;
         for g in grants {
-            if let Some(p) = path(tx.as_mut(), &g.node).await? {
+            if let Some(p) = path_in(tx.as_mut(), &g.node, &barriers).await? {
                 out.extend(p.roots());
             }
         }
@@ -329,6 +464,43 @@ impl Engine {
             }
         }
         let need = self.model.describe_need(permission);
+        // Nothing held on the way, but a role above a barrier: the barrier says no.
+        if grants.is_empty()
+            && let Some(b) = p.nearest_barrier()
+            && !p.beyond.is_empty()
+        {
+            let keys: Vec<NodeKey> = p.beyond.iter().map(|(n, _)| n.key.clone()).collect();
+            let cut = self.store.grants_on(&keys).await?;
+            if let Some((g, n, d)) = cut
+                .iter()
+                .filter(|g| g.user == *user)
+                .filter_map(|g| {
+                    p.beyond
+                        .iter()
+                        .find(|(n, _)| n.key == g.node)
+                        .map(|(n, d)| (g, n, *d))
+                })
+                .min_by_key(|(_, _, d)| *d)
+            {
+                let which = if b.key == p.node.key {
+                    format!("{} is", b.name)
+                } else {
+                    format!("{} is under {}, which is", p.node.name, b.name)
+                };
+                return Ok(Explanation {
+                    allowed: false,
+                    reason: format!(
+                        "{user} has {} on {} ({}), which stops at a barrier: {which} a {} (inherit: false), where nothing held above it holds; {permission} needs {need} given on {} or below it",
+                        g.role,
+                        n.name,
+                        levels(d),
+                        b.kind,
+                        b.name
+                    ),
+                    path: ids(None),
+                });
+            }
+        }
         let reason = match grants
             .iter()
             .filter_map(|g| p.get(&g.node).map(|(n, d)| (g, n, d)))
@@ -434,6 +606,7 @@ impl Engine {
         // second connection while holding the first ran a small pool dry under a few requests at once (503 "pool
         // timed out", D121).
         let mine = self.store.grants_of(user).await?;
+        let barriers = self.barrier_kinds();
         let visibilities = if opens_view {
             self.store.visibilities().await?
         } else {
@@ -443,15 +616,16 @@ impl Engine {
         let mut my_roots: BTreeSet<NodeKey> = BTreeSet::new();
         let mut expanded: BTreeSet<NodeKey> = BTreeSet::new();
         for g in &mine {
-            if let Some(p) = path(tx.as_mut(), &g.node).await? {
+            if let Some(p) = path_in(tx.as_mut(), &g.node, &barriers).await? {
                 my_roots.extend(p.roots());
             }
             if viewers.contains(&g.role) {
                 seen.insert(g.node.clone());
                 // `scope: here`: the node only, and the nodes of kinds `from_parents` below it, through such nodes.
+                // Never past a barrier (`inherit: false`).
                 if self.model.scope_of(&g.role).is_below() {
                     if expanded.insert(g.node.clone()) {
-                        seen.extend(tx.descendants(&g.node).await?);
+                        seen.extend(descendants_in(tx.as_mut(), &g.node, &barriers).await?);
                     }
                 } else {
                     let mut stack = vec![g.node.clone()];
@@ -463,6 +637,7 @@ impl Engine {
                         for c in tx.children(&k).await? {
                             if let Some(n) = tx.node(&c).await?
                                 && self.from_parents(&n.kind)
+                                && !barriers.contains(&n.kind)
                             {
                                 seen.insert(c.clone());
                                 stack.push(c);
@@ -480,7 +655,7 @@ impl Engine {
             for (k, v) in visibilities {
                 let open = match v.max(default) {
                     Visibility::Public => true,
-                    Visibility::Internal => match path(tx.as_mut(), &k).await? {
+                    Visibility::Internal => match path_in(tx.as_mut(), &k, &barriers).await? {
                         // Below an internal node, every path keeps its roots.
                         Some(p) => p.roots().iter().any(|r| my_roots.contains(r)),
                         None => false,
@@ -489,13 +664,13 @@ impl Engine {
                 };
                 if open {
                     seen.insert(k.clone());
-                    seen.extend(tx.descendants(&k).await?);
+                    seen.extend(descendants_in(tx.as_mut(), &k, &barriers).await?);
                 }
             }
             if default == Visibility::Internal {
                 for r in &my_roots {
                     seen.insert(r.clone());
-                    seen.extend(tx.descendants(r).await?);
+                    seen.extend(descendants_in(tx.as_mut(), r, &barriers).await?);
                 }
             }
         }
@@ -510,6 +685,7 @@ impl Engine {
             return Ok(out);
         }
         let vis = self.store.visibilities().await?;
+        let barriers = self.barrier_kinds();
         let list: Vec<NodeKey> = keys.iter().cloned().collect();
         let mut grants: BTreeMap<NodeKey, Vec<Grant>> = BTreeMap::new();
         for chunk in list.chunks(5000) {
@@ -524,7 +700,20 @@ impl Engine {
                 continue;
             };
             let object = node_object(key);
-            let ancestors = tx.ancestors(key).await?;
+            let barrier = barriers.contains(&node.kind);
+            // The ancestors whose roles reach the node: none past a barrier.
+            let mut met: BTreeSet<NodeKey> = BTreeSet::new();
+            let ancestors: BTreeSet<NodeKey> = if barriers.is_empty() {
+                tx.ancestors(key).await?
+            } else {
+                match path_in(tx.as_mut(), key, &barriers).await? {
+                    Some(p) => {
+                        met = p.barriers;
+                        p.above.into_iter().map(|(n, _)| n.key).collect()
+                    }
+                    None => BTreeSet::new(),
+                }
+            };
             let mut roots = BTreeSet::new();
             let mut eff = vis
                 .get(key)
@@ -540,15 +729,16 @@ impl Engine {
                         r
                     }
                 };
-                if is_root {
+                if is_root || met.contains(a) {
                     roots.insert(a.clone());
                 }
                 if let Some(v) = vis.get(a) {
                     eff = eff.max(*v);
                 }
             }
-            // A kind of `from_parents`: the roles of `scope: here` of each parent hold here too.
-            if self.from_parents(&node.kind) {
+            // A kind of `from_parents`: the roles of `scope: here` of each parent hold here too
+            // (never on a barrier).
+            if self.from_parents(&node.kind) && !barrier {
                 for p in &node.parents {
                     out.insert(Tuple::new(object.clone(), SHARED_BY, node_object(p)));
                 }
@@ -560,9 +750,10 @@ impl Engine {
                     user_object(&g.user),
                 ));
             }
-            if node.parents.is_empty() {
+            // A root, or a barrier (a root for rights): its insiders, from what its roles reach.
+            if node.parents.is_empty() || barrier {
                 roots.insert(key.clone());
-                let mut below = tx.descendants(key).await?;
+                let mut below = descendants_in(tx.as_mut(), key, &barriers).await?;
                 below.push(key.clone());
                 let mut insiders = BTreeSet::new();
                 for chunk in below.chunks(5000) {
@@ -605,6 +796,14 @@ impl Engine {
     /// The roots above (or equal to) `key`.
     pub async fn roots_of(&self, key: &NodeKey) -> Result<BTreeSet<NodeKey>, AuthzError> {
         Ok(self.path(key).await?.map(|p| p.roots()).unwrap_or_default())
+    }
+
+    /// Every ancestor of `key`, barriers or not.
+    pub async fn ancestors_all(&self, key: &NodeKey) -> Result<BTreeSet<NodeKey>, AuthzError> {
+        let mut tx = self.graph.begin().await?;
+        let out = tx.ancestors(key).await?;
+        tx.rollback().await?;
+        Ok(out)
     }
 
     /// `key` and everything below it.

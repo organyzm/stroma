@@ -33,6 +33,12 @@ impl Authz {
             return Ok(Vec::new());
         };
         let keys = path.keys();
+        // A barrier (`inherit: false`) takes nothing from the ancestors it gains.
+        let gained: &[NodeKey] = if path.barriers.contains(key) {
+            &[]
+        } else {
+            gained
+        };
         let lost_set: BTreeSet<&NodeKey> = lost.iter().collect();
         // A role of `scope: here` given above never reaches the moved node.
         let reaches =

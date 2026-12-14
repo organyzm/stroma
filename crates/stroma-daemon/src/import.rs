@@ -496,6 +496,7 @@ impl Importer<'_> {
                 call_id: Some(call_id.clone()),
                 journal: None,
                 only_if_none: false,
+                ..Default::default()
             };
             for (user, role) in &c.roles {
                 let w = Write::Grant {

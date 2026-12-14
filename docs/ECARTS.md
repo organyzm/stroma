@@ -396,8 +396,10 @@ before any code. Each line: what changed, why, and where it is decided.
   every capability call; a node's own row is never overwritten; nodes that existed before the subscriber started are
   not filled in (start `Now`).
 - **`share: false`**: refusals in the Authorizer (roles to others, invitations, entries, visibility); visibility is still
-  inherited from above, so a kind `share: false` is meant for roots (Organyzm's "My space"), not checked when such a node
-  is moved under an open space (it has `move: false` in Organyzm's model).
+  inherited from above, so a kind `share: false` alone is meant for roots (Organyzm's "My space"), not checked when such
+  a node is moved under an open space (it has `move: false` in Organyzm's model). Since stroma-19, a kind
+  `share: false` **and** `inherit: false` (a barrier) takes nothing from above, visibility included: it may sit under an
+  organisation (see "stroma-19" below).
 - **A capability's second target** (input type `node[:permission]`) and **private output** (`output = "private"`:
   not journaled, `{"private": true}` in rooms; never held: denied instead, D89).
 - **`space.describe`** (`nodes.description`, `node.described`, `m.room.topic` of created rooms) and the kind's
@@ -601,3 +603,31 @@ before any code. Each line: what changed, why, and where it is decided.
   daemon lets finish (five seconds at most) before it exits; the GRAPH series' G11b had seen one space get two rooms
   after a cut, one night in five. A daemon killed outright in that window still leaves an orphan room (reported by
   reconciliation).
+
+## stroma-19 (barriers: a kind that stops what is held above it)
+
+- **The option is `inherit: false`** of a kind (the brief's recommended name; a-trancher D223). Generic: no kind of
+  Stroma's sets uses it; Organyzm will for its `personal` and `private` (oz-stroma-22).
+- **A barrier counts as a root for rights**: it keeps an owner (its creator; who turns a node into one, when nobody
+  owns it), its people are its insiders, not the organisation's (a role held only behind a barrier makes nobody a
+  member of the root: D224), `internal` stops at it.
+- **Leaving an organisation is a new action, `member.remove {node, user}`** (`manage`, D227): every role of the person on the
+  node and below it, barriers included (decision of 2026-12-01: who is removed from the organisation loses her own
+  space too). `role.revoke` keeps its meaning (one role on one node). A barrier left without owner by it stays,
+  nobody's and seen by nobody; the brief's "transmission approved by an owner of the root, without reading" is **not**
+  built: the administrator's `stroma owner` gives it an owner (D225). Its writes are one per role (not one
+  transaction): a failure midway leaves the roles already removed removed; calling it again finishes.
+- **`one_per_person: true`** (D226): "a person" is whoever holds **owner given on** a node of that kind; checked by the
+  Authorizer on `space.create`, `space.adopt` (the caller), `space.move`, `space.add_parent` (the node's owners), not
+  in the graph store (it does not know roles): two creations at the same instant could both pass, and an owner role
+  given later on a second one is not checked.
+- **Archiving an organisation archives what is below it, barriers included** (an archive of a space covers its
+  descendants, as before); a barrier itself cannot be archived, renamed or moved by someone above it.
+- **The barrier kinds the store checks (last owner) come from the kind set at start-up** (`Authz::with_kinds` or the
+  model's kinds); stores opened outside the daemon (`stroma owner`, transfers, remote links) do not check it. A kind
+  set changed while running (`kinds.set`) is seen by the Authorizer at once, by the store at the next start.
+- **Changing `inherit` of an existing kind** (a new kind set or model): the tuples of the nodes of that kind are
+  recomputed when one of them changes kind or moves, else by `stroma authz compare --fix` (also the nightly
+  comparison with `compare_fix`). Postgres decides at once.
+- The preview of a move (`access.*`) ignores the ancestors a barrier gains; for a node moved under a barrier it may
+  still count roles above the barrier: the effect is right, the preview says more.

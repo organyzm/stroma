@@ -504,7 +504,7 @@ impl Remote {
     /// The key a root of `node` lists for `server`.
     async fn listed_key(&self, node: &NodeKey, server: &str) -> Result<Option<String>, String> {
         let roots: Vec<String> = match self.engine().path(node).await.map_err(|e| e.to_string())? {
-            Some(p) => p.roots().iter().map(|k| k.to_string()).collect(),
+            Some(p) => p.top_roots().iter().map(|k| k.to_string()).collect(),
             None => return Ok(None),
         };
         sqlx::query_scalar(
@@ -1309,6 +1309,7 @@ impl Remote {
             call_id: Some(marker(&l.id)),
             journal: None,
             only_if_none: false,
+            ..Default::default()
         }
     }
 

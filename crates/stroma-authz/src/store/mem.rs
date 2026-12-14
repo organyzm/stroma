@@ -27,6 +27,7 @@ struct State {
 pub struct MemAuthzStore {
     graph: Arc<dyn GraphStore>,
     state: Arc<Mutex<State>>,
+    barriers: Arc<Mutex<BTreeSet<stroma_graph::KindName>>>,
 }
 
 impl MemAuthzStore {
@@ -34,6 +35,7 @@ impl MemAuthzStore {
         Self {
             graph,
             state: Arc::new(Mutex::new(State::default())),
+            barriers: Arc::default(),
         }
     }
 
@@ -46,6 +48,13 @@ impl MemAuthzStore {
 
 #[async_trait]
 impl AuthzStore for MemAuthzStore {
+    fn set_barrier_kinds(&self, kinds: BTreeSet<stroma_graph::KindName>) {
+        *self
+            .barriers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = kinds;
+    }
+
     async fn grants_on(&self, nodes: &[NodeKey]) -> Result<Vec<Grant>, AuthzError> {
         let want: BTreeSet<&NodeKey> = nodes.iter().collect();
         Ok(self
@@ -86,7 +95,16 @@ impl AuthzStore for MemAuthzStore {
             tx.rollback().await?;
             return Err(AuthzError::NotFound(format!("node {node}")));
         };
-        let is_root = n.parents.is_empty();
+        let barriers = if ctx.barrier_kinds.is_empty() {
+            self.barriers
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone()
+        } else {
+            ctx.barrier_kinds.clone()
+        };
+        // A root, or a barrier (unless a removal from above leaves it without owner).
+        let is_root = n.parents.is_empty() || (barriers.contains(&n.kind) && !ctx.orphan_barrier);
         let change = {
             let mut s = self.lock();
             let others_owning = |s: &State, user: &UserId| {

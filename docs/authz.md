@@ -76,6 +76,32 @@ a person's own space, root of private spaces she may share): on such a node or b
 **Who owns a root**: the person who creates it (or adopts it, or moves a node to the top level) becomes its
 owner when it has none (outbox subscriber `owners`, also run before each decision).
 
+**Barriers** (`inherit: false` of a kind, stroma-19): a space where nothing held above it counts — a person's own
+space under an organisation, a private space between a few people. On a node of such a kind, and so below it:
+
+- no role given above it holds (an owner of the organisation, a role of `scope: below`), nor any permission drawn from
+  one, nor the visibility of the spaces above (an `internal` organisation does not open it); the node is worth only the
+  roles given on it and below it. A refusal says so: `@carla has owner on Acme (1 level above), which stops at a
+  barrier: Alice's space is a personal (inherit: false), …`;
+- it counts as a **root** for rights: it keeps an **owner** (its creator becomes its owner, as for a root; who turns a
+  node into a barrier with `space.set_kind` too, when it has none; its last owner cannot be removed nor lowered), and its
+  people are **its insiders, not the organisation's** (a role held only behind a barrier opens no `internal` space of
+  the organisation);
+- a node of several parents inherits through those that are not behind a barrier (an action of a team and of a
+  person's own space: the team's people work on it; the barrier is on the node, whatever the path);
+- nobody gets a role there through a role held above: `role.grant`, `member.invite`, `space.create` under it,
+  `space.move`/`archive`/`rename` of it all ask a permission that only its own people hold; moving a node into or out
+  of a barrier gives it the rights of its new place (tuples and rooms recomputed);
+- rooms (`members: inherited`): nobody above it is invited to its room or the rooms below it.
+
+**Leaving a space and everything below it** (`member.remove {node, user}`, permission `manage` on the node): every
+role of that person on the node and below it, **through the barriers** (who leaves an organisation keeps nothing in it,
+her own space included). The node's own role goes first, so that the last owner of a root refuses before anything is
+removed. A barrier below may lose its last owner: it stays, nobody's and seen by nobody (the answer lists it in
+`orphaned`), until the administrator gives it an owner (`stroma owner`, journaled). Kinds may also say
+`one_per_person: true`: at most one node of that kind per person (who holds owner given on it) directly under a parent
+— one own space per person in each organisation (checked on create, adopt, move and add_parent).
+
 ## Evaluation
 
 - A role given on a node holds on it and everything below; a role holds the roles it includes.
@@ -93,6 +119,9 @@ owner when it has none (outbox subscriber `owners`, also run before each decisio
   shows those nodes too. `link: <permission>` of such a kind (e.g. `contribute`) is what `space.add_parent` and
   `space.remove_parent` ask on the node itself, so that whoever works on it may put it under another space (that space
   accepting, see approval.md, `on`).
+- **Barriers** (`inherit: false`): the walk up stops at a node of such a kind (see above); the ancestor tuples of a node
+  are only those it inherits from, a barrier gets the `insider` tuples of a root and is the `internal_in` root of what
+  is below it.
 - A permission holds when one of its roles does; `view` is also opened by **visibility**: `public` (every
   signed-in person), `internal` (the **members of the root**: anyone with a role somewhere in that root's
   tree, from any homeserver; never "accounts of our server"), `private` (default). A node is as open as the
@@ -109,10 +138,10 @@ owner when it has none (outbox subscriber `owners`, also run before each decisio
 
 | Tuple | When |
 |---|---|
-| `node:N#ancestor@node:A` | every ancestor `A` of `N`, at any depth |
+| `node:N#ancestor@node:A` | every ancestor `A` of `N`, at any depth, not past a barrier |
 | `node:N#shared_by@node:P` | `P` a parent of `N`, whose kind is `from_parents` |
 | `node:N#<role>_here@user:U` | a role given on `N` |
-| `node:R#insider@user:U` | `R` a root, `U` has a role in its tree |
+| `node:R#insider@user:U` | `R` a root or a barrier, `U` has a role in its tree (not behind a barrier below) |
 | `node:N#public@user:*` | `N` is (effectively) public |
 | `node:N#internal_in@node:R` | `N` is (effectively) internal, `R` one of its roots |
 

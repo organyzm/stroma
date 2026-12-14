@@ -14,6 +14,16 @@ AUTHZ (the model stroma/default, roles in Postgres, decisions by OpenFGA over fl
   Z8  the grouped check (POST /can, D121): Bob's answers in one request, in order, as GET /can gives them one by one;
       a space he does not see answers not_found; a check for someone else and more than 100 checks refused (400);
       five grouped requests at once all answered (no 503)
+BARRIER (stroma-19: a kind of `inherit: false` stops what is held above it; the bench's kinds myspace and private):
+  H1  permitted: Alice, member of Carla's organisation, creates her own space under it (she owns it) and writes there
+  H2  refused: Carla, owner of the organisation, opens Alice's space (404), archives it or takes a role there (403,
+      the reason says barrier)
+  H3  permitted: Bob, given member by Alice in a private space under her space, writes there; he sees neither her
+      space nor the organisation
+  H4  rooms: Carla is not invited to the room of Alice's space nor moderates it; Alice is invited
+  H5  one own space per person under an organisation: Alice's second one refused
+  H6  Alice leaves the organisation (member.remove by Carla): she keeps nothing, her own space included; Bob keeps
+      the private space; Carla still sees nothing of it
 ROOMS (membership of the rooms @stroma created, from roles; rooms stay invite):
   M1  Bob receives member on Web: invited to the rooms of Web and of Dupont below, not to Acme's
   M2  an owner moderates (level 50), a member does not
@@ -82,6 +92,64 @@ def compare():
             return out
         time.sleep(3)
     return out
+
+
+def barrier(alice, bob, carla, roots, rooms):
+    """H1-H6: a person's own space and a private space under an organisation (inherit: false)."""
+    org = g.create(carla, "Barrier org %s" % RUN, "organization")
+    roots.append((carla, org))
+    s0, _ = carla.call("role.grant", {"node": org, "user": alice.id, "role": "member"})
+    # H1: Alice's own space, and a task in it.
+    s, out = alice.call("space.create", {"name": "Alice's space %s" % RUN, "kind": "myspace", "parent": org})
+    mine = out.get("node") if s == 200 else None
+    s2, task = alice.call("space.create", {"name": "Alice's notes %s" % RUN, "kind": "task", "parent": mine}) \
+        if mine else (0, {})
+    why = can(alice, alice.id, "manage", mine) if mine else {}
+    check("H1", "permitted: Alice creates her own space under Carla's organisation, owns it and writes there",
+          s0 == 200 and s == 200 and s2 == 200 and why.get("allowed") is True and "owner on Alice" in why.get("reason", ""),
+          (s0, s, out, s2, task, why))
+    if not mine:
+        return
+    # H2: Carla, owner of the organisation.
+    s_open, _ = carla.api("GET", "/nodes/" + mine)
+    s_arch, arch = carla.call("space.archive", {"node": mine})
+    s_take, take = carla.call("role.grant", {"node": mine, "user": carla.id, "role": "owner"})
+    check("H2", "refused: Carla, owner of the organisation, opens Alice's space (404), archives it or takes a role there "
+          "(403, the reason says barrier)",
+          s_open == 404 and s_arch == 403 and "barrier" in arch.get("error", "") and s_take == 403
+          and "barrier" in take.get("error", ""), (s_open, s_arch, arch, s_take, take))
+    # H3: a private space between Alice and Bob.
+    duo = g.create(alice, "Duo %s" % RUN, "private", mine)
+    s, out = alice.call("role.grant", {"node": duo, "user": bob.id, "role": "member"})
+    s2, task = bob.call("space.create", {"name": "Bob's draft %s" % RUN, "kind": "task", "parent": duo})
+    v_mine, v_org = can(bob, bob.id, "view", mine), can(bob, bob.id, "view", org)
+    check("H3", "permitted: Bob, member of a private space under Alice's, writes there; sees neither her space nor the "
+          "organisation", s == 200 and s2 == 200 and v_mine.get("allowed") is not True and v_org.get("allowed") is not True,
+          (s, out, s2, task, v_mine, v_org))
+    # H4: the room of Alice's space.
+    room = g.room_of(alice, mine)
+    if room:
+        rooms.append(room)
+    alice_in = b.wait_for(lambda: membership(alice, room, alice.id) in ("invite", "join"), 60, 1) if room else False
+    users = ((alice.state(room, "m.room.power_levels") or {}).get("users", {})) if alice_in else {}
+    check("H4", "rooms: Carla is not invited to the room of Alice's space nor moderates it; Alice is invited",
+          room and alice_in and membership(alice, room, carla.id) is None and carla.id not in users
+          and stroma_invites(room, carla.id) == 0, (room, alice_in, membership(alice, room, carla.id) if room else None,
+                                                    users))
+    # H5: one per person.
+    s, out = alice.call("space.create", {"name": "Another %s" % RUN, "kind": "myspace", "parent": org})
+    check("H5", "one own space per person under an organisation: Alice's second one refused",
+          s == 403 and "one per person" in out.get("error", ""), (s, out))
+    # H6: Alice leaves the organisation.
+    s, out = carla.call("member.remove", {"node": org, "user": alice.id})
+    gone = b.wait_for(lambda: can(alice, alice.id, "view", mine).get("allowed") is not True, 30, 1)
+    v_duo = can(alice, alice.id, "view", duo)
+    b_duo = can(bob, bob.id, "contribute", duo)
+    s_open, _ = carla.api("GET", "/nodes/" + mine)
+    check("H6", "Alice leaves the organisation (member.remove): she keeps nothing, her own space included; Bob keeps "
+          "the private space; Carla still sees nothing of it",
+          s == 200 and len(out.get("removed", [])) == 3 and gone and v_duo.get("allowed") is not True
+          and b_duo.get("allowed") is True and s_open == 404, (s, out, gone, v_duo, b_duo, s_open))
 
 
 def main():
@@ -211,6 +279,8 @@ def main():
         check("M6", "Alice (moderator) invites Dan by hand: @stroma withdraws it (no role), with the reason",
               st == 200 and undone and "no role" in reason, (st, membership(alice, web_room, dan.id), reason))
 
+        barrier(alice, bob, carla, roots, rooms)
+
         # Z6: refusals journaled.
         n = int(b.sql("SELECT count(*) FROM action_calls WHERE status = 'refused' AND actor IN (%s, %s) "
                       "AND created_at > now() - interval '30 minutes'" % (b.q(bob.id), b.q(carla.id))) or 0)
@@ -227,7 +297,11 @@ def main():
     finally:
         alice.sign_in_stroma()
         for r in roots:
-            alice.call("space.archive", {"node": r})
+            if isinstance(r, tuple):
+                r[0].sign_in_stroma()
+                r[0].call("space.archive", {"node": r[1]})
+            else:
+                alice.call("space.archive", {"node": r})
         for p in people:
             for r in set(rooms):
                 if membership(alice, r, p.id) in ("join", "invite"):

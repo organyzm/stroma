@@ -30,6 +30,9 @@ device: [space.set_visibility]
 #   manages the parent) and `lobby` (one per organisation, never archived nor moved).
 # oz-stroma-02b: a circle gets the capability echo when it is created (capabilities:) and lets its moderators redact
 #   (redact: 50); `personal` is never shared (share: false).
+# stroma-19 (AUTHZ series, H1-H6): `myspace`, a person's own space under an organisation (one per person, a barrier:
+#   inherit: false, never shared itself), and `private`, a space between a few people (a barrier); no other series
+#   creates them.
 roles:
   crew:
     summary: Works in this space only (not below it); may propose people.
@@ -48,7 +51,7 @@ kinds:
   version: 1
   description: Organyzm's kinds (kinds/organyzm.yaml) plus circle and lobby (SOCLE series).
   kinds:
-    organization: {label: Organisation, room: space, hydrate: always, root: true, children: [general, team, folder, project, task, circle, lobby], encrypted: false}
+    organization: {label: Organisation, room: space, hydrate: always, root: true, children: [general, team, folder, project, task, circle, lobby, myspace, private], encrypted: false}
     general: {label: General, room: space, hydrate: always, children: [folder, project, task], encrypted: false}
     team: {label: Team, room: space, hydrate: always, children: [team, folder, project, task], encrypted: false}
     folder: {label: Folder, room: space, hydrate: never, children: [folder, team, project, task], encrypted: false}
@@ -58,3 +61,5 @@ kinds:
     circle: {label: Circle, room: space, hydrate: always, children: [circle, project, task], encrypted: false, members: here, create: manage, capabilities: [echo], redact: 50}
     lobby: {label: Lobby, room: space, hydrate: never, children: [task], encrypted: false, unique: true, archive: false, move: false}
     personal: {label: Personal, room: space, hydrate: always, root: true, children: [task], encrypted: false, share: false}
+    myspace: {label: My space, room: space, hydrate: always, children: [private, task], encrypted: false, inherit: false, one_per_person: true, share: false, share_below: true}
+    private: {label: Private space, room: space, hydrate: always, children: [task], encrypted: false, inherit: false}

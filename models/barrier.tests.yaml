@@ -1,0 +1,88 @@
+# SPDX-License-Identifier: Apache-2.0
+# Tests of barriers (`inherit: false` of a kind, stroma-19): a person's own space and a private space between a few
+# people, under an organisation. Nothing held above a barrier holds on it or below it (roles, rights, visibility); its
+# roles make nobody a member of the organisation; an action of a team and of a person's own space keeps the team's
+# people. Then Alice leaves the organisation (member.remove, through the write path): she keeps nothing, her own space
+# included. Same harness as default.tests.yaml (memory, Postgres, OpenFGA in the CI).
+model: test/barrier
+model_yaml: |
+  name: test/barrier
+  version: 1
+  extends: stroma/default
+  kinds:
+    name: barrier-test
+    version: 1
+    kinds:
+      org: {room: space, hydrate: on_demand, root: true, children: ["*"]}
+      n: {room: space, hydrate: on_demand, children: ["*"]}
+      personal: {room: space, hydrate: on_demand, children: ["*"], inherit: false, one_per_person: true, share: false, share_below: true}
+      private: {room: space, hydrate: on_demand, children: ["*"], inherit: false}
+      action: {room: room, hydrate: on_demand, children: ["*"], from_parents: true}
+tree:
+  acme: null
+  web: acme
+  alice_space: acme
+  notes: alice_space
+  duo: alice_space
+  draft: duo
+  tracts: web
+second_parents:
+  tracts: alice_space
+kinds:
+  acme: org
+  alice_space: personal
+  duo: private
+  tracts: action
+roles:
+  - {node: acme, user: "@carla:acme.example", role: owner}
+  - {node: acme, user: "@alice:acme.example", role: member}
+  - {node: alice_space, user: "@alice:acme.example", role: owner}
+  - {node: duo, user: "@alice:acme.example", role: owner}
+  - {node: duo, user: "@bob:partner.example", role: member}
+  - {node: web, user: "@dan:acme.example", role: member}
+visibility:
+  acme: internal
+checks:
+  # Carla, owner of the organisation, has nothing in Alice's space nor below it.
+  - {user: "@carla:acme.example", permission: manage, node: web, allowed: true}
+  - {user: "@carla:acme.example", permission: view, node: alice_space, allowed: false}
+  - {user: "@carla:acme.example", permission: manage, node: alice_space, allowed: false}
+  - {user: "@carla:acme.example", permission: grant, node: alice_space, allowed: false}
+  - {user: "@carla:acme.example", permission: view, node: notes, allowed: false}
+  - {user: "@carla:acme.example", permission: view, node: duo, allowed: false}
+  - {user: "@carla:acme.example", permission: view, node: draft, allowed: false}
+  # Alice runs her own space and what is below it.
+  - {user: "@alice:acme.example", permission: manage, node: alice_space, allowed: true}
+  - {user: "@alice:acme.example", permission: contribute, node: notes, allowed: true}
+  - {user: "@alice:acme.example", permission: manage, node: draft, allowed: true}
+  # Bob, invited in the private space only: he works there, sees neither Alice's space nor the organisation
+  # (internal: his role behind a barrier makes him no member of Acme).
+  - {user: "@bob:partner.example", permission: contribute, node: duo, allowed: true}
+  - {user: "@bob:partner.example", permission: view, node: draft, allowed: true}
+  - {user: "@bob:partner.example", permission: view, node: alice_space, allowed: false}
+  - {user: "@bob:partner.example", permission: view, node: notes, allowed: false}
+  - {user: "@bob:partner.example", permission: view, node: acme, allowed: false}
+  - {user: "@bob:partner.example", permission: view, node: web, allowed: false}
+  # Acme is internal: its members see it, never past the barrier.
+  - {user: "@dan:acme.example", permission: view, node: acme, allowed: true}
+  - {user: "@dan:acme.example", permission: view, node: alice_space, allowed: false}
+  - {user: "@dan:acme.example", permission: view, node: duo, allowed: false}
+  # An action of Web and of Alice's space: the people of Web keep it, Alice too.
+  - {user: "@dan:acme.example", permission: contribute, node: tracts, allowed: true}
+  - {user: "@carla:acme.example", permission: manage, node: tracts, allowed: true}
+  - {user: "@alice:acme.example", permission: manage, node: tracts, allowed: true}
+  - {user: "@bob:partner.example", permission: view, node: tracts, allowed: false}
+then:
+  # Alice leaves Acme: every role of hers there and below, through the barriers.
+  remove:
+    - {node: acme, user: "@alice:acme.example", by: "@carla:acme.example"}
+  checks:
+    - {user: "@alice:acme.example", permission: view, node: acme, allowed: false}
+    - {user: "@alice:acme.example", permission: view, node: alice_space, allowed: false}
+    - {user: "@alice:acme.example", permission: view, node: notes, allowed: false}
+    - {user: "@alice:acme.example", permission: view, node: duo, allowed: false}
+    - {user: "@alice:acme.example", permission: view, node: tracts, allowed: false}
+    # Nobody else gains anything: Alice's space stays closed to the organisation.
+    - {user: "@carla:acme.example", permission: view, node: alice_space, allowed: false}
+    - {user: "@bob:partner.example", permission: contribute, node: duo, allowed: true}
+    - {user: "@dan:acme.example", permission: contribute, node: tracts, allowed: true}

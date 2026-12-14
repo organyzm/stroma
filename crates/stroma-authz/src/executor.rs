@@ -18,24 +18,27 @@ use stroma_graph::{Hydration, NodeRef, RoomOrigin, UserId};
 
 use crate::Authz;
 use crate::model::Visibility;
-use crate::store::{AuthzError, Write, WriteCtx};
+use crate::store::{AuthzError, Grant, Write, WriteCtx};
 
 pub const ROLE_GRANT: &str = "role.grant";
 pub const ROLE_REVOKE: &str = "role.revoke";
 pub const SPACE_SET_VISIBILITY: &str = "space.set_visibility";
 pub const SPACE_JOIN: &str = "space.join";
 pub const MEMBER_JOIN: &str = "member.join";
+/// Every role of a person in a space and below it, barriers included (stroma-19).
+pub const MEMBER_REMOVE: &str = "member.remove";
 pub use crate::invitations::MEMBER_INVITE;
 /// Name of the executor in the catalog.
 pub const EXECUTOR: &str = "authz";
 
 /// Schemas of the actions of this crate, embedded at build time.
-pub const AUTHZ_SCHEMAS: [&str; 5] = [
+pub const AUTHZ_SCHEMAS: [&str; 6] = [
     ROLE_GRANT,
     ROLE_REVOKE,
     SPACE_SET_VISIBILITY,
     SPACE_JOIN,
     MEMBER_JOIN,
+    MEMBER_REMOVE,
 ];
 
 /// Adds the actions of roles and visibility to a catalog.
@@ -58,6 +61,15 @@ impl AuthzExecutor {
     }
 }
 
+fn write_err(e: AuthzError) -> ExecError {
+    match e {
+        AuthzError::LastOwner { .. } => ExecError::Store(StoreError::Conflict(e.to_string())),
+        AuthzError::NotFound(s) => ExecError::NotFound(s),
+        AuthzError::Store(s) => ExecError::Store(s),
+        AuthzError::Other(s) => ExecError::Store(StoreError::Backend(s)),
+    }
+}
+
 fn field<'a>(input: &'a Value, name: &str) -> Result<&'a str, ExecError> {
     input
         .get(name)
@@ -66,6 +78,125 @@ fn field<'a>(input: &'a Value, name: &str) -> Result<&'a str, ExecError> {
 }
 
 impl AuthzExecutor {
+    /// `member.remove`: every role of the person on the node and below it,
+    /// through barriers (`inherit: false`): who leaves an organisation keeps
+    /// nothing in it, her own spaces included (decision of 2026-12-01). The
+    /// node's own role first, so that the last owner of a root refuses before
+    /// anything is removed; a barrier below may be left without owner (it stays,
+    /// nobody's and seen by nobody, until the administrator gives it one:
+    /// `stroma owner`).
+    async fn remove(
+        &self,
+        call: &ExecCall,
+        mode: ExecMode,
+        journal: &JournalEntry,
+        node: &stroma_graph::Node,
+    ) -> Result<ExecOutput, ExecError> {
+        let user = UserId::parse(field(&call.input, "user")?)
+            .map_err(|e| ExecError::Invalid(e.to_string()))?;
+        let engine = &self.authz.engine;
+        let below: Vec<stroma_graph::NodeKey> = engine
+            .subtree(&node.key)
+            .await
+            .map_err(write_err)?
+            .into_iter()
+            .collect();
+        let mut grants: Vec<Grant> = self
+            .authz
+            .store()
+            .grants_on(&below)
+            .await
+            .map_err(write_err)?
+            .into_iter()
+            .filter(|g| g.user == user)
+            .collect();
+        grants.sort_by_key(|g| g.node != node.key);
+        let mut nodes = std::collections::BTreeMap::new();
+        {
+            let mut tx = engine.graph.begin().await?;
+            for g in &grants {
+                if let Some(n) = tx.node(&g.node).await? {
+                    nodes.insert(g.node.clone(), n);
+                }
+            }
+            tx.rollback().await?;
+        }
+        let removed: Vec<Value> = grants
+            .iter()
+            .map(|g| {
+                json!({ "node": nodes.get(&g.node).map_or_else(|| g.node.to_string(), |n| n.id().to_string()),
+                        "role": g.role })
+            })
+            .collect();
+        let mut output = json!({
+            "node": node.id().to_string(), "user": user.as_str(), "removed": removed,
+        });
+        if mode == ExecMode::DryRun {
+            return Ok(ExecOutput {
+                node: Some(node.id()),
+                changes: Vec::new(),
+                output,
+            });
+        }
+        let mut changed = false;
+        for g in &grants {
+            let ctx = WriteCtx {
+                by: Some(call.actor.user.clone()),
+                call_id: Some(call.call_id.clone()),
+                orphan_barrier: g.node != node.key,
+                ..WriteCtx::default()
+            };
+            let w = Write::Revoke {
+                node: g.node.clone(),
+                user: user.clone(),
+            };
+            match self.authz.store().write(&w, &ctx).await {
+                Ok(c) => changed |= c.is_some(),
+                // Removed meanwhile.
+                Err(AuthzError::NotFound(_)) => {}
+                Err(e) => return Err(write_err(e)),
+            }
+        }
+        // The barriers she owned that nobody owns any more.
+        let mut orphaned = Vec::new();
+        for g in grants
+            .iter()
+            .filter(|g| g.role == crate::model::OWNER && g.node != node.key)
+        {
+            let Some(n) = nodes.get(&g.node) else {
+                continue;
+            };
+            if !engine.is_barrier(&n.kind) {
+                continue;
+            }
+            let owned = self
+                .authz
+                .store()
+                .grants_on(std::slice::from_ref(&g.node))
+                .await
+                .map_err(write_err)?
+                .iter()
+                .any(|o| o.role == crate::model::OWNER);
+            if !owned {
+                orphaned.push(json!(n.id().to_string()));
+            }
+        }
+        output["orphaned"] = json!(orphaned);
+        output["changed"] = json!(changed);
+        let mut entry = journal.clone();
+        entry.output = Some(output.clone());
+        stroma_actions::journal::record(engine.graph.as_ref(), &entry).await?;
+        if changed {
+            self.authz.bump();
+            self.authz.wake.notify_waiters();
+        }
+        Ok(ExecOutput {
+            node: Some(node.id()),
+            changes: Vec::new(),
+            output,
+        })
+    }
+
     /// `space.join`: the caller is invited to the room of the node (the
     /// Authorizer checked that a role of theirs holds there).
     async fn join(
@@ -183,6 +314,9 @@ impl Executor for AuthzExecutor {
         if call.action == SPACE_JOIN {
             return self.join(call, mode, journal, &node).await;
         }
+        if call.action == MEMBER_REMOVE {
+            return self.remove(call, mode, journal, &node).await;
+        }
         let user = || {
             UserId::parse(field(&call.input, "user")?)
                 .map_err(|e| ExecError::Invalid(e.to_string()))
@@ -279,20 +413,14 @@ impl Executor for AuthzExecutor {
             call_id: Some(call.call_id.clone()),
             journal: Some(entry),
             only_if_none: false,
+            ..Default::default()
         };
         let change = self
             .authz
             .store()
             .write(&w, &ctx)
             .await
-            .map_err(|e| match e {
-                AuthzError::LastOwner { .. } => {
-                    ExecError::Store(StoreError::Conflict(e.to_string()))
-                }
-                AuthzError::NotFound(s) => ExecError::NotFound(s),
-                AuthzError::Store(s) => ExecError::Store(s),
-                AuthzError::Other(s) => ExecError::Store(StoreError::Backend(s)),
-            })?;
+            .map_err(write_err)?;
         output["changed"] = json!(change.is_some());
         if change.is_some() {
             self.authz.bump();

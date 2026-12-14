@@ -26,7 +26,9 @@ use crate::Authz;
 use crate::executor::{
     MEMBER_INVITE, MEMBER_JOIN, ROLE_GRANT, ROLE_REVOKE, SPACE_JOIN, SPACE_SET_VISIBILITY,
 };
-use crate::model::ANYONE;
+use std::collections::BTreeSet;
+
+use crate::model::{ANYONE, OWNER};
 use crate::store::AuthzError;
 
 /// Level needed in a room to adopt it.
@@ -158,6 +160,9 @@ impl Authz {
         if let Some(reason) = self.share_refusal(req).await? {
             return Ok(Some(reason));
         }
+        if let Some(reason) = self.one_per_person_refusal(req).await? {
+            return Ok(Some(reason));
+        }
         if req.action == ROLE_GRANT || req.action == MEMBER_INVITE {
             let role = req
                 .input
@@ -277,6 +282,100 @@ impl Authz {
 }
 
 impl Authz {
+    /// `one_per_person` of a kind: at most one node of it per person (whoever
+    /// holds owner given on it) directly under a parent: created there (the
+    /// person who creates it), or moved or linked there (its owners).
+    async fn one_per_person_refusal(
+        &self,
+        req: &AuthzRequest,
+    ) -> Result<Option<String>, AuthzError> {
+        let target = |role: &str| {
+            req.targets
+                .iter()
+                .find(|t| t.role == role)
+                .and_then(|t| t.node.clone())
+        };
+        let (kind, parent, moved) = match req.action.as_str() {
+            "space.create" | SPACE_ADOPT => {
+                let kind = req
+                    .input
+                    .get("kind")
+                    .and_then(Value::as_str)
+                    .and_then(|k| stroma_graph::KindName::parse(k).ok());
+                (kind, target("parent"), None)
+            }
+            "space.move" | "space.add_parent" => {
+                let node = req.targets.iter().find(|t| t.role == "node");
+                let dest = if req.action == "space.move" {
+                    target("to")
+                } else {
+                    target("parent")
+                };
+                (
+                    node.and_then(|t| t.kind.clone()),
+                    dest,
+                    node.and_then(|t| t.node.clone()),
+                )
+            }
+            _ => return Ok(None),
+        };
+        let (Some(kind), Some(parent)) = (kind, parent) else {
+            return Ok(None);
+        };
+        if !self
+            .engine
+            .kind_def(&kind)
+            .is_some_and(|d| d.one_per_person)
+        {
+            return Ok(None);
+        }
+        let people: BTreeSet<UserId> = match &moved {
+            None => BTreeSet::from([req.actor.user.clone()]),
+            Some(n) => self
+                .store()
+                .grants_on(std::slice::from_ref(n))
+                .await?
+                .into_iter()
+                .filter(|g| g.role == OWNER)
+                .map(|g| g.user)
+                .collect(),
+        };
+        let mut tx = self.engine.graph.begin().await?;
+        let parent_name = tx
+            .node(&parent)
+            .await?
+            .map_or_else(|| parent.to_string(), |n| n.name);
+        let mut same: Vec<stroma_graph::Node> = Vec::new();
+        for c in tx.children(&parent).await? {
+            if Some(&c) == moved.as_ref() {
+                continue;
+            }
+            if let Some(n) = tx.node(&c).await?
+                && n.kind == kind
+            {
+                same.push(n);
+            }
+        }
+        tx.rollback().await?;
+        if same.is_empty() {
+            return Ok(None);
+        }
+        let keys: Vec<_> = same.iter().map(|n| n.key.clone()).collect();
+        for g in self.store().grants_on(&keys).await? {
+            if g.role == OWNER && people.contains(&g.user) {
+                let name = same
+                    .iter()
+                    .find(|n| n.key == g.node)
+                    .map_or_else(String::new, |n| n.name.clone());
+                return Ok(Some(format!(
+                    "{} already has a {kind} under {parent_name} ({name}): one per person (one_per_person)",
+                    g.user
+                )));
+            }
+        }
+        Ok(None)
+    }
+
     /// `share: false` (a kind that is never shared, e.g. a person's own space):
     /// on such a node or below it, nobody else is given a role, invited or let in,
     /// and its visibility stays private.
