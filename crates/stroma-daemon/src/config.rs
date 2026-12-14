@@ -633,6 +633,11 @@ pub struct AgentsConfig {
     /// Full Matrix IDs, from any homeserver.
     #[serde(default)]
     pub users: Vec<String>,
+    /// The account of each node's own agent, `{key}` standing for the node's
+    /// key (e.g. `@glia-{key}:example.org`): it may be given a role on a node
+    /// of a kind never shared (`share: false`), a person's own space.
+    #[serde(default)]
+    pub node_agent: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1160,6 +1165,15 @@ impl Config {
             stroma_graph::UserId::parse(u)
                 .map_err(|e| ConfigError(format!("agents.users: {e}")))?;
         }
+        if let Some(t) = &raw.agents.node_agent {
+            if !t.contains("{key}") {
+                return Err(ConfigError(
+                    "agents.node_agent: names the node's key with {key}".into(),
+                ));
+            }
+            stroma_graph::UserId::parse(&t.replace("{key}", "k"))
+                .map_err(|e| ConfigError(format!("agents.node_agent: {e}")))?;
+        }
         let capabilities = raw.capabilities.resolve(env)?;
         let mcp = raw.mcp.resolve(env)?;
         let r = raw.requests;
@@ -1508,7 +1522,15 @@ mod tests {
         let c = parse(&on).unwrap();
         assert_eq!(c.approval.params["expire_after"], "5m");
         assert_eq!(c.agents.users, vec!["@eve:other.example".to_owned()]);
+        assert!(c.agents.node_agent.is_none());
+        let own = format!("{MINIMAL}\n[agents]\nnode_agent = \"@glia-{{key}}:other.example\"\n");
+        assert_eq!(
+            parse(&own).unwrap().agents.node_agent.as_deref(),
+            Some("@glia-{key}:other.example")
+        );
         for bad in [
+            "[agents]\nnode_agent = \"@glia:other.example\"\n",
+            "[agents]\nnode_agent = \"glia-{key}\"\n",
             "[approval]\nparams = { remind_after = \"soon\" }\n",
             "[approval]\ntick_secs = 0\n",
             "[approval]\nflows = [\"/nonexistent/flow.yaml\"]\n",

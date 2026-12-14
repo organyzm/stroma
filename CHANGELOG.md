@@ -5,6 +5,10 @@ may change formats, always with a migration and a note here.
 
 ## Unreleased
 
+- **A space never shared lets in its own agent** (oz-stroma-22, Organyzm's Glia in each own space): `[agents]
+  node_agent = "@glia-{key}:example.org"` names each node's own agent account (`{key}`: the node's key); a `role.grant`
+  to that account on a node of a kind `share: false` is no longer refused (still by someone who may grant there). No
+  one else, no invitation, no other node's agent; unset, nothing changes.
 - **`stroma place`** (oz-stroma-22): the operator ranges existing spaces under a new parent (and renames them), even
   of a kind `move: false`, after a model changed where that kind lives (Organyzm's own spaces, once roots, now under
   their organisation); a dry run by default, one transaction and journal entries per space, nothing written when
