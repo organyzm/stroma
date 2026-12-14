@@ -130,18 +130,22 @@ def barrier(alice, bob, carla, roots, rooms):
     room = g.room_of(alice, mine)
     if room:
         rooms.append(room)
-    alice_in = b.wait_for(lambda: membership(alice, room, alice.id) in ("invite", "join"), 60, 1) if room else False
+    # Alice is not in the room yet (she cannot read it): @stroma's invitation, then she joins and reads it.
+    alice_in = b.wait_for(lambda: stroma_invites(room, alice.id) > 0, 60, 1) if room else False
+    if alice_in:
+        g.accept(alice, room)
     users = ((alice.state(room, "m.room.power_levels") or {}).get("users", {})) if alice_in else {}
     check("H4", "rooms: Carla is not invited to the room of Alice's space nor moderates it; Alice is invited",
           room and alice_in and membership(alice, room, carla.id) is None and carla.id not in users
-          and stroma_invites(room, carla.id) == 0, (room, alice_in, membership(alice, room, carla.id) if room else None,
-                                                    users))
+          and users.get(alice.id) == 50 and stroma_invites(room, carla.id) == 0,
+          (room, alice_in, membership(alice, room, carla.id) if room else None, users))
     # H5: one per person.
     s, out = alice.call("space.create", {"name": "Another %s" % RUN, "kind": "myspace", "parent": org})
     check("H5", "one own space per person under an organisation: Alice's second one refused",
           s == 403 and "one per person" in out.get("error", ""), (s, out))
     # H6: Alice leaves the organisation.
-    s, out = carla.call("member.remove", {"node": org, "user": alice.id})
+    s, resp = carla.call("member.remove", {"node": org, "user": alice.id})
+    out = resp.get("output", {}) if isinstance(resp, dict) else {}
     gone = b.wait_for(lambda: can(alice, alice.id, "view", mine).get("allowed") is not True, 30, 1)
     v_duo = can(alice, alice.id, "view", duo)
     b_duo = can(bob, bob.id, "contribute", duo)
@@ -149,7 +153,8 @@ def barrier(alice, bob, carla, roots, rooms):
     check("H6", "Alice leaves the organisation (member.remove): she keeps nothing, her own space included; Bob keeps "
           "the private space; Carla still sees nothing of it",
           s == 200 and len(out.get("removed", [])) == 3 and gone and v_duo.get("allowed") is not True
-          and b_duo.get("allowed") is True and s_open == 404, (s, out, gone, v_duo, b_duo, s_open))
+          and b_duo.get("allowed") is True and s_open == 404,
+          (s, len(out.get("removed", [])), gone, v_duo.get("allowed"), b_duo.get("allowed"), s_open))
 
 
 def main():
