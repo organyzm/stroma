@@ -78,6 +78,24 @@ docker compose exec stroma stroma owner --config /config/stroma.toml --node acme
 It is journaled as `role.grant` by Stroma with the reason "rescue by the administrator"; the daemon then invites the
 person to the rooms and opens their command center.
 
+## Placing existing spaces after a change of kinds
+
+A model may change where a kind lives once spaces of it exist (a person's own space that was a root now sits under her
+organisation, as a barrier: `inherit: false`). When that kind may not be moved (`move: false`), nobody can range the
+existing ones through actions; the operator does it once, outside actions, from a list `[{node, to, name?}]` (key,
+`slug~key` or alias):
+
+```bash
+docker compose exec -T stroma stroma place --config /config/stroma.toml --file - < placements.json          # dry run
+docker compose exec -T stroma stroma place --config /config/stroma.toml --file - --apply < placements.json
+```
+
+Everything else of a move holds (the parent's `children`, cycles, `unique`, archives); the Authorizer is not asked, so
+what only it checks (`one_per_person`) is the list's to respect. Each entry is one transaction, journaled `space.move`
+(and `space.rename` with a `name`) by Stroma with the reason "placed by the operator"; the daemon recomputes rooms and
+tuples from the outbox. Played again, a space already in place writes nothing. Deploy the new model first, restart
+the daemon (the store reads barrier kinds at start-up), place, then `stroma authz compare --fix`.
+
 ## Upgrades
 
 1. Pull the new image (`docker pull ghcr.io/organyzm/stroma:<version>`, then change the tag in `compose.yaml`), or build

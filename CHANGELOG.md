@@ -5,6 +5,10 @@ may change formats, always with a migration and a note here.
 
 ## Unreleased
 
+- **`stroma place`** (oz-stroma-22): the operator ranges existing spaces under a new parent (and renames them), even
+  of a kind `move: false`, after a model changed where that kind lives (Organyzm's own spaces, once roots, now under
+  their organisation); a dry run by default, one transaction and journal entries per space, nothing written when
+  played again (`stroma_graph::operator`, docs/operations.md).
 - **Barriers: a kind that stops what is held above it** (stroma-19): `inherit: false` of a kind makes its nodes
   worth only the roles given on them and below them — no role, right or visibility from above (an organisation's
   owners see nothing of a person's own space under it), a barrier keeps an owner like a root, and its people are not

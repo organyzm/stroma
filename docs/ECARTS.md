@@ -631,3 +631,10 @@ before any code. Each line: what changed, why, and where it is decided.
   comparison with `compare_fix`). Postgres decides at once.
 - The preview of a move (`access.*`) ignores the ancestors a barrier gains; for a node moved under a barrier it may
   still count roles above the barrier: the effect is right, the preview says more.
+
+## oz-stroma-22 (stroma place)
+
+- **`stroma place` is an operator command, not an action**: it moves a node of a kind `move: false` (Organyzm's own
+  spaces, roots before, now under their organisation) without asking the Authorizer; `one_per_person` and the model's
+  permissions are the list's to respect (Organyzm's migration tool builds it). Each entry is its own transaction: a
+  failure midway leaves the entries already placed placed; played again, they write nothing.

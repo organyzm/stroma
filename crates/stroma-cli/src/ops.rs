@@ -12,6 +12,9 @@
 //!   brings an existing graph into Stroma (`stroma.import.v1`, docs/migration.md). A dry run by default (a report,
 //!   nothing written); `--apply` writes one transaction per root, journaled `graph.import` as the operator
 //!   (Stroma's account unless `--as`). Exit 0 when the file is right (and, with --apply, written), 1 otherwise.
+//! - `stroma place --config <daemon.toml> --file <placements.json | -> [--apply] [--as <@operator:server>]`: nodes
+//!   ranged under a new parent (and renamed) by the operator, even of a kind that may not be moved
+//!   (`[{node, to, name?}]`, stroma_graph::operator): a dry run by default; one transaction per entry, journaled.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -25,7 +28,9 @@ pub const USAGE: &str = "       stroma install <capability.toml> --url <service 
        stroma import --config <daemon.toml> --file <import.json | package.json | -> [--apply] [--as <@operator:server>]
                      [--trust <key>] [--under <ref>]   (a transfer package, docs/transfer.md)
        stroma owner --config <daemon.toml> --node <id> --user <@user:server>
-                     (rescue, outside actions: an organisation that lost its owners gets one back)";
+                     (rescue, outside actions: an organisation that lost its owners gets one back)
+       stroma place --config <daemon.toml> --file <placements.json | -> [--apply] [--as <@operator:server>]
+                     (outside actions: [{node, to, name?}] moved under a new parent, even of a kind move: false)";
 
 /// Positional arguments, `--name value` options and `--fix` (or `--apply`).
 type Parsed = (Vec<String>, std::collections::HashMap<String, String>, bool);
@@ -252,6 +257,99 @@ pub fn owner(args: &[String]) -> ExitCode {
         Ok(c) => c,
         Err(e) => {
             eprintln!("stroma owner: {e}\n{USAGE}");
+            ExitCode::from(2)
+        }
+    }
+}
+
+pub fn place(args: &[String]) -> ExitCode {
+    let run = || -> Result<ExitCode, String> {
+        let (_, named, apply) = opts(args)?;
+        let path = named
+            .get("config")
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("STROMA_CONFIG").map(PathBuf::from))
+            .ok_or("--config <daemon.toml> (or STROMA_CONFIG) is required")?;
+        let file_arg = named
+            .get("file")
+            .ok_or("--file <placements.json | -> is required")?;
+        let text = if file_arg == "-" {
+            let mut s = String::new();
+            std::io::Read::read_to_string(&mut std::io::stdin(), &mut s)
+                .map_err(|e| format!("stdin: {e}"))?;
+            s
+        } else {
+            std::fs::read_to_string(file_arg).map_err(|e| format!("{file_arg}: {e}"))?
+        };
+        let list: Vec<stroma_graph::operator::Placement> =
+            serde_json::from_str(&text).map_err(|e| format!("{file_arg}: {e}"))?;
+        let config = Config::load(&path).map_err(|e| e.to_string())?;
+        let model =
+            stroma_authz::Model::from_yaml(&config.authz.model_yaml().map_err(|e| e.to_string())?)
+                .map_err(|e| e.to_string())?;
+        let kinds = match model.kinds.clone() {
+            Some(k) => k,
+            None => stroma_graph::KindSet::from_yaml(
+                &config.graph.kinds_yaml().map_err(|e| e.to_string())?,
+            )
+            .map_err(|e| e.to_string())?,
+        };
+        let me = stroma_graph::UserId::parse(&config.matrix.sender_user_id())
+            .map_err(|e| e.to_string())?;
+        let operator = match named.get("as") {
+            Some(u) => stroma_graph::UserId::parse(u).map_err(|e| format!("--as: {e}"))?,
+            None => me,
+        };
+        let operator = stroma_graph::Actor::person(operator);
+        let runtime = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
+        runtime.block_on(async {
+            let store = PgStore::connect(config.database.url.expose())
+                .await
+                .map_err(|e| e.to_string())?;
+            let mut placed = Vec::new();
+            for p in &list {
+                let at_ms = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(0));
+                let call_id = uuid::Uuid::now_v7().to_string();
+                placed.push(
+                    stroma_graph::operator::place(
+                        &store, &kinds, &operator, p, apply, &call_id, at_ms,
+                    )
+                    .await,
+                );
+            }
+            let failed = placed.iter().filter(|p| p.error.is_some()).count();
+            let note = if apply {
+                "the daemon recomputes rooms and tuples from the outbox; after a change of kinds, restart it and run stroma authz compare --fix"
+            } else {
+                "a dry run: nothing written (--apply writes)"
+            };
+            let report = serde_json::json!({
+                "applied": apply,
+                "entries": placed.len(),
+                "moved": placed.iter().filter(|p| p.moved).count(),
+                "renamed": placed.iter().filter(|p| p.renamed).count(),
+                "written": placed.iter().filter(|p| p.written).count(),
+                "failed": failed,
+                "placed": placed,
+                "note": note,
+            });
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&report).unwrap_or_default()
+            );
+            Ok(if failed == 0 {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::from(1)
+            })
+        })
+    };
+    match run() {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("stroma place: {e}\n{USAGE}");
             ExitCode::from(2)
         }
     }
