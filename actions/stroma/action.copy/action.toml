@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: Apache-2.0
+id = "action.copy"
+version = 1
+command = "copy"
+aliases = ["copier"]
+category = "expert"
+label = "Copy a capability to another space"
+done = "{capability} is installed in {to} as in {node}."
+widget = "widget/screen.js"
+summary = "Install on another space a capability as it holds on this one: the same instance, its settings, and its space account sealed again for the other space by Stroma (never readable, never through the client). Needs manage on both."
+executor = "builtin"
+mutates = true
+input = "input.schema.json"
+args = ["node", "capability", "to"]
+
+# The permission asked on each input field naming a space (the model may set another one).
+[targets]
+node = "manage"
+to = "manage"

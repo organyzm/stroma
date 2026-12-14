@@ -24,6 +24,7 @@ Actions widget use them instead of `mail send`.
 name = "mail"                     # prefix of its actions: mail.send
 summary = "Send e-mails from a shared mailbox."
 account = "space"                 # none | space (set on a space, inherited below) | user (each person's own)
+                                  # | user_or_space (the caller's own when she has one, else the space's)
 reads = []                        # ["messages"]: reads a space's messages (refused in encrypted rooms by default)
 subscribe = ["node.archived"]     # changes of the graph relayed to POST <url>/events, signed
 calls = ["space.create"]          # actions it may call back through the API, for the person (bounded token)
@@ -84,10 +85,21 @@ developer, a-trancher D39). A manifest declaring `reads = ["messages"]` is refus
   the call is refused as ambiguous.
 - **Space accounts** (`account = "space"`): set with `action.enable` or `account.set { node, capability, instance?,
   account }`, inherited below (the nearest one decides).
+- **Copying an installation** (`action.copy { node, capability, instance?, to }`, needs `manage` on both spaces): the
+  instance that serves on `node` (installed there or above) is installed on `to` with the same settings, and its space
+  account, opened by Stroma and **sealed again** for `to` (bound to that row), never passing through the client nor
+  the journal; the output gives field names only.
 - **User accounts** (`account = "user"`): each person's own. With `[oauth]`, `POST /_stroma/v1/accounts/{capability}/connect`
   answers the provider's `authorize_url`; the provider sends the person back to `/_stroma/v0/accounts/callback`, where
   Stroma exchanges the code and stores the answer as the person's account (`account.connect`, through the write path).
-  Without OAuth, a person sets theirs with `account.connect { capability, account }` (an API key).
+  Without OAuth, a person sets theirs with `account.connect { capability, account, settings? }` (an API key).
+  `settings` are her own settings that are not secret (an AI's provider and model): readable back by her
+  (`GET /accounts`), never by anyone else. `account.disconnect { capability }` takes her account away.
+- **The caller's own, else the space's** (`account = "user_or_space"`, e.g. an AI: hers first, else the space's): a
+  call that names no `instance` carries the caller's own account when she connected one, **with her own settings** in
+  place of the installation's; otherwise (or when the call names an instance) the space's account, as with `space`.
+  The body says which: `account_of = "user" | "space"` (`null` without account). Both `account.connect` and
+  `account.set` / `action.enable` with `account` apply; the capability must still be enabled where the call runs.
 - **Secrets** are the account's fields. They are **write-only**: the schemas mark them `writeOnly`, the journal records
   `[secret]` in their place, an action carrying them never waits for an approval (it is denied instead of held), a
   Matrix message carrying them is refused (it would stay in the room's history: use the API), and they are **sealed**

@@ -31,12 +31,19 @@ pub const CAPABILITY_ENABLE: &str = "action.enable";
 pub const CAPABILITY_DISABLE: &str = "action.disable";
 pub const ACCOUNT_SET: &str = "account.set";
 pub const ACCOUNT_CONNECT: &str = "account.connect";
+/// Takes the caller's own account of a capability away.
+pub const ACCOUNT_DISCONNECT: &str = "account.disconnect";
+/// Installs on another space what holds on this one: same instance, same settings, and its
+/// space account sealed again for the other space (never through the client).
+pub const CAPABILITY_COPY: &str = "action.copy";
 
-pub const SCHEMAS: [&str; 4] = [
+pub const SCHEMAS: [&str; 6] = [
     CAPABILITY_ENABLE,
     CAPABILITY_DISABLE,
+    CAPABILITY_COPY,
     ACCOUNT_SET,
     ACCOUNT_CONNECT,
+    ACCOUNT_DISCONNECT,
 ];
 
 /// Adds the actions of this executor to a catalog.
@@ -104,6 +111,9 @@ impl CapabilitiesExecutor {
         let declared = &s.manifest.secrets;
         // A per-user account connected by OAuth holds what the provider gave (token…).
         let free = s.manifest.account == AccountKind::User && declared.is_empty();
+        let sealer = self.sealer.as_ref().ok_or_else(|| {
+            ExecError::Failed("no secrets key configured ([capabilities] secrets_key_file)".into())
+        })?;
         let mut names = Vec::new();
         let mut clean = BTreeMap::new();
         for (k, v) in fields {
@@ -120,9 +130,6 @@ impl CapabilitiesExecutor {
             names.push(k.clone());
             clean.insert(k.clone(), v.to_owned());
         }
-        let sealer = self.sealer.as_ref().ok_or_else(|| {
-            ExecError::Failed("no secrets key configured ([capabilities] secrets_key_file)".into())
-        })?;
         let plain = serde_json::to_vec(&clean).map_err(|e| ExecError::Failed(e.to_string()))?;
         let sealed = sealer
             .seal(
@@ -136,6 +143,7 @@ impl CapabilitiesExecutor {
             instance: instance.to_owned(),
             sealed,
             fields: names,
+            settings: None,
             by: Some(by.to_owned()),
             updated_at_ms: at_ms,
         })
@@ -205,7 +213,7 @@ impl Executor for CapabilitiesExecutor {
                     });
                 }
                 if let Some(a) = account {
-                    if s.manifest.account != AccountKind::Space {
+                    if !s.manifest.account.space_held() {
                         return Err(ExecError::Invalid(format!(
                             "{cap} uses {} accounts: a space has none to set",
                             s.manifest.account.as_str()
@@ -234,17 +242,111 @@ impl Executor for CapabilitiesExecutor {
                 })
             }
             ACCOUNT_CONNECT => {
-                if s.manifest.account != AccountKind::User {
+                if !s.manifest.account.user_held() {
                     return Err(ExecError::Invalid(format!(
                         "{cap} uses {} accounts: nobody connects their own",
                         s.manifest.account.as_str()
                     )));
                 }
                 let a = account.ok_or_else(|| ExecError::Invalid("account is required".into()))?;
+                let settings = call.input.get("settings").filter(|v| !v.is_null()).cloned();
+                if settings.as_ref().is_some_and(|v| !v.is_object()) {
+                    return Err(ExecError::Invalid("settings must be an object".into()));
+                }
                 let scope = SecretScope::User(call.actor.user.clone());
-                w.account = Some(self.seal(&s, scope, DEFAULT_INSTANCE, a, &by, call.now_ms)?);
+                let mut sealed = self.seal(&s, scope, DEFAULT_INSTANCE, a, &by, call.now_ms)?;
+                sealed.settings = settings;
+                w.account = Some(sealed);
                 json!({
                     "capability": cap, "user": by,
+                    "account_fields": w.account.as_ref().map(|a| a.fields.clone()),
+                    "settings": w.account.as_ref().and_then(|a| a.settings.clone()),
+                })
+            }
+            ACCOUNT_DISCONNECT => {
+                let scope = SecretScope::User(call.actor.user.clone());
+                let had = self
+                    .store
+                    .user_account(&call.actor.user, &cap)
+                    .await
+                    .map_err(|e| ExecError::Failed(e.to_string()))?
+                    .is_some();
+                if !had {
+                    return Err(ExecError::NotFound(format!(
+                        "{} has no account of {cap}",
+                        call.actor.user
+                    )));
+                }
+                w.remove_account = Some((scope, cap.clone(), DEFAULT_INSTANCE.to_owned()));
+                json!({ "capability": cap, "user": by, "disconnected": true })
+            }
+            CAPABILITY_COPY => {
+                let from = node_of(self.graph.as_ref(), &call.input).await?;
+                let to_ref = call
+                    .input
+                    .get("to")
+                    .ok_or_else(|| ExecError::Invalid("to is required".into()))?;
+                let to = node_of(self.graph.as_ref(), &json!({ "node": to_ref })).await?;
+                if to.key == from.key {
+                    return Err(ExecError::Invalid("to is the same space".into()));
+                }
+                node_id = Some(NodeId::new(to.slug.clone(), to.key.clone()));
+                let installs = self
+                    .store
+                    .installs_above(&from.key, Some(&cap))
+                    .await
+                    .map_err(|e| ExecError::Failed(e.to_string()))?;
+                let wanted = call.input.get("instance").and_then(Value::as_str);
+                let install = crate::resolve::choose(&installs, &cap, wanted)
+                    .map_err(|e| ExecError::Invalid(e.to_string()))?;
+                let instance = install.instance.clone();
+                w.install = Some(Install {
+                    node: to.key.clone(),
+                    capability: cap.clone(),
+                    instance: instance.clone(),
+                    enabled: true,
+                    settings: install.settings.clone(),
+                    by: Some(by.clone()),
+                    updated_at_ms: call.now_ms,
+                });
+                w.change = Some(Change {
+                    v: CHANGE_FORMAT_VERSION,
+                    at_ms: call.now_ms,
+                    call_id: Some(call.call_id.clone()),
+                    actor: Some(call.actor.clone()),
+                    imported: false,
+                    event: ChangeEvent::CapabilityChanged {
+                        key: to.key.clone(),
+                        capability: cap.clone(),
+                        instance: instance.clone(),
+                        enabled: true,
+                    },
+                });
+                // The space account that serves here, opened and sealed again for the other
+                // space (bound to its row): the key follows on the server, never through the client.
+                let serving = if s.manifest.account.space_held() {
+                    self.store
+                        .space_account(&from.key, &cap, &instance)
+                        .await
+                        .map_err(|e| ExecError::Failed(e.to_string()))?
+                } else {
+                    None
+                };
+                if let Some(a) = serving {
+                    let opened = crate::executor::open(self.sealer.as_deref(), &a)?;
+                    w.account = Some(self.seal(
+                        &s,
+                        SecretScope::Space(to.key.clone()),
+                        &instance,
+                        &opened,
+                        &by,
+                        call.now_ms,
+                    )?);
+                }
+                json!({
+                    "capability": cap, "instance": instance,
+                    "from": from.key.as_str(), "installed_on": install.node.as_str(),
+                    "node": to.key.as_str(), "enabled": true,
                     "account_fields": w.account.as_ref().map(|a| a.fields.clone()),
                 })
             }

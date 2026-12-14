@@ -5,6 +5,13 @@ may change formats, always with a migration and a note here.
 
 ## Unreleased
 
+- **The caller's own account first, copying an installation** (oz-stroma-23, for Organyzm's AI of a person's
+  account): a manifest's `account = "user_or_space"` sends the caller's own account (`account.connect`) with **her own
+  settings** when she has one and the call names no instance, else the space's (`account_of` in the call's body says
+  which). `account.connect` takes `settings` (not secret, readable back by her alone in `GET /accounts`; migration
+  `0024_account_settings`). **New actions** `account.disconnect {capability}` (one's own account taken away) and
+  `action.copy {node, capability, instance?, to}` (`manage` on both: the same installation on another space, its space
+  account opened and sealed again for it by Stroma, never through the client). Tests `tests/accounts.rs`.
 - **Barriers: a kind that stops what is held above it** (stroma-19): `inherit: false` of a kind makes its nodes
   worth only the roles given on them and below them — no role, right or visibility from above (an organisation's
   owners see nothing of a person's own space under it), a barrier keeps an owner like a root, and its people are not

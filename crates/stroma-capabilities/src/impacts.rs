@@ -13,7 +13,9 @@ use stroma_graph::ports::impacts::{Impact, ImpactProvider};
 use stroma_graph::preview::StructurePreview;
 
 use crate::manifest::AccountKind;
-use crate::mgmt::{ACCOUNT_CONNECT, ACCOUNT_SET, CAPABILITY_ENABLE};
+use crate::mgmt::{
+    ACCOUNT_CONNECT, ACCOUNT_DISCONNECT, ACCOUNT_SET, CAPABILITY_COPY, CAPABILITY_ENABLE,
+};
 use crate::registry::Registry;
 use crate::resolve;
 use crate::store::CapStore;
@@ -49,6 +51,23 @@ impl SecretsImpacts {
                 subjects: vec![node.to_string()],
             });
         }
+        if s.action == CAPABILITY_COPY {
+            let node = s.node.as_ref()?;
+            return Some(Impact {
+                kind: "secrets.set".into(),
+                summary: format!(
+                    "the settings and the account that serve in {node} are installed on the other space too, the account sealed again there by Stroma (never shown, never through the client)"
+                ),
+                subjects: vec![node.to_string()],
+            });
+        }
+        if s.action == ACCOUNT_DISCONNECT {
+            return Some(Impact {
+                kind: "secrets.removed".into(),
+                summary: format!("your own account is taken away ({})", actor.user),
+                subjects: vec![actor.user.to_string()],
+            });
+        }
         if s.action == ACCOUNT_CONNECT {
             return Some(Impact {
                 kind: "secrets.set".into(),
@@ -64,9 +83,28 @@ impl SecretsImpacts {
         let node = s.node.as_ref()?;
         let installs = self.store.installs_above(&node.key, Some(cap)).await.ok()?;
         let install = resolve::choose(&installs, cap, None).ok()?;
+        let mine = if svc.manifest.account == AccountKind::UserOrSpace {
+            self.store
+                .user_account(&actor.user, cap)
+                .await
+                .ok()
+                .flatten()
+        } else {
+            None
+        };
+        if let Some(a) = mine {
+            return Some(Impact {
+                kind: "secrets.used".into(),
+                summary: format!(
+                    "{cap} receives your own account first: {} (values never shown)",
+                    a.fields.join(", ")
+                ),
+                subjects: a.fields,
+            });
+        }
         match svc.manifest.account {
             AccountKind::None => None,
-            AccountKind::Space => {
+            AccountKind::Space | AccountKind::UserOrSpace => {
                 let acct = self
                     .store
                     .space_account(&node.key, cap, &install.instance)

@@ -8,11 +8,12 @@ export const API_VERSION = "1";
 export const API_PREFIX = "/_stroma/v1";
 
 export interface Accounts {
-  accounts: {
+  accounts: Array<{
     capability: string;
     fields: string[];
+    settings?: Record<string, unknown> | null;
     updated_at_ms?: number;
-  }[];
+  }>;
 }
 
 export interface Action {
@@ -388,6 +389,13 @@ export interface ActionInputs {
     capability: string;
     /** The account's fields (the manifest's [secrets]): sealed, sent to the capability at call time, never readable back nor journaled. Write-only: a secret, never read back. */
     account: Record<string, string>;
+    /** Your own settings that are not secret (readable back by you: GET /accounts), sent instead of the installation's when your account is the one a call uses (account = "user_or_space": your AI's provider and model). */
+    settings?: Record<string, unknown>;
+  };
+  /** Take your own account of a capability away (connected by OAuth or with a key you set): Stroma forgets it; your calls use the space's account again when the capability has one. */
+  "account.disconnect": {
+    /** The capability's name (its manifest). */
+    capability: string;
   };
   /** Set the account a capability uses on a space and below (a shared mailbox, an API key). Write-only: never readable back. */
   "account.set": {
@@ -398,6 +406,17 @@ export interface ActionInputs {
     instance?: string;
     /** The account's fields (the manifest's [secrets]): sealed, sent to the capability at call time, never readable back nor journaled. Write-only: a secret, never read back. */
     account: Record<string, string>;
+  };
+  /** Install on another space a capability as it holds on this one: the same instance, its settings, and its space account sealed again for the other space by Stroma (never readable, never through the client). Needs manage on both. */
+  "action.copy": {
+    /** Where the capability holds now (installed here or above). */
+    node: string;
+    /** The capability's name (its manifest). */
+    capability: string;
+    /** Which installation (default: the one that serves there). */
+    instance?: string;
+    /** The other space, where it is installed the same way. */
+    to: string;
   };
   /** Add an action to the catalog from a package (a zip of its folder: action.toml, its input schema, a static widget). No code runs from a package: it is served by a capability (http) or made of other actions. */
   "action.create": {

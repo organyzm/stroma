@@ -101,11 +101,13 @@ what to decide; the decision goes through the device (the SDK's `withDevice` and
 See `capabilities.md`. A capability's actions are in `GET /actions` and run with `POST /actions/{name}` like the others.
 
 - `POST /actions/action.enable` (formerly `capability.enable`, still accepted) `{node, capability, instance?, settings?, account?}`, `action.disable`
-  `{node, capability, instance?}`, `account.set` `{node, capability, instance?, account}`, `account.connect`
-  `{capability, account}`: `account` is write-only (journaled as `[secret]`, never answered back).
+  `{node, capability, instance?}`, `action.copy` `{node, capability, instance?, to}` (manage on both; its account sealed
+  again by Stroma), `account.set` `{node, capability, instance?, account}`, `account.connect`
+  `{capability, account, settings?}`, `account.disconnect` `{capability}`: `account` is write-only (journaled as
+  `[secret]`, never answered back).
 - `GET /capabilities`: the loaded manifests. `GET /capabilities/at/{node}` (needs `view`): each instance holding there,
   enabled or not, where, its settings, and its account (where it was set, field names).
-- `GET /accounts`: your own accounts (capability, field names). `POST /accounts/{capability}/connect`:
+- `GET /accounts`: your own accounts (capability, field names, your own settings). `POST /accounts/{capability}/connect`:
   `{authorize_url, redirect_uri}` (OAuth); `GET /accounts/callback?state&code`: the provider's redirect.
 - `GET /capabilities/{name}/where`: the spaces the caller sees where `name` is enabled (`{capability, spaces: [{node, id,
   name, kind, instance}]}`): a widget opened in a command center lets the person pick one.

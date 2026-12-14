@@ -106,18 +106,28 @@ impl HttpExecutor {
         }
     }
 
-    /// The account the call uses, opened (`Null` without account).
+    /// The account the call uses, opened (`Null` without account), and the person's own
+    /// settings when it is her account that serves (`user_or_space`).
     async fn account(
         &self,
         s: &Service,
         call: &ExecCall,
         node: &Node,
         instance: &str,
-    ) -> Result<(Value, Vec<String>), ExecError> {
+    ) -> Result<(Value, Vec<String>, Option<Option<Value>>), ExecError> {
         let cap = &s.manifest.name;
+        if s.manifest.account == AccountKind::UserOrSpace
+            && call.input.get("instance").and_then(Value::as_str).is_none()
+        {
+            // Hers first (an instance named in the call wins: it is the space's).
+            if let Some(a) = self.store.user_account(&call.actor.user, cap).await? {
+                let fields = a.fields.clone();
+                return Ok((open(self.sealer.as_deref(), &a)?, fields, Some(a.settings)));
+            }
+        }
         let sealed = match s.manifest.account {
-            AccountKind::None => return Ok((Value::Null, Vec::new())),
-            AccountKind::Space => self
+            AccountKind::None => return Ok((Value::Null, Vec::new(), None)),
+            AccountKind::Space | AccountKind::UserOrSpace => self
                 .store
                 .space_account(&node.key, cap, instance)
                 .await?
@@ -134,7 +144,7 @@ impl HttpExecutor {
             })?,
         };
         let fields = sealed.fields.clone();
-        Ok((open(self.sealer.as_deref(), &sealed)?, fields))
+        Ok((open(self.sealer.as_deref(), &sealed)?, fields, None))
     }
 
     async fn post(
@@ -223,7 +233,18 @@ impl Executor for HttpExecutor {
                 }),
             });
         }
-        let (account, _) = self.account(s, call, &node, &instance).await?;
+        let (account, _, own) = self.account(s, call, &node, &instance).await?;
+        // Whose account the call carries: the person's own (with her settings) or the space's.
+        let account_of = match (&own, s.manifest.account) {
+            (_, AccountKind::None) => Value::Null,
+            (Some(_), _) | (None, AccountKind::User) => json!("user"),
+            (None, _) => json!("space"),
+        };
+        let settings = match own {
+            Some(Some(mine)) => mine,
+            Some(None) => json!({}),
+            None => install.settings.clone(),
+        };
         // The other spaces the input names (fields of type node), as the node above.
         let mut targets = serde_json::Map::new();
         for f in &decl.node_fields {
@@ -266,8 +287,9 @@ impl Executor for HttpExecutor {
             "targets": targets,
             "actor": actor,
             "input": call.input,
-            "settings": install.settings,
+            "settings": settings,
             "account": account,
+            "account_of": account_of,
             "api": api,
             "at_ms": call.now_ms,
         });

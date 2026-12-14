@@ -15,6 +15,12 @@
                   },
                   "type": "array"
                 },
+                "settings": {
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                },
                 "updated_at_ms": {
                   "type": "integer"
                 }

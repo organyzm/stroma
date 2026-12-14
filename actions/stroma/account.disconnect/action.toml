@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: Apache-2.0
+id = "account.disconnect"
+version = 1
+command = "disconnect"
+aliases = ["deconnecter", "déconnecter"]
+category = "expert"
+label = "Disconnect your account"
+done = "Your {capability} account is disconnected."
+widget = "widget/screen.js"
+summary = "Take your own account of a capability away (connected by OAuth or with a key you set): Stroma forgets it; your calls use the space's account again when the capability has one."
+executor = "builtin"
+mutates = true
+input = "input.schema.json"
+args = ["capability"]
