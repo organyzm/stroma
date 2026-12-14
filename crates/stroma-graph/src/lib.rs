@@ -25,6 +25,7 @@ pub mod kinds;
 pub mod mem;
 pub mod node;
 pub mod ns;
+pub mod operator;
 pub mod ports;
 pub mod preview;
 pub mod rules;
