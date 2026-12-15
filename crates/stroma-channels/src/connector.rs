@@ -1025,6 +1025,10 @@ async fn private_message(
         render::origin(&acc.id, None, id, false),
     );
     let w = Writer::Person(i.clone(), s);
+    ch.private_last
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(room.clone(), (acc.id.clone(), author.id.clone()));
     let event_id = write(
         ch,
         &w,
@@ -1420,6 +1424,22 @@ async fn private_send(
     author: &ExtUser,
     body: &str,
 ) -> Result<(), String> {
+    let known = ch
+        .private_last
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(room)
+        .cloned();
+    if let Some((channel, to)) = known
+        && let Some(acc) = ch.account(&channel).cloned()
+    {
+        let caps = acc.adapter.caps();
+        for t in render::outgoing_text(&caps, Some(author.name.as_str()), body) {
+            direct(&acc, &to, &t).await;
+        }
+        return Ok(());
+    }
+    // After a restart: the last private message mapped there, and the person's account on that service.
     let Some(last) = ch
         .store
         .map_last_private(room)
