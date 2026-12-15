@@ -273,9 +273,10 @@ def main():
                "messages": [m.get("content") for m in mine]})
 
         # R7: unlink, then an archived space.
+        before = {m.get("id") for m in channel_messages(place)}
         s7, o7 = alice.call("channel.unlink", {"node": node})
         bye = wait_message(place, lambda m: (m.get("author") or {}).get("id") == bot_id and not m.get("webhook_id")
-                           and m.get("id") != (hello or {}).get("id") and RUN not in m.get("content", ""))
+                           and m.get("id") not in before)
         notice7 = find_event(alice, room, lambda e: e.get("sender") == b.STROMA and "no longer connected" in body_of(e))
         after = "after the end %s" % RUN
         as_person(PREFIX + "Gina", after)
