@@ -1014,12 +1014,12 @@ impl crate::ports::GraphQueries for PgGraphQueries {
         // The nodes where she holds one of these roles, and every node below them (rights flow down; the
         // Authorizer checks each one afterwards).
         let rows: Vec<(String,)> = sqlx::query_as(
-            "SELECT DISTINCT k FROM (
+            "SELECT x.k FROM (
                SELECT g.node AS k FROM role_grants g WHERE g.subject = $1 AND g.role = ANY($2)
                UNION
                SELECT a.node AS k FROM role_grants g JOIN ancestors a ON a.ancestor = g.node
                 WHERE g.subject = $1 AND g.role = ANY($2)
-             ) x JOIN nodes n ON n.key = x.k WHERE NOT n.archived LIMIT 500",
+             ) x JOIN nodes n ON n.key = x.k WHERE NOT n.archived ORDER BY n.created_at DESC, n.key LIMIT 1000",
         )
         .bind(user.as_str())
         .bind(roles)
