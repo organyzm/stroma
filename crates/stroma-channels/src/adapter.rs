@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use std::fmt;
 
 use async_trait::async_trait;
+use serde_json::Value;
 use tokio::sync::mpsc;
 
 use crate::caps::Caps;
@@ -89,6 +90,18 @@ pub trait Adapter: Send + Sync + fmt::Debug {
     }
     /// The account leaves the place (or stops serving it, where it cannot leave).
     async fn leave(&self, place: &str) -> AdapterResult<()>;
+
+    /// Where people join a place, asked again after its creation (an invitation link); `None` when the
+    /// service gives none.
+    async fn invite(&self, place: &str) -> AdapterResult<Option<String>> {
+        let _ = place;
+        Ok(None)
+    }
+    /// How people reach the account in private, for applications that tell them (a phone number and its
+    /// link): public facts of the configuration only, never a secret.
+    fn contact(&self) -> Option<Value> {
+        None
+    }
 
     /// The address of the service's sign-in (`oauth_identity`; an installation in a host when
     /// `install`), coming back to `redirect` with `state`.

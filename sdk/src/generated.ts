@@ -218,6 +218,16 @@ export interface ChannelChoice {
   user: string;
 }
 
+export interface ChannelHosts {
+  hosts: {
+    channel: string;
+    created_at_ms?: number;
+    here: boolean;
+    host: string;
+    node: string;
+  }[];
+}
+
 export interface ChannelIdentities {
   identities: {
     created_at_ms?: number;
@@ -227,6 +237,19 @@ export interface ChannelIdentities {
     platform: string;
     user: string;
   }[];
+}
+
+export interface ChannelInvite {
+  channel: string;
+  invite: string | null;
+  link: string;
+}
+
+export interface ChannelLinkToken {
+  channel: string;
+  expires_at_ms?: number;
+  label: string;
+  name: string;
 }
 
 export interface ChannelLinks {
@@ -246,13 +269,15 @@ export interface ChannelLinks {
 }
 
 export interface Channels {
-  channels: {
+  channels: Array<{
     /** The sheet of capabilities: impersonate, edit, edit_secs, commands, create_place, host, place_acl, oauth_identity, history_import, join_approval, max_len, markdown, rate, coalesce_ms */
     caps: Record<string, unknown>;
+    /** How people reach the account in private (a number and its link: number, url), as configured or as the service says */
+    contact?: Record<string, unknown> | null;
     id: string;
     label: string;
     platform: string;
-  }[];
+  }>;
 }
 
 export interface Connect {
@@ -860,8 +885,11 @@ export const OPERATIONS = {
   listChannels: { method: "GET", path: "/channels", auth: true },
   getChannelConnect: { method: "GET", path: "/channels/connect/{token}", auth: false },
   postChannelConnect: { method: "POST", path: "/channels/connect/{token}", auth: false },
+  listChannelHosts: { method: "GET", path: "/channels/hosts", auth: true },
   listChannelIdentities: { method: "GET", path: "/channels/identities", auth: true },
+  getChannelLink: { method: "GET", path: "/channels/link/{token}", auth: false },
   listChannelLinks: { method: "GET", path: "/channels/links", auth: true },
+  getChannelInvite: { method: "GET", path: "/channels/links/{id}/invite", auth: true },
   channelIdentitySignIn: { method: "POST", path: "/channels/{channel}/identity", auth: true },
   installChannel: { method: "POST", path: "/channels/{channel}/install", auth: true },
   listDelegations: { method: "GET", path: "/delegations", auth: true },
@@ -903,8 +931,11 @@ export interface Operations {
   postChannelConnect: { params: { token: string }; body: {
   node: string;
 }; response: CallDone };
+  listChannelHosts: { params: { node: string }; body: undefined; response: ChannelHosts };
   listChannelIdentities: { params: {}; body: undefined; response: ChannelIdentities };
+  getChannelLink: { params: { token: string }; body: undefined; response: ChannelLinkToken };
   listChannelLinks: { params: { node?: string }; body: undefined; response: ChannelLinks };
+  getChannelInvite: { params: { id: string }; body: undefined; response: ChannelInvite };
   channelIdentitySignIn: { params: { channel: string }; body: undefined; response: SignInUrl };
   installChannel: { params: { channel: string }; body: {
   node: string;

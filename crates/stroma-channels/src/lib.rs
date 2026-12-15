@@ -115,6 +115,8 @@ pub struct ChannelsConfig {
     /// Pages of an application instead of Stroma's raw ones (`{token}`).
     pub link_page: Option<String>,
     pub connect_page: Option<String>,
+    /// The application's page where a sign-in ends (the outcome in its query) instead of Stroma's own.
+    pub done_page: Option<String>,
     pub unlinked: Unlinked,
     /// The roles whose holders may manage a node (candidates of the page of choice; the Authorizer decides).
     pub manager_roles: Vec<String>,
@@ -134,6 +136,9 @@ pub struct Account {
     /// Hosts where the operator installed the connector himself (`[[channels.accounts]] hosts`): one
     /// of them is attached to a space without an installation's proof (the right to manage still decides).
     pub hosts: Vec<String>,
+    /// How people reach the account in private, said by the operator (`[[channels.accounts]] contact`);
+    /// else the adapter's own ([`Adapter::contact`]).
+    pub contact: Option<serde_json::Value>,
 }
 
 /// The trunk: the accounts, the stores, the way into Matrix, and the write path (set once built).

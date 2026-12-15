@@ -307,7 +307,7 @@ fn ops() -> Vec<Op> {
             method: "get",
             path: "/channels",
             auth: true,
-            summary: "The connector's accounts (stroma-20): each channel's id, platform, label and sheet of capabilities",
+            summary: "The connector's accounts (stroma-20): each channel's id, platform, label, sheet of capabilities and how people reach it in private (contact)",
             params: vec![],
             body: None,
             responses: vec![("200", ok("Channels")), ("401", errors())],
@@ -335,6 +335,45 @@ fn ops() -> Vec<Op> {
             params: vec![],
             body: None,
             responses: vec![("200", ok("ChannelIdentities")), ("401", errors())],
+        },
+        Op {
+            id: "getChannelInvite",
+            method: "get",
+            path: "/channels/links/{id}/invite",
+            auth: true,
+            summary: "Where people join a live linked place again (an invitation link; null when the service gives none), for who sees its space",
+            params: vec![("id", "path", s(), true)],
+            body: None,
+            responses: vec![
+                ("200", ok("ChannelInvite")),
+                ("401", errors()),
+                ("404", errors()),
+                ("502", errors()),
+            ],
+        },
+        Op {
+            id: "listChannelHosts",
+            method: "get",
+            path: "/channels/hosts",
+            auth: true,
+            summary: "The hosts (a Discord server) attached to a space or a space above it, where channel.create_place makes its place",
+            params: vec![("node", "query", s(), true)],
+            body: None,
+            responses: vec![
+                ("200", ok("ChannelHosts")),
+                ("401", errors()),
+                ("404", errors()),
+            ],
+        },
+        Op {
+            id: "getChannelLink",
+            method: "get",
+            path: "/channels/link/{token}",
+            auth: false,
+            summary: "What an application's linking page shows before its button: the channel and the outside account's name behind a one-time link of `link` (nothing is used)",
+            params: vec![("token", "path", s(), true)],
+            body: None,
+            responses: vec![("200", ok("ChannelLinkToken")), ("404", errors())],
         },
         Op {
             id: "getChannelConnect",
@@ -796,6 +835,7 @@ fn schemas() -> Value {
             &["channels"],
             json!({ "channels": arr(obj(&["id", "platform", "label", "caps"], json!({
                 "id": str_(), "platform": str_(), "label": str_(),
+                "contact": json!({ "type": ["object", "null"], "description": "How people reach the account in private (a number and its link: number, url), as configured or as the service says" }),
                 "caps": json!({ "type": "object", "description": "The sheet of capabilities: impersonate, edit, edit_secs, commands, create_place, host, place_acl, oauth_identity, history_import, join_approval, max_len, markdown, rate, coalesce_ms" }),
             }))) }),
         ),
@@ -831,6 +871,29 @@ fn schemas() -> Value {
                     "id": str_(), "key": str_(), "name": str_(), "kind": str_(), "outsiders": arr(str_()) }))),
                 "members": arr(obj(&["id", "name"], json!({ "id": str_(), "name": str_(), "linked_as": nullable("string") }))),
             }),
+        ),
+    );
+    m.insert(
+        "ChannelInvite".into(),
+        obj(
+            &["link", "channel", "invite"],
+            json!({ "link": str_(), "channel": str_(), "invite": nullable("string") }),
+        ),
+    );
+    m.insert(
+        "ChannelHosts".into(),
+        obj(
+            &["hosts"],
+            json!({ "hosts": arr(obj(&["channel", "host", "node", "here"], json!({
+                "channel": str_(), "host": str_(), "node": str_(), "here": boolean(), "created_at_ms": int(),
+            }))) }),
+        ),
+    );
+    m.insert(
+        "ChannelLinkToken".into(),
+        obj(
+            &["channel", "label", "name"],
+            json!({ "channel": str_(), "label": str_(), "name": str_(), "expires_at_ms": int() }),
         ),
     );
     m.insert("SignInUrl".into(), obj(&["url"], json!({ "url": str_() })));

@@ -35,6 +35,8 @@ pub(crate) struct RawChannels {
     #[serde(default)]
     connect_page: Option<String>,
     #[serde(default)]
+    done_page: Option<String>,
+    #[serde(default)]
     unlinked: Option<String>,
     #[serde(default)]
     guest_role: Option<String>,
@@ -63,6 +65,9 @@ struct RawAccount {
     /// Hosts where the operator installed the connector himself (attached without an installation).
     #[serde(default)]
     hosts: Vec<String>,
+    /// How people reach the account in private (`{ number = "…", url = "…" }`), told to applications.
+    #[serde(default)]
+    contact: Option<std::collections::BTreeMap<String, String>>,
     // discord
     app_id: Option<String>,
     bot_token: Option<Secret>,
@@ -106,6 +111,7 @@ pub struct AccountSettings {
     pub name: String,
     pub kind: AccountKind,
     pub hosts: Vec<String>,
+    pub contact: Option<std::collections::BTreeMap<String, String>>,
 }
 
 /// `[channels]`.
@@ -120,6 +126,7 @@ pub struct ChannelsSettings {
     pub private_kind: Option<String>,
     pub link_page: Option<String>,
     pub connect_page: Option<String>,
+    pub done_page: Option<String>,
     pub refuse_unlinked: bool,
     pub guest_role: String,
     pub manager_roles: Vec<String>,
@@ -219,6 +226,7 @@ impl RawChannels {
                 name,
                 kind,
                 hosts: a.hosts,
+                contact: a.contact.filter(|c| !c.is_empty()),
             });
         }
         if let Some(a) = &self.agent {
@@ -239,6 +247,7 @@ impl RawChannels {
             private_kind: self.private_kind,
             link_page: self.link_page,
             connect_page: self.connect_page,
+            done_page: self.done_page,
             refuse_unlinked: unlinked == "refuse",
             guest_role: self.guest_role.unwrap_or_else(|| "guest".into()),
             manager_roles: self.manager_roles.unwrap_or_else(|| vec!["owner".into()]),
@@ -255,6 +264,10 @@ impl RawChannels {
     }
 }
 
+fn contact_of(a: &AccountSettings) -> Option<serde_json::Value> {
+    a.contact.as_ref().map(|c| serde_json::json!(c))
+}
+
 impl ChannelsSettings {
     /// The accounts with their adapters (`public_url`: where the fake service's sign-in lives).
     pub fn accounts(&self, public_url: &str) -> Result<Vec<Account>, String> {
@@ -268,6 +281,7 @@ impl ChannelsSettings {
                         adapter: f.clone(),
                         fake: Some((f, token.expose().to_owned())),
                         hosts: a.hosts.clone(),
+                        contact: contact_of(a),
                     }
                 }
                 AccountKind::Discord {
@@ -294,6 +308,7 @@ impl ChannelsSettings {
                     )?),
                     fake: None,
                     hosts: a.hosts.clone(),
+                    contact: contact_of(a),
                 },
                 AccountKind::Signal { number, rpc } => Account {
                     id: a.id.clone(),
@@ -306,6 +321,7 @@ impl ChannelsSettings {
                     )),
                     fake: None,
                     hosts: a.hosts.clone(),
+                    contact: contact_of(a),
                 },
             });
         }
@@ -373,5 +389,41 @@ caps = { impersonate = true, edit = true }
         assert!(slash.resolve(&NoEnv).is_err());
         let none = RawChannels::default().resolve(&NoEnv).unwrap();
         assert!(!none.enabled);
+    }
+
+    #[test]
+    fn contacts_and_the_application_s_end_page() {
+        let raw: RawChannels = toml::from_str(
+            r#"
+done_page = "https://app.acme.example/channels/done"
+[[accounts]]
+id = "signal"
+adapter = "signal"
+number = "+33100000000"
+rpc = "signal-cli:7583"
+[[accounts]]
+id = "chat"
+adapter = "fake"
+token = "t0123456789"
+contact = { number = "+33100000001", url = "https://chat.example/+33100000001" }
+"#,
+        )
+        .unwrap();
+        let s = raw.resolve(&NoEnv).unwrap();
+        assert_eq!(
+            s.done_page.as_deref(),
+            Some("https://app.acme.example/channels/done")
+        );
+        let accounts = s.accounts("https://stroma.acme.example").unwrap();
+        // the adapter's own contact (a Signal number and its link), unless the operator says one
+        assert!(accounts[0].contact.is_none());
+        assert_eq!(
+            accounts[0].adapter.contact().unwrap()["url"],
+            "https://signal.me/#p/+33100000000"
+        );
+        assert_eq!(
+            accounts[1].contact.as_ref().unwrap()["number"],
+            "+33100000001"
+        );
     }
 }

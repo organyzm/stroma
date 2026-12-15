@@ -585,6 +585,7 @@ fn build_channels(
         private_kind: c.private_kind.clone(),
         link_page: c.link_page.clone(),
         connect_page: c.connect_page.clone(),
+        done_page: c.done_page.clone(),
         unlinked: if c.refuse_unlinked {
             stroma_channels::Unlinked::Refuse
         } else {

@@ -240,6 +240,12 @@ impl Adapter for FakeAdapter {
         self.op(json!({"op": "leave", "place": place}));
         Ok(())
     }
+    async fn invite(&self, place: &str) -> AdapterResult<Option<String>> {
+        Ok(self
+            .caps()
+            .create_place
+            .then(|| format!("https://fake.invalid/join/{place}")))
+    }
     fn oauth_url(&self, state: &str, redirect: &str, install: bool) -> AdapterResult<String> {
         let caps = self.caps();
         if !(caps.oauth_identity || install) {
