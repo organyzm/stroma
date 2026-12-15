@@ -10,7 +10,7 @@
 //!
 //! Each action has one `!command` word (and aliases), unique in the catalog:
 //! a duplicate is refused when it is registered. Former names (`capability.enable`,
-//! now `action.enable`) still resolve.
+//! now `capability.enable`) still resolve.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -604,23 +604,20 @@ mod tests {
         let c = Catalog::empty();
         c.register(
             action(
-                "action.enable",
-                json!({"former_ids": ["capability.enable"], "command": "enable"}),
+                "capability.enable",
+                json!({"former_ids": ["action.enable"], "command": "enable"}),
             ),
             ExecutorRef("x".into()),
         )
         .unwrap();
-        assert_eq!(c.get("capability.enable").unwrap().name, "action.enable");
+        assert_eq!(c.get("action.enable").unwrap().name, "capability.enable");
         assert_eq!(
-            c.canonical("capability.enable").as_deref(),
-            Some("action.enable")
+            c.canonical("action.enable").as_deref(),
+            Some("capability.enable")
         );
-        assert!(c.validate("capability.enable", &json!({})).is_ok());
+        assert!(c.validate("action.enable", &json!({})).is_ok());
         assert!(matches!(
-            c.register(
-                action("capability.enable", json!({})),
-                ExecutorRef("x".into())
-            ),
+            c.register(action("action.enable", json!({})), ExecutorRef("x".into())),
             Err(CatalogError::Duplicate(_))
         ));
     }

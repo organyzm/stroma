@@ -61,7 +61,7 @@ pub struct ActionDescriptor {
     /// What Stroma says once it is done (`{node} moved under {to}.`).
     #[serde(default)]
     pub done: Option<String>,
-    /// Former names, still accepted (`capability.enable` for `action.enable`).
+    /// Former names, still accepted (`action.enable` for `capability.enable`).
     #[serde(default)]
     pub former_ids: Vec<String>,
     #[serde(default)]

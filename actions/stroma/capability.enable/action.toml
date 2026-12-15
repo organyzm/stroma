@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
-id = "action.enable"
-former_ids = ["capability.enable"]
+id = "capability.enable"
+former_ids = ["action.enable"]
 version = 1
 command = "enable"
 aliases = ["activer"]
 category = "expert"
-label = "Turn an action on"
+label = "Turn a capability on"
 done = "{capability} is turned on in {node}."
 widget = "widget/screen.js"
 summary = "Enable a capability on a space, for it and everything below (optionally with its settings and the account it uses there)."

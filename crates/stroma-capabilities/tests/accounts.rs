@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Accounts of a capability with `account = "user_or_space"` (oz-stroma-23): the caller's own
 //! account first, with her own settings (an AI of her account), else the space's; an instance named
-//! in the call takes the space's; `account.disconnect` takes hers away; `action.copy` installs on
+//! in the call takes the space's; `account.disconnect` takes hers away; `capability.copy` installs on
 //! another space what holds on one, its account sealed again for the other space by Stroma.
 
 use std::sync::{Arc, Mutex};
@@ -147,7 +147,7 @@ question = "string"
     // The space's account and settings.
     let r = pipeline
         .call(call(
-            "action.enable",
+            "capability.enable",
             json!({"node": dupont, "capability": "ai", "settings": {"model": "space-model"},
                    "account": {"api_key": "space-key"}}),
         ))
@@ -230,7 +230,7 @@ question = "string"
     );
     let r = pipeline
         .call(call(
-            "action.copy",
+            "capability.copy",
             json!({"node": dupont, "capability": "ai", "to": martin}),
         ))
         .await;
@@ -257,7 +257,7 @@ question = "string"
     assert!(
         pipeline
             .call(call(
-                "action.copy",
+                "capability.copy",
                 json!({"node": dupont, "capability": "ai", "to": dupont}),
             ))
             .await

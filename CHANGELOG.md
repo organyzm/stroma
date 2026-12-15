@@ -5,6 +5,10 @@ may change formats, always with a migration and a note here.
 
 ## Unreleased
 
+- **One term: capability** (oz-stroma-25): the actions that enable, disable and copy a capability are
+  `capability.enable`, `capability.disable` and `capability.copy` again; `action.enable`/`action.disable`/`action.copy`
+  stay accepted as former names (`former_ids`, `stroma_actions::RENAMED`), the journal records the new name. The
+  SDK's `ActionInputs` keys follow (`client.capabilities` unchanged). No migration.
 - **The tree says each node's visibility** (oz-stroma-24, Organyzm's menu ranges the public spaces apart): every
   entry of `GET /tree` carries `visibility`, the one set on the node itself (`space.set_visibility`; the model's
   default when none was set), not what it draws from its ancestors. `Access::visibilities` (a default that gives none,

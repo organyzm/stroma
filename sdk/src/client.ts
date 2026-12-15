@@ -226,14 +226,14 @@ export class Stroma extends Session {
       this.request<CapabilityWhere>("GET", `/capabilities/${enc(name)}/where`).then((x) => x.spaces),
     /** Enables a capability on a space and below; `account`: its secrets (write-only, never read back). */
     enable: (node: SpaceRef, capability: string, opts: { instance?: string; settings?: Record<string, unknown>; account?: Record<string, string> } = {}) =>
-      this.call("action.enable", { node: ref(node), capability, ...opts } as ActionInputs["action.enable"]),
+      this.call("capability.enable", { node: ref(node), capability, ...opts } as ActionInputs["capability.enable"]),
     disable: (node: SpaceRef, capability: string, opts: { instance?: string } = {}) =>
-      this.call("action.disable", { node: ref(node), capability, ...opts } as ActionInputs["action.disable"]),
+      this.call("capability.disable", { node: ref(node), capability, ...opts } as ActionInputs["capability.disable"]),
     setAccount: (node: SpaceRef, capability: string, account: Record<string, string>, opts: { instance?: string } = {}) =>
       this.call("account.set", { node: ref(node), capability, account, ...opts } as ActionInputs["account.set"]),
     /** Installs on `to` what holds on `node`: its settings, and its space account sealed again by Stroma (manage on both). */
     copy: (node: SpaceRef, capability: string, to: SpaceRef, opts: { instance?: string } = {}) =>
-      this.call("action.copy", { node: ref(node), capability, to: ref(to), ...opts } as ActionInputs["action.copy"]),
+      this.call("capability.copy", { node: ref(node), capability, to: ref(to), ...opts } as ActionInputs["capability.copy"]),
   };
 
   readonly accounts = {

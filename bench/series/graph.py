@@ -324,11 +324,11 @@ def main():
         s, cat = alice.api("GET", "/actions")
         acts = {a["name"]: a for a in cat.get("actions", [])}
         check("G12c", "GET /actions: each action's command and category (create/main, kind/expert, accept/internal), "
-              "action.enable formerly capability.enable",
+              "capability.enable formerly action.enable",
               acts.get("space.create", {}).get("command") == "create" and acts["space.create"].get("category") == "main"
               and acts.get("space.set_kind", {}).get("category") == "expert"
               and acts.get("member.accept", {}).get("category") == "internal"
-              and "capability.enable" in acts.get("action.enable", {}).get("former_names", []),
+              and "action.enable" in acts.get("capability.enable", {}).get("former_names", []),
               {k: acts.get(k, {}).get("category") for k in ("space.create", "space.set_kind", "member.accept")})
 
         def package(files):
@@ -365,8 +365,8 @@ def main():
         sd, denied = bob.call("action.create", {"node": acme, "upload": up.get("upload", "")})
         check("G12e", "a package with code is refused (400); Bob (no role) cannot add an action (403)",
               sb == 400 and "not allowed" in bad.get("error", "") and sd == 403, (sb, bad, sd, denied))
-        s_old, by_old = alice.call("capability.enable", {"node": acme, "capability": "nope"})
-        check("G12f", "capability.enable (the former name) still reaches action.enable",
+        s_old, by_old = alice.call("action.enable", {"node": acme, "capability": "nope"})
+        check("G12f", "action.enable (the former name) still reaches capability.enable",
               by_old.get("code") != "unknown_action", (s_old, by_old))
         alice.call("action.revoke", {"node": acme, "action": "bench.kickoff_%s" % RUN})
 

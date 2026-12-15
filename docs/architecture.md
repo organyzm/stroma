@@ -45,7 +45,7 @@ crates/
                    flows, delays), runner.rs (plays the flows: ask, remind, notify, expire, cancel), access.rs
                    (access.request: the holders of grant told)
   stroma-capabilities/ manifest.rs (capability.toml), registry.rs, executor.rs (HTTP, signed), mgmt.rs
-                   (action.enable/disable, formerly capability.*, account.set/connect), gate.rs (enabled here or above, reads), resolve.rs
+                   (capability.enable/disable, formerly action.enable/disable/copy, account.set/connect), gate.rs (enabled here or above, reads), resolve.rs
                    (nearest installation, instances), seal.rs (sealed accounts), sign.rs (HMAC signature), store.rs
                    (installs, accounts: Postgres, memory), impacts.rs (secrets), relay.rs (webhooks), oauth.rs, api.rs,
                    widgets.rs (the widgets of capabilities, for the projection)

@@ -408,43 +408,12 @@ export interface ActionInputs {
     /** The account's fields (the manifest's [secrets]): sealed, sent to the capability at call time, never readable back nor journaled. Write-only: a secret, never read back. */
     account: Record<string, string>;
   };
-  /** Install on another space a capability as it holds on this one: the same instance, its settings, and its space account sealed again for the other space by Stroma (never readable, never through the client). Needs manage on both. */
-  "action.copy": {
-    /** Where the capability holds now (installed here or above). */
-    node: string;
-    /** The capability's name (its manifest). */
-    capability: string;
-    /** Which installation (default: the one that serves there). */
-    instance?: string;
-    /** The other space, where it is installed the same way. */
-    to: string;
-  };
   /** Add an action to the catalog from a package (a zip of its folder: action.toml, its input schema, a static widget). No code runs from a package: it is served by a capability (http) or made of other actions. */
   "action.create": {
     /** The organisation (a top-level space) whose owner adds the action. */
     node: string;
     /** A package sent before (POST /_stroma/v1/action-packages): a zip of the action's folder. */
     upload: string;
-  };
-  /** Disable a capability on a space and everything below, even if a space above enables it. */
-  "action.disable": {
-    node: string;
-    /** The capability's name (its manifest). */
-    capability: string;
-    /** Which installation (default: "default"); several may live side by side. */
-    instance?: string;
-  };
-  /** Enable a capability on a space, for it and everything below (optionally with its settings and the account it uses there). */
-  "action.enable": {
-    node: string;
-    /** The capability's name (its manifest). */
-    capability: string;
-    /** Which installation (default: "default"); several may live side by side. */
-    instance?: string;
-    /** Settings that are not secret (readable), sent with every call. */
-    settings?: Record<string, unknown>;
-    /** The account's fields (the manifest's [secrets]): sealed, sent to the capability at call time, never readable back nor journaled. Write-only: a secret, never read back. */
-    account?: Record<string, string>;
   };
   /** Show the actions you can launch: the everyday ones, or all of them with expert. */
   "action.list": {
@@ -479,6 +448,37 @@ export interface ActionInputs {
     decision: "approve" | "reject";
     /** Why, for the person who asked. */
     note?: string;
+  };
+  /** Install on another space a capability as it holds on this one: the same instance, its settings, and its space account sealed again for the other space by Stroma (never readable, never through the client). Needs manage on both. */
+  "capability.copy": {
+    /** Where the capability holds now (installed here or above). */
+    node: string;
+    /** The capability's name (its manifest). */
+    capability: string;
+    /** Which installation (default: the one that serves there). */
+    instance?: string;
+    /** The other space, where it is installed the same way. */
+    to: string;
+  };
+  /** Disable a capability on a space and everything below, even if a space above enables it. */
+  "capability.disable": {
+    node: string;
+    /** The capability's name (its manifest). */
+    capability: string;
+    /** Which installation (default: "default"); several may live side by side. */
+    instance?: string;
+  };
+  /** Enable a capability on a space, for it and everything below (optionally with its settings and the account it uses there). */
+  "capability.enable": {
+    node: string;
+    /** The capability's name (its manifest). */
+    capability: string;
+    /** Which installation (default: "default"); several may live side by side. */
+    instance?: string;
+    /** Settings that are not secret (readable), sent with every call. */
+    settings?: Record<string, unknown>;
+    /** The account's fields (the manifest's [secrets]): sealed, sent to the capability at call time, never readable back nor journaled. Write-only: a secret, never read back. */
+    account?: Record<string, string>;
   };
   /** Let one of your agents (an AI agent with its own Matrix account) call these actions for you on this space and below, until a deadline. Never more than your own rights, checked at every call; what you did not delegate waits for your approval. Only from your own verified device. */
   "delegation.grant": {

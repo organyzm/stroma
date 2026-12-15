@@ -1,6 +1,6 @@
 # Tutorial 4: a capability in TypeScript
 
-A **capability** is an action on the outside world served by your own HTTP endpoint; Stroma checks every call against
+A **capability** acts on the outside world through actions served by your own HTTP endpoint; Stroma checks every call against
 the model, then calls your endpoint, signed ([capabilities](../capabilities.md)). Acme writes `quotes`: members draft a
 quote for a client, and sending it waits for an owner. It is written with [`@matrix-stroma/sdk`](../../sdk).
 

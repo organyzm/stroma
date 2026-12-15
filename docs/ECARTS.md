@@ -447,7 +447,7 @@ before any code. Each line: what changed, why, and where it is decided.
   (`!create` canonical; `new`, `nouveau`, French words and the former words kept as `aliases`), and the positional
   syntax comes from `args`/`keywords` of the manifest. A duplicate word is refused when the catalog is loaded (the
   daemon does not start). `!adopt` (it walks a room and its children) and `!secure` stay commands, not actions.
-- **Renamed**: `capability.enable`/`capability.disable` are `action.enable`/`action.disable` (`former_ids`). Both names
+- **Renamed** (reversed by oz-stroma-25, below): `capability.enable`/`capability.disable` are `action.enable`/`action.disable` (`former_ids`). Both names
   are accepted everywhere (API, commands, held calls, models' `actions:`/`approvals:`, delegations, bounded tokens:
   `stroma_actions::RENAMED`); the journal records the new name. Bench series updated (C1, C18, S14, M5).
   The input field stays `capability` (what is enabled is a capability, a service with several actions).
@@ -662,3 +662,13 @@ before any code. Each line: what changed, why, and where it is decided.
   invitation). Only `role.grant` on the node itself is let through: `member.invite`/`member.join` and visibility stay
   refused, and only the agent of the node granted on (a node below has its own). The match ignores ASCII case
   (Organyzm writes the key in lower case). Default taken: a-trancher D249.
+
+## oz-stroma-25 (one term: capability)
+
+- **`capability.enable`, `capability.disable`, `capability.copy` are the names again** (Julien, 2026-12-15: "Capability
+  c'est le bon terme !"): what is enabled, disabled or copied is a capability, so the action says so. `action.enable`,
+  `action.disable` and `action.copy` are their former names (`former_ids`, `stroma_actions::RENAMED` the other way
+  round): still accepted everywhere the earlier rename was (API, commands, held calls, models' `actions:`/`approvals:`,
+  delegations, bounded tokens), the journal records the new name. Nothing is migrated: calls journaled under
+  `action.*` or `capability.*` stay as written (the bench series count both names). "action" keeps its meaning: an
+  entry of the catalog, which a capability serves several of.

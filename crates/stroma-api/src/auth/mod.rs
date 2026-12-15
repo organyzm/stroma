@@ -109,7 +109,7 @@ impl Sessions {
 
     /// Whether the session may call `action` (always, unless bounded).
     pub fn allows(&self, token: &str, action: &str) -> bool {
-        // An action renamed answers to both names (capability.enable, action.enable).
+        // An action renamed answers to both names (action.enable, capability.enable).
         let mut names = vec![action];
         for (former, now) in stroma_actions::RENAMED {
             if action == former {

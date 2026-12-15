@@ -46,7 +46,7 @@ device = false                   # true: only from a checked device (added to th
 parent = "contribute"
 ```
 
-Other fields: `version`, `former_ids` (names it had before: `action.enable` was `capability.enable`; both are
+Other fields: `version`, `former_ids` (names it had before: `capability.enable` was `action.enable`; both are
 accepted, by the API, the commands, models, approval rules and delegations), `output = "private"` (the output goes to the
 caller only, never journaled nor held), `kinds` (offered only in spaces of these kinds), `service` (executor `http`: the
 capability that serves it), `[[steps]]` (executor `actions`).

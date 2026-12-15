@@ -697,7 +697,7 @@ impl Pipeline {
         let Some(desc) = self.catalog.get(&req.action) else {
             return req;
         };
-        // A former name (capability.enable) is journaled and checked as the action it is now.
+        // A former name (action.enable) is journaled and checked as the action it is now.
         req.action = desc.name.clone();
         let mut tx = None;
         for t in &desc.targets {

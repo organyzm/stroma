@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
-id = "action.copy"
+id = "capability.copy"
+former_ids = ["action.copy"]
 version = 1
 command = "copy"
 aliases = ["copier"]

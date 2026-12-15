@@ -101,7 +101,7 @@ impl AccountKind {
         }
     }
 
-    /// A space may hold an account of it (set with `action.enable` or `account.set`).
+    /// A space may hold an account of it (set with `capability.enable` or `account.set`).
     pub fn space_held(&self) -> bool {
         matches!(self, Self::Space | Self::UserOrSpace)
     }

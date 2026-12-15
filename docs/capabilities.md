@@ -1,6 +1,6 @@
 # Capabilities (stroma-capabilities)
 
-A **capability** is an action on the outside world (send an e-mail, open an issue, create an invoice), written by a
+A **capability** acts on the outside world through its actions (send an e-mail, open an issue, create an invoice), written by a
 developer in **any language** as an HTTP service and declared by a **manifest**, `capability.toml`. Its actions join
 the one catalog of Stroma: same pipeline as `space.*` (input schema, kinds, the model's Authorizer, the Gate with
 approvals, the journal), same commands in Matrix, same preview, same API. Examples:
@@ -64,8 +64,8 @@ device's request) says `{"private": true}` too, and such a call never waits for 
 held: nobody would be waiting for its output).
 
 **Capabilities of a kind** (`capabilities: [mail]` in the kind set, oz-stroma-02b): enabled on a node created with that
-kind or taking it (`space.set_kind`), default instance, no settings nor account (set them with `action.enable` or
-`account.set`); journaled as `action.enable` of who created it, output `by_kind`; never over a row of the node's own
+kind or taking it (`space.set_kind`), default instance, no settings nor account (set them with `capability.enable` or
+`account.set`); journaled as `capability.enable` of who created it, output `by_kind`; never over a row of the node's own
 (a capability disabled there on purpose stays disabled), nothing when it already holds from above.
 
 Every action gets two more fields: `node` (required: the space it runs in, its target in the role `node` with the
@@ -76,16 +76,16 @@ developer, a-trancher D39). A manifest declaring `reads = ["messages"]` is refus
 
 ## Installation, instances, accounts
 
-- `action.enable { node, capability, instance?, settings?, account? }` (formerly `capability.enable`, both names accepted; needs `manage`): the capability holds on
-  that space and **everything below**; the nearest installation above a space decides, so `action.disable` lower
+- `capability.enable { node, capability, instance?, settings?, account? }` (formerly `action.enable`, both names accepted; needs `manage`): the capability holds on
+  that space and **everything below**; the nearest installation above a space decides, so `capability.disable` lower
   down turns it off there. A call outside every enabled space is **denied** by the capability Gate, before any
   approval is asked.
 - **Several instances** live side by side (`instance = "support"`, default `default`): each with its settings and
   account. A call names one with `instance=`; without it, `default` if it holds there, else the only one enabled, else
   the call is refused as ambiguous.
-- **Space accounts** (`account = "space"`): set with `action.enable` or `account.set { node, capability, instance?,
+- **Space accounts** (`account = "space"`): set with `capability.enable` or `account.set { node, capability, instance?,
   account }`, inherited below (the nearest one decides).
-- **Copying an installation** (`action.copy { node, capability, instance?, to }`, needs `manage` on both spaces): the
+- **Copying an installation** (`capability.copy { node, capability, instance?, to }`, needs `manage` on both spaces): the
   instance that serves on `node` (installed there or above) is installed on `to` with the same settings, and its space
   account, opened by Stroma and **sealed again** for `to` (bound to that row), never passing through the client nor
   the journal; the output gives field names only.
@@ -99,7 +99,7 @@ developer, a-trancher D39). A manifest declaring `reads = ["messages"]` is refus
   call that names no `instance` carries the caller's own account when she connected one, **with her own settings** in
   place of the installation's; otherwise (or when the call names an instance) the space's account, as with `space`.
   The body says which: `account_of = "user" | "space"` (`null` without account). Both `account.connect` and
-  `account.set` / `action.enable` with `account` apply; the capability must still be enabled where the call runs.
+  `account.set` / `capability.enable` with `account` apply; the capability must still be enabled where the call runs.
 - **Secrets** are the account's fields. They are **write-only**: the schemas mark them `writeOnly`, the journal records
   `[secret]` in their place, an action carrying them never waits for an approval (it is denied instead of held), a
   Matrix message carrying them is refused (it would stay in the room's history: use the API), and they are **sealed**

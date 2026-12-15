@@ -111,7 +111,7 @@ not when the call would also wait for someone's approval: then it is refused, to
 ## Secrets
 
 A widget form that sets an account (the e-mail widget's "Mailbox" for owners) calls `account.set` (or
-`action.enable`) through the API: write-only, journaled as `[secret]`, never answered back, never in a Matrix
+`capability.enable`) through the API: write-only, journaled as `[secret]`, never answered back, never in a Matrix
 message.
 
 ## Request access

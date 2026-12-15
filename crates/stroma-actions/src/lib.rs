@@ -46,9 +46,10 @@ pub use stroma_graph;
 /// Actions renamed since they were first published: (former name, current name).
 /// The catalog resolves the former names (their manifests' `former_ids`); models,
 /// approval rules and delegations written with them keep applying.
-pub const RENAMED: [(&str, &str); 2] = [
-    ("capability.enable", "action.enable"),
-    ("capability.disable", "action.disable"),
+pub const RENAMED: [(&str, &str); 3] = [
+    ("action.enable", "capability.enable"),
+    ("action.disable", "capability.disable"),
+    ("action.copy", "capability.copy"),
 ];
 
 /// The former names of action `name`.

@@ -275,7 +275,7 @@ actions:                 # the permission asked on each node an action names
   space.archive:  {node: manage}
   role.grant:     {node: grant}
   message.write:  {node: contribute}
-  action.enable: {node: manage}
+  capability.enable: {node: manage}
   account.set:    {node: manage}
   delegate:       {node: delegate}
   # …

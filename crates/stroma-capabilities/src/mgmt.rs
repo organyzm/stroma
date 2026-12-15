@@ -25,17 +25,17 @@ use crate::store::{CapStore, CapWrite, Install, SealedAccount, SecretScope};
 
 /// Name of this executor.
 pub const EXECUTOR: &str = "capabilities";
-/// `action.enable` (formerly `capability.enable`, still accepted).
-pub const CAPABILITY_ENABLE: &str = "action.enable";
-/// `action.disable` (formerly `capability.disable`, still accepted).
-pub const CAPABILITY_DISABLE: &str = "action.disable";
+/// `capability.enable` (formerly `action.enable`, still accepted).
+pub const CAPABILITY_ENABLE: &str = "capability.enable";
+/// `capability.disable` (formerly `action.disable`, still accepted).
+pub const CAPABILITY_DISABLE: &str = "capability.disable";
 pub const ACCOUNT_SET: &str = "account.set";
 pub const ACCOUNT_CONNECT: &str = "account.connect";
 /// Takes the caller's own account of a capability away.
 pub const ACCOUNT_DISCONNECT: &str = "account.disconnect";
 /// Installs on another space what holds on this one: same instance, same settings, and its
 /// space account sealed again for the other space (never through the client).
-pub const CAPABILITY_COPY: &str = "action.copy";
+pub const CAPABILITY_COPY: &str = "capability.copy";
 
 pub const SCHEMAS: [&str; 6] = [
     CAPABILITY_ENABLE,

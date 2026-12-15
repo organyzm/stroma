@@ -100,8 +100,8 @@ what to decide; the decision goes through the device (the SDK's `withDevice` and
 
 See `capabilities.md`. A capability's actions are in `GET /actions` and run with `POST /actions/{name}` like the others.
 
-- `POST /actions/action.enable` (formerly `capability.enable`, still accepted) `{node, capability, instance?, settings?, account?}`, `action.disable`
-  `{node, capability, instance?}`, `action.copy` `{node, capability, instance?, to}` (manage on both; its account sealed
+- `POST /actions/capability.enable` (formerly `action.enable`, still accepted) `{node, capability, instance?, settings?, account?}`, `capability.disable`
+  `{node, capability, instance?}`, `capability.copy` `{node, capability, instance?, to}` (manage on both; its account sealed
   again by Stroma), `account.set` `{node, capability, instance?, account}`, `account.connect`
   `{capability, account, settings?}`, `account.disconnect` `{capability}`: `account` is write-only (journaled as
   `[secret]`, never answered back).

@@ -8,7 +8,7 @@
 //!   one catalog of `stroma-actions` (same pipeline as `space.*`).
 //! - [`executor`]: the HTTP executor (signed call, call ID as idempotency key,
 //!   the account's secrets opened only to be sent) and [`mgmt`], the executor
-//!   of `action.enable`, `action.disable`, `action.copy` (the same
+//!   of `capability.enable`, `capability.disable`, `capability.copy` (the same
 //!   installation on another space, its account sealed again), `account.set`,
 //!   `account.connect` and `account.disconnect`.
 //! - [`gate`]: a capability runs only where it is enabled (on the node or

@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
-id = "action.disable"
-former_ids = ["capability.disable"]
+id = "capability.disable"
+former_ids = ["action.disable"]
 version = 1
 command = "disable"
 aliases = ["desactiver", "désactiver"]
 category = "expert"
-label = "Turn an action off"
+label = "Turn a capability off"
 done = "{capability} is turned off in {node}."
 widget = "widget/screen.js"
 summary = "Disable a capability on a space and everything below, even if a space above enables it."
