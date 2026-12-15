@@ -67,6 +67,9 @@ An AI agent (Claude, or any assistant that speaks MCP) gets its own account and 
 in the spaces they chose, for a limited time. It sees the same actions as a person and goes through the same checks;
 what it asks that should wait for someone, waits, and it never approves. Take the delegation back and it stops.
 
+A space can also be connected to a Discord channel or a Signal group: people there write in their own name once they
+link their account, and call the space's agent from there ([channels](docs/channels.md)).
+
 ## Approval and trace
 
 The model says which actions wait for someone: archiving a project waits for an owner, an e-mail to a client waits

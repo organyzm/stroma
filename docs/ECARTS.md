@@ -662,3 +662,31 @@ before any code. Each line: what changed, why, and where it is decided.
   invitation). Only `role.grant` on the node itself is let through: `member.invite`/`member.join` and visibility stay
   refused, and only the agent of the node granted on (a node below has its own). The match ignores ASCII case
   (Organyzm writes the key in lower case). Default taken: a-trancher D249.
+
+## stroma-20 (channels: Discord, Signal, a fake one)
+
+- **The connector is a worker of the daemon**, not a process of its own (the brief: "a connector process"): it needs the
+  write path, the application service's namespace (guests), the vault and the inbox's events, all in the daemon; an
+  adapter's own transport (signal-cli) stays a separate process. Splitting it out later changes no table nor action
+  (a-trancher D257).
+- **Discord without serenity**: a small client of its own (REST with reqwest, the gateway with tokio-tungstenite on the
+  rustls/ring of the rest of Stroma): serenity would bring a second HTTP and TLS stack; the translation is unit-tested,
+  the real service only by the DISCORD-REAL series once a test bot is given (not run: no token) (D258).
+- **"channel" is an account of the configuration** (`[[channels.accounts]] id`) in every action; an **identity holds for
+  a service** (`platform`): linked through one Discord bot, linked for every bot of Discord on this Stroma (D259).
+- **Guests** are accounts of Stroma's namespace (`@<user_prefix>ch_<platform>_<id>`), their role given by the person who
+  connected the place (`role.grant` as her, after `channel.admit`); a guest's call of the agent is neutralized in the text
+  (a word joiner after the `@`), so an agent that reads text (Organyzm's Glia) is not called (D260).
+- **A linked person who is not a member** asks for access (`access.request`, permission `view`) and writes as a guest
+  meanwhile (D261). **`identity.unbind`** is the person's own only (an owner's way is not built, D262).
+- **`channel.create_place` links at once** (one call, one journal entry: made and linked), rather than a second call of
+  `channel.link` (D263).
+- **Attachments travel as links** (the outside file's address in the text; a Matrix file is announced by its name), not
+  through the media repository yet (D264).
+- **An archived node ends its links**; a place the connector made is kept read-only in an "Archives" category of its
+  host, another one is left (D265). No history import; leaving a place takes no role away (defaults of the brief).
+- **Signal**: refusing an entry uses `updateGroup removeMember`; signal-cli's exact JSON-RPC names are unit-tested against
+  a fake signal-cli, not the real one (no number: oz-stroma-25 part B) (D266).
+- **The bench**: two fake accounts in the daemon (`fake`, `fakehost`), their routes behind a token; the bench's model gets a
+  kind `vault` (encrypted, never hydrated) for K3; Eve plays the agent (`[channels] agent`); MAS's static client gets the
+  redirect URI of channels.

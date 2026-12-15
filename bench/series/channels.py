@@ -1,0 +1,436 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""CHANNELS series of the Stroma test bench (stroma-20-canaux). Runs on the server, as root, through
+bench/run.sh --series channels (which holds the bench lock). The fake channels of the daemon ([channels] of
+config/stroma.toml.in: "fake", posting under people's names and editing; "fakehost", with hosts, private places and
+its own sign-in) are driven through their routes on the loopback port: the series puts events of the outside in and
+reads what the connector did there. The logic is the trunk's, the same for Discord and Signal.
+
+Alice owns the run's organisation, Bob is a member, Carla and Dan have no role, Eve plays the agent every node calls.
+  K1  Alice links her account (private "link" -> one-time link -> sign-in at MAS -> identity.bind, confirmed from her
+      device): the device "Fake (connector)" is in her list; later her messages are written by her (sender @alice)
+  K2  !relier by Bob (linked, no right to manage): no node offered, a link refused; by Alice: the node chosen, linked,
+      announced in the place and in the room
+  K3  a node of an encrypted kind: channel.link refused
+  K4  someone not linked writes: a guest of Stroma's namespace, role guest, nothing more; calling the agent: "link your
+      account", the agent not called (no mention, the call neutralized)
+  K5  "@agent" from the place (Bob, linked): the agent is mentioned; its answer and its edits come back as one message
+      edited in place (with edit), or only its last state once (without edit, the author as a prefix)
+  K6  a private conversation with the connector: in Alice's own space (myspace) of the organisation she chose (!org),
+      the agent called without a mention
+  K7  channel.unlink and an archived node: announced on both sides, the connector leaves, nothing more is copied;
+      identity.unbind: the device is gone
+  K8  an entry: filtered (approved) where the connector administers the place, declared where it does not (4c)
+  K9  a host attached by the installation (fakehost: the install's way back), Carla links by the service's sign-in; a
+      place made for a node is private: only the linked members see it; their role revoked, they no longer do
+
+Prints one line per check, then RESUME; exit 0 only when every check passes. Result in
+<STROMA_BENCH_HOME>/state/channels-last.json.
+"""
+import html
+import html.parser
+import http.cookiejar
+import json
+import os
+import re
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import bench as b  # noqa: E402
+import devices  # noqa: E402
+import graph as g  # noqa: E402
+
+RUN = b.RUN_ID
+FAKE = b.DAEMON + "/_stroma/channels/fake"
+TOKEN = b.SECRETS.get("STROMA_CHANNELS_FAKE_TOKEN", "")
+results = []
+
+
+def check(code, label, ok, detail=""):
+    results.append({"code": code, "label": label, "ok": bool(ok), "detail": detail if not ok else ""})
+    print("%s %-3s %s%s" % ("ok  " if ok else "KO  ", code, label, (" -- " + str(detail)[:400]) if detail and not ok else ""),
+          flush=True)
+    return ok
+
+
+def fake(method, path, body=None):
+    url = FAKE + path
+    data = None if body is None else json.dumps(body).encode()
+    req = urllib.request.Request(url, data=data, method=method,
+                                 headers={"Content-Type": "application/json", "Authorization": "Bearer " + TOKEN})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return r.status, json.loads(r.read() or b"null")
+    except urllib.error.HTTPError as e:
+        return e.code, {"text": e.read()[:300].decode("utf-8", "replace")}
+
+
+def inject(account, ev):
+    return fake("POST", "/%s/inject" % account, ev)
+
+
+def ops(account, since=0):
+    return fake("GET", "/%s/ops?since=%d" % (account, since))[1].get("ops", [])
+
+
+def last_seq(account):
+    o = ops(account)
+    return o[-1]["seq"] if o else 0
+
+
+def wait_op(account, since, pred, timeout=60):
+    return b.wait_for(lambda: next((o for o in ops(account, since) if pred(o)), None), timeout, 1.0)
+
+
+def user(ext, name):
+    return {"id": ext, "name": name}
+
+
+def say(account, place, author, text, mid=None):
+    return inject(account, {"type": "message", "place": place, "id": mid or "m%s%f" % (RUN, time.time()), "author": author,
+                            "text": text})
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):
+        return None
+
+
+class Forms(html.parser.HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.forms, self.cur = [], None
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag == "form":
+            self.cur = {"action": a.get("action"), "method": (a.get("method") or "get").lower(), "inputs": {},
+                        "password": False, "buttons": []}
+            self.forms.append(self.cur)
+        elif self.cur is not None and tag == "input" and a.get("name"):
+            if a.get("type") == "password":
+                self.cur["password"] = True
+            if a.get("type") not in ("checkbox", "radio", "submit") or a.get("checked") is not None:
+                self.cur["inputs"][a["name"]] = a.get("value") or ""
+        elif self.cur is not None and tag == "button" and a.get("name"):
+            self.cur["buttons"].append((a["name"], a.get("value") or ""))
+
+    def handle_endtag(self, tag):
+        if tag == "form":
+            self.cur = None
+
+
+def browse(url, who, password):
+    """A browser: follows redirects and forms (Stroma's button, MAS's sign-in and consent) until a page without a
+    form; its status, its text and the trail."""
+    jar = http.cookiejar.CookieJar()
+    op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar), NoRedirect)
+    method, data, trail = "GET", None, []
+    for _ in range(20):
+        body = None if data is None else urllib.parse.urlencode(data).encode()
+        req = urllib.request.Request(url, data=body, method=method)
+        if body is not None:
+            req.add_header("Content-Type", "application/x-www-form-urlencoded")
+        try:
+            with op.open(req, timeout=60) as r:
+                s, hd, text = r.status, r.headers, r.read().decode("utf-8", "replace")
+        except urllib.error.HTTPError as e:
+            s, hd, text = e.code, e.headers, e.read().decode("utf-8", "replace")
+        trail.append("%s %s %s" % (method, s, url.split("?")[0][-50:]))
+        if s in (301, 302, 303, 307, 308):
+            url, method, data = urllib.parse.urljoin(url, hd.get("Location", "")), "GET", None
+            continue
+        if s == 200 and "<form" in text and "/_stroma/channels/connect/" not in url:
+            p = Forms()
+            p.feed(text)
+            forms = [f for f in p.forms if f["method"] == "post" and "logout" not in (f["action"] or "")]
+            form = next((f for f in forms if f["password"]), None) or (forms[0] if forms else None)
+            if form:
+                fields = dict(form["inputs"])
+                if "username" in fields or form["password"]:
+                    fields["username"] = who
+                if form["password"]:
+                    fields["password"] = password
+                if form["buttons"]:
+                    fields.setdefault(*form["buttons"][0])
+                method, url, data = "POST", urllib.parse.urljoin(url, html.unescape(form["action"] or url)), fields
+                continue
+        return s, text, trail
+    return 0, "", trail
+
+
+def link_person(person, ext, name, account="fake"):
+    """The person writes "link" to the connector in private, opens the link, signs in, confirms from her device."""
+    since = last_seq(account)
+    inject(account, {"type": "message", "place": None, "id": "l%s%s" % (RUN, ext), "author": user(ext, name), "text": "lier"})
+    dm = wait_op(account, since, lambda o: o.get("op") == "direct" and o.get("user") == ext and "/_stroma/channels/link/" in o.get("text", ""))
+    if not dm:
+        return {"step": "no link", "ops": ops(account, since)}
+    url = re.search(r"https://\S+/_stroma/channels/link/\S+", dm["text"]).group(0)
+    s, text, trail = browse(url, person.user, b.password(person.user))
+    call = re.search(r"<!-- call:([^ ]+) -->", text)
+    out = {"status": s, "trail": trail, "call": call.group(1) if call else None}
+    if s == 202 and call:
+        out["decided"] = devices.decide(person, [call.group(1)])
+    return out
+
+
+def identities(person):
+    s, body = person.api("GET", "/channels/identities")
+    return body.get("identities", []) if s == 200 else []
+
+
+def devices_of(person):
+    s, body = person.mx("GET", "/devices")
+    return [d.get("display_name") for d in body.get("devices", [])] if s == 200 else []
+
+
+def messages(person, room, n=50):
+    s, body = person.mx("GET", "/rooms/%s/messages?dir=b&limit=%d" % (g.enc(room), n))
+    return body.get("chunk", []) if s == 200 else []
+
+
+def find_event(person, room, pred, timeout=60):
+    return b.wait_for(lambda: next((e for e in messages(person, room) if pred(e)), None), timeout, 1.5)
+
+
+def connect_token(account, since, ext):
+    dm = wait_op(account, since, lambda o: o.get("op") == "direct" and o.get("user") == ext and "/_stroma/channels/connect/" in o.get("text", ""))
+    if not dm:
+        return None
+    return re.search(r"/_stroma/channels/connect/(\S+)", dm["text"]).group(1)
+
+
+def main():
+    alice, bob, carla, eve = g.Person("alice"), g.Person("bob"), g.Person("carla"), g.Person("eve")
+    A, B, C = user("a-" + RUN, "Alice F"), user("b-" + RUN, "Bob F"), user("c-" + RUN, "Carla F")
+    GUEST = user("g-" + RUN, "Gina")
+    place = "pl-" + RUN
+    facts = {}
+    try:
+        # Identities of earlier runs end first (each run links new outside accounts).
+        for p_ in (alice, bob, carla):
+            p_.call("identity.unbind", {"channel": "fake"})
+        org = g.create(alice, "Channels %s" % RUN, "organization")
+        site = g.create(alice, "Site %s" % RUN, "project", org)
+        s, out = alice.call("role.grant", {"node": org, "user": bob.id, "role": "member"})
+        if s != 200:
+            raise RuntimeError("set-up: %s %s" % (s, out))
+        site_room = g.room_of(alice, site)
+        g.accept(alice, site_room)
+
+        # K1: Alice links her account.
+        k1 = link_person(alice, A["id"], A["name"])
+        mine = identities(alice)
+        dev = devices_of(alice)
+        check("K1", "Alice links her account: one-time link, sign-in at MAS, identity.bind confirmed from her device; the device "
+              "\"Fake (connector)\" is in her list",
+              any(i.get("external_id") == A["id"] and i.get("platform") == "fake" for i in mine) and "Fake (connector)" in dev,
+              {"flow": k1, "identities": mine, "devices": dev})
+        facts["k1"] = k1
+
+        # K2: Bob links too; !relier by Bob (no right to manage), then by Alice.
+        k2b = link_person(bob, B["id"], B["name"])
+        fake("POST", "/fake/place", {"place": place, "members": [A, B, GUEST], "admin": False})
+        since = last_seq("fake")
+        inject("fake", {"type": "added", "place": place, "name": "#site", "admin": False})
+        hello = wait_op("fake", since, lambda o: o.get("op") == "send" and o.get("place") == place)
+        since = last_seq("fake")
+        say("fake", place, B, "!relier")
+        tok_b = connect_token("fake", since, B["id"])
+        s_b, choice_b = b.http("GET", b.DAEMON + "/_stroma/v0/channels/connect/%s" % tok_b) if tok_b else (0, {})
+        s_bp, post_b = b.http("POST", b.DAEMON + "/_stroma/v0/channels/connect/%s" % tok_b, {"node": site}) if tok_b else (0, {})
+        since = last_seq("fake")
+        say("fake", place, A, "!connect")
+        tok_a = connect_token("fake", since, A["id"])
+        s_a, choice_a = b.http("GET", b.DAEMON + "/_stroma/v0/channels/connect/%s" % tok_a) if tok_a else (0, {})
+        offered = [n.get("id") for n in choice_a.get("nodes", [])]
+        outsiders = next((n.get("outsiders") for n in choice_a.get("nodes", []) if n.get("id") == site), None)
+        s_ap, post_a = b.http("POST", b.DAEMON + "/_stroma/v0/channels/connect/%s" % tok_a, {"node": site}) if tok_a else (0, {})
+        told = wait_op("fake", since, lambda o: o.get("op") == "send" and o.get("place") == place and "Site" in o.get("text", ""))
+        notice = find_event(alice, site_room, lambda e: e.get("sender") == b.STROMA and "connected to" in (e.get("content") or {}).get("body", ""))
+        check("K2", "!relier by Bob (linked, no right to manage): no node offered, linking refused; by Alice: the node offered "
+              "with who would see it without being a member, linked, announced in the place and in the room",
+              bool(hello) and k2b.get("status") == 202 and s_b == 200 and choice_b.get("nodes") == [] and s_bp == 403
+              and s_a == 200 and site in offered and outsiders == ["Gina"] and s_ap == 200 and bool(told) and bool(notice),
+              {"bob": k2b, "choice_b": choice_b, "post_b": [s_bp, post_b], "choice_a": choice_a, "post_a": [s_ap, post_a],
+               "told": told, "notice": bool(notice), "hello": hello})
+        # Alice's message, written by her.
+        say("fake", place, A, "hello from outside %s" % RUN)
+        by_alice = find_event(alice, site_room, lambda e: (e.get("content") or {}).get("body") == "hello from outside %s" % RUN)
+        facts["k1_signed"] = by_alice and by_alice.get("sender")
+
+        # K3: an encrypted node is never linked.
+        vault = g.create(alice, "Vault %s" % RUN, "vault", org)
+        s3, o3 = alice.call("channel.link", {"node": vault, "channel": "fake", "place": "pv-" + RUN})
+        check("K3", "a node of an encrypted kind: channel.link refused", s3 >= 400 and "encrypted" in json.dumps(o3), [s3, o3])
+
+        # K4: a guest; calling the agent.
+        say("fake", place, GUEST, "hi from a guest %s" % RUN)
+        gev = find_event(alice, site_room, lambda e: (e.get("content") or {}).get("body") == "hi from a guest %s" % RUN)
+        gid = gev.get("sender") if gev else ""
+        role = b.sql("SELECT role FROM role_grants WHERE node = %s AND subject = %s" % (b.q(site.split("~")[-1]), b.q(gid))) if gid else ""
+        since = last_seq("fake")
+        say("fake", place, GUEST, "@agent what is this %s" % RUN)
+        told4 = wait_op("fake", since, lambda o: o.get("op") == "direct" and o.get("user") == GUEST["id"] and "link" in o.get("text", "").lower())
+        call4 = find_event(alice, site_room, lambda e: "what is this %s" % RUN in (e.get("content") or {}).get("body", ""))
+        c4 = (call4 or {}).get("content") or {}
+        check("K4", "someone not linked: a guest of Stroma's namespace with the role guest only; calling the agent: told to link, "
+              "the agent not called (no mention, the call neutralized)",
+              gid.startswith("@stroma_ch_fake_") and role == "guest" and bool(told4)
+              and (c4.get("m.mentions") or {}).get("user_ids") == [] and "@agent" not in c4.get("body", "x@agent"),
+              {"guest": gid, "role": role, "told": told4, "content": c4})
+
+        # K5: the agent called from the place; its answer and edits.
+        s, out = alice.call("role.grant", {"node": site, "user": eve.id, "role": "member"})
+        g.accept(eve, site_room)
+        since = last_seq("fake")
+        say("fake", place, B, "@agent summarize %s" % RUN)
+        call5 = find_event(alice, site_room, lambda e: "summarize %s" % RUN in (e.get("content") or {}).get("body", ""))
+        c5 = (call5 or {}).get("content") or {}
+
+        def answer(text, edits):
+            s, r = eve.mx("PUT", "/rooms/%s/send/m.room.message/k5%s%f" % (g.enc(site_room), RUN, time.time()),
+                          {"msgtype": "m.text", "body": text})
+            ev = r.get("event_id")
+            for e in edits:
+                eve.mx("PUT", "/rooms/%s/send/m.room.message/k5e%s%f" % (g.enc(site_room), RUN, time.time()),
+                       {"msgtype": "m.text", "body": "* " + e, "m.new_content": {"msgtype": "m.text", "body": e},
+                        "m.relates_to": {"rel_type": "m.replace", "event_id": ev}})
+                time.sleep(0.3)
+            return ev
+        answer("Working %s" % RUN, ["Step %s" % RUN, "Done %s" % RUN])
+        sent = wait_op("fake", since, lambda o: o.get("op") == "send" and ("Working %s" % RUN) in o.get("text", ""))
+        edited = b.wait_for(lambda: [o for o in ops("fake", since) if o.get("op") == "edit" and o.get("id") == (sent or {}).get("id")
+                                     and o.get("text") == "Done %s" % RUN], 30, 1.0)
+        ok_edit = bool(sent) and (sent.get("as_user") or {}).get("name") and bool(edited)
+        # Without edits: only the last state, once, the author as a prefix.
+        fake("POST", "/fake/caps", {"impersonate": False, "edit": False, "coalesce_ms": 3000})
+        since = last_seq("fake")
+        say("fake", place, B, "@agent again %s" % RUN)
+        find_event(alice, site_room, lambda e: "again %s" % RUN in (e.get("content") or {}).get("body", ""))
+        answer("Working2 %s" % RUN, ["Done2 %s" % RUN])
+        time.sleep(6)
+        o5 = [o for o in ops("fake", since) if RUN in o.get("text", "") and ("Working2" in o.get("text", "") or "Done2" in o.get("text", ""))]
+        fake("POST", "/fake/caps", {"impersonate": True, "edit": True})
+        ok_last = len(o5) == 1 and o5[0].get("op") == "send" and o5[0].get("text", "").startswith("**") and "Done2" in o5[0]["text"]
+        check("K5", "\"@agent\" from the place: the agent mentioned; with edit its answer comes back once, edited in place; "
+              "without edit only its last state, once, the author as a prefix",
+              (c5.get("m.mentions") or {}).get("user_ids") == [eve.id] and (call5 or {}).get("sender") == bob.id and ok_edit and ok_last,
+              {"content": c5, "sender": (call5 or {}).get("sender"), "sent": sent, "edited": edited, "no_edit": o5})
+
+        # K6: the private conversation, in Alice's own space of the chosen organisation.
+        mine6 = g.create(alice, "Mine %s" % RUN, "myspace", org)
+        my_room = g.room_of(alice, mine6)
+        g.accept(alice, my_room)
+        since = last_seq("fake")
+        inject("fake", {"type": "message", "place": None, "id": "o%s" % RUN, "author": A, "text": "!org Channels %s" % RUN})
+        org_set = wait_op("fake", since, lambda o: o.get("op") == "direct" and o.get("user") == A["id"])
+        inject("fake", {"type": "message", "place": None, "id": "p%s" % RUN, "author": A, "text": "plan my week %s" % RUN})
+        pev = find_event(alice, my_room, lambda e: (e.get("content") or {}).get("body") == "plan my week %s" % RUN)
+        pc = (pev or {}).get("content") or {}
+        check("K6", "a private conversation with the connector: in Alice's own space of the organisation she chose (!org), "
+              "written by her, the agent called without a mention",
+              bool(org_set) and (pev or {}).get("sender") == alice.id and (pc.get("m.mentions") or {}).get("user_ids") == [eve.id],
+              {"org": org_set, "event": pev})
+
+        # K8: entries, filtered or declared.
+        p_admin, p_plain = "pa-" + RUN, "pp-" + RUN
+        for p_, adm, name in ((p_admin, True, "Entries"), (p_plain, False, "Entries2")):
+            fake("POST", "/fake/place", {"place": p_, "members": [A], "admin": adm})
+            alice.call("channel.link", {"node": g.create(alice, "%s %s" % (name, RUN), "project", org), "channel": "fake", "place": p_})
+        since = last_seq("fake")
+        X, Y = user("x-" + RUN, "Xavier"), user("y-" + RUN, "Yann")
+        inject("fake", {"type": "join_request", "place": p_admin, "user": X})
+        inject("fake", {"type": "joined", "place": p_plain, "user": Y})
+        approved = wait_op("fake", since, lambda o: o.get("op") == "approve_join" and o.get("user") == X["id"] and o.get("accept") is True)
+        time.sleep(3)
+        not_y = not any(o.get("op") == "approve_join" and o.get("user") == Y["id"] for o in ops("fake", since))
+        how = lambda ext: b.sql("SELECT coalesce(string_agg(output->>'how', ','), '') FROM action_calls WHERE action = 'channel.admit' "
+                                "AND input->>'external_id' = %s" % b.q(ext))
+        check("K8", "an entry: approved through channel.admit where the connector administers the place (filtered), only "
+              "declared where it does not (4c)",
+              bool(approved) and not_y and how(X["id"]) == "filtered" and how(Y["id"]) == "declared",
+              {"approved": approved, "x": how(X["id"]), "y": how(Y["id"])})
+
+        # K9: a host by the installation, Carla links by the service's sign-in, a private place follows the members.
+        host = "H-" + RUN
+        s, inst = alice.api("POST", "/channels/fakehost/install", {"node": org})
+        url = (inst or {}).get("url", "")
+        s9, text9, trail9 = browse(url + "&" + urllib.parse.urlencode({"as": A["id"], "host": host, "token": TOKEN}), "alice",
+                                   b.password("alice")) if url else (0, "", [])
+        hosts = b.sql("SELECT node_key FROM channel_hosts WHERE channel = 'fakehost' AND host = %s" % b.q(host))
+        s, ci = carla.api("POST", "/channels/fakehost/identity")
+        curl = (ci or {}).get("url", "")
+        sc, textc, trailc = browse(curl + "&" + urllib.parse.urlencode({"as": C["id"], "name": C["name"], "token": TOKEN}), "carla",
+                                   b.password("carla")) if curl else (0, "", [])
+        callc = re.search(r"<!-- call:([^ ]+) -->", textc)
+        if sc == 202 and callc:
+            devices.decide(carla, [callc.group(1)])
+        carla_linked = any(i.get("external_id") == C["id"] for i in identities(carla))
+        team = g.create(alice, "Studio %s" % RUN, "team", org)
+        logo = g.create(alice, "Logo %s" % RUN, "project", team)
+        since = last_seq("fakehost")
+        s, made = alice.call("channel.create_place", {"node": logo, "channel": "fakehost"})
+        mo = (made or {}).get("output") or {}
+        p9 = mo.get("place")
+        first = wait_op("fakehost", since, lambda o: o.get("op") == "acl" and o.get("place") == p9)
+        allowed1 = (first or {}).get("allowed")
+        since = last_seq("fakehost")
+        alice.call("role.revoke", {"node": org, "user": bob.id})
+        later = b.wait_for(lambda: next((o for o in ops("fakehost", since) if o.get("op") == "acl" and o.get("place") == p9
+                                         and B["id"] not in o.get("allowed", [])), None), 90, 2.0)
+        check("K9", "a host attached by the installation's way back; Carla links by the service's sign-in; a place made for a "
+              "node is private, in the category of its team: only the linked members see it (Carla, linked without a role, "
+              "does not); Bob's role revoked, he no longer does",
+              s9 == 200 and hosts == org.split("~")[-1] and carla_linked and mo.get("private") is True
+              and mo.get("group") == "Studio %s" % RUN and mo.get("host") == host
+              and sorted(allowed1 or []) == sorted([A["id"], B["id"]]) and bool(later),
+              {"install": [s9, trail9, text9[-200:]], "hosts": hosts, "carla": [sc, trailc], "made": made, "acl1": allowed1,
+               "later": later})
+        alice.call("role.grant", {"node": org, "user": bob.id, "role": "member"})
+
+        # K7: unlink, archive, unbind.
+        since = last_seq("fake")
+        s7, o7 = alice.call("channel.unlink", {"node": site})
+        left = wait_op("fake", since, lambda o: o.get("op") == "leave" and o.get("place") == place)
+        bye = next((o for o in ops("fake", since) if o.get("op") == "send" and o.get("place") == place), None)
+        notice7 = find_event(alice, site_room, lambda e: e.get("sender") == b.STROMA and "no longer connected" in (e.get("content") or {}).get("body", ""))
+        say("fake", place, A, "after the end %s" % RUN)
+        time.sleep(6)
+        copied = any("after the end %s" % RUN in (e.get("content") or {}).get("body", "") for e in messages(alice, site_room))
+        old = g.create(alice, "Old %s" % RUN, "project", org)
+        po = "po-" + RUN
+        alice.call("channel.link", {"node": old, "channel": "fake", "place": po})
+        since_o = last_seq("fake")
+        sa, oa = alice.call("space.archive", {"node": old})
+        archived = wait_op("fake", since_o, lambda o: o.get("op") == "leave" and o.get("place") == po, 60)
+        said_arch = next((o for o in ops("fake", since_o) if o.get("op") == "send" and o.get("place") == po), None)
+        su, ou = alice.call("identity.unbind", {"channel": "fake"})
+        gone = b.wait_for(lambda: "Fake (connector)" not in devices_of(alice), 30, 2.0)
+        check("K7", "channel.unlink and an archived node: announced on both sides, the connector leaves, nothing more is "
+              "copied; identity.unbind: the device leaves Alice's list",
+              s7 == 200 and bool(left) and bool(bye) and bool(notice7) and not copied and sa == 200 and bool(archived)
+              and bool(said_arch) and su == 200 and gone and not identities(alice),
+              {"unlink": [s7, o7], "left": left, "bye": bye, "copied": copied, "archive": [sa, oa], "archived": archived,
+               "unbind": [su, ou], "devices": devices_of(alice)})
+        facts["k1_signed_by"] = facts.get("k1_signed")
+        if facts.get("k1_signed") != alice.id:
+            check("K1b", "Alice's message from outside is written by her (sender)", False, facts.get("k1_signed"))
+    except Exception as e:  # noqa: BLE001 - reported as a failed check
+        import traceback
+        check("K!", "the series ran to its end", False, "%s: %s" % (e, traceback.format_exc()[-600:]))
+    passed = sum(1 for r in results if r["ok"])
+    print("RESUME CHANNELS %d/%d" % (passed, len(results)), flush=True)
+    os.makedirs(os.path.join(b.HOME, "state"), exist_ok=True)
+    with open(os.path.join(b.HOME, "state", "channels-last.json"), "w") as f:
+        json.dump({"run": RUN, "at": int(time.time()), "results": results, "facts": facts}, f, indent=1, default=str)
+    return 0 if results and passed == len(results) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

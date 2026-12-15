@@ -38,7 +38,7 @@ while [ $# -gt 0 ]; do
     --conf) shift; CONF=${1:-} ;;
     --deploy) DEPLOY=1 ;; --reset) RESET=1 ;; --no-series) SERIES=0 ;;
     --overlay) shift; OVERLAY=${1:-} ;;
-    --series) shift; WHICH=${1:-}; case "$WHICH" in bench|graph|authz|requests|approval|capabilities|widgets|sdk|mcp|import|socle|model|all) ;;
+    --series) shift; WHICH=${1:-}; case "$WHICH" in bench|graph|authz|requests|approval|capabilities|widgets|sdk|mcp|import|socle|model|channels|all) ;;
       *) [[ "$WHICH" =~ ^[a-z][a-z0-9_]{0,39}$ ]] && OWN=$WHICH \
            || { echo "--series bench|graph|authz|requests|approval|capabilities|widgets|sdk|mcp|import|socle|model|all|<a developer's series>" >&2; exit 2; } ;; esac ;;
     *) echo "usage: bench/run.sh [--conf <file>] [--overlay <dir>] [--deploy] [--reset] [--no-series] [--series bench|graph|authz|requests|approval|capabilities|widgets|sdk|mcp|import|socle|model|all|<a developer's series>]" >&2; exit 2 ;;
@@ -136,6 +136,7 @@ if [ "$SERIES" = 1 ]; then
   if [ "$WHICH" = sdk ] || [ "$WHICH" = all ]; then $SSH "sudo python3 $REMOTE/bench/series/sdk.py" || rc=1; fi
   if [ "$WHICH" = mcp ] || [ "$WHICH" = all ]; then $SSH "sudo python3 $REMOTE/bench/series/mcp.py" || rc=1; fi
   if [ "$WHICH" = socle ] || [ "$WHICH" = all ]; then $SSH "sudo python3 $REMOTE/bench/series/socle.py" || rc=1; fi
+  if [ "$WHICH" = channels ] || [ "$WHICH" = all ]; then $SSH "sudo python3 $REMOTE/bench/series/channels.py" || rc=1; fi
   if [ "$WHICH" = import ] || { [ "$WHICH" = all ] && [ "${STROMA_SENDER_MAS:-}" = 1 ]; }; then
     $SSH "sudo python3 $REMOTE/bench/series/import.py" || rc=1
   fi

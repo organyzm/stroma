@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+[package]
+name = "stroma-channels"
+description = "Stroma channels: a node linked to places of outside chat services (Discord, Signal, ...): one trunk (links, identities, delegated sessions, the common message model, the node's agent, commands) and one adapter per service, described by its sheet of capabilities."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+stroma-graph.workspace = true
+stroma-store.workspace = true
+stroma-actions.workspace = true
+stroma-api.workspace = true
+async-trait.workspace = true
+axum = { workspace = true, features = ["form"] }
+futures-util = { workspace = true, features = ["sink", "std"] }
+hex.workspace = true
+reqwest = { workspace = true, features = ["form"] }
+ring.workspace = true
+rustls.workspace = true
+rustls-platform-verifier = "0.7"
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "handshake", "__rustls-tls"] }
+tracing.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["io-util"] }

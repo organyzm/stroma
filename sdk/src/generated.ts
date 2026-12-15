@@ -200,6 +200,61 @@ export interface Catalog {
   actions: Action[];
 }
 
+export interface ChannelChoice {
+  channel: string;
+  members: Array<{
+    id: string;
+    linked_as?: string | null;
+    name: string;
+  }>;
+  nodes: {
+    id: string;
+    key: string;
+    kind: string;
+    name: string;
+    outsiders: string[];
+  }[];
+  place: string;
+  user: string;
+}
+
+export interface ChannelIdentities {
+  identities: {
+    created_at_ms?: number;
+    device_id: string;
+    external_id: string;
+    name?: string;
+    platform: string;
+    user: string;
+  }[];
+}
+
+export interface ChannelLinks {
+  links: Array<{
+    channel: string;
+    created_at_ms?: number;
+    created_by?: string;
+    created_place?: boolean;
+    ended_at_ms?: number | null;
+    host?: string | null;
+    id: string;
+    live: boolean;
+    node: string;
+    place: string;
+    place_name?: string;
+  }>;
+}
+
+export interface Channels {
+  channels: {
+    /** The sheet of capabilities: impersonate, edit, edit_secs, commands, create_place, host, place_acl, oauth_identity, history_import, join_approval, max_len, markdown, rate, coalesce_ms */
+    caps: Record<string, unknown>;
+    id: string;
+    label: string;
+    platform: string;
+  }[];
+}
+
 export interface Connect {
   authorize_url: string;
   redirect_uri: string;
@@ -330,6 +385,10 @@ export interface Session {
   expires_in: number;
   token: string;
   user_id: string;
+}
+
+export interface SignInUrl {
+  url: string;
 }
 
 export interface TreeEntry {
@@ -479,6 +538,58 @@ export interface ActionInputs {
     /** Why, for the person who asked. */
     note?: string;
   };
+  /** Someone of a connected place enters (or asks to): a linked member writes as herself, a linked person who is not a member asks for access, someone not linked takes part as a guest. Declared by the connector, for the person who connected the place; filtered when the connector administers the place. */
+  "channel.admit": {
+    link: string;
+    /** The outside account (stable: Discord's user ID, Signal's ACI, never a number). */
+    external_id: string;
+    name?: string;
+    /** The connector administers the place: its decision is applied (filtered), else only declared. */
+    admin?: boolean;
+  };
+  /** Attach a host of a channel (the Discord server the connector was installed in) to this space, usually the organisation: places made for spaces below live in it. The proof is the installation's way back (one-time). */
+  "channel.attach_host": {
+    node: string;
+    /** The channel: the id of one of the connector's accounts in the configuration ([[channels.accounts]] id, e.g. discord). */
+    channel: string;
+    host: string;
+    /** The one-time proof of the installation. */
+    proof: string;
+  };
+  /** Make a place in an outside chat service for this space and connect it (a channel in the organisation's Discord server, in the category of its team; a Signal group with an invitation link). Private by default where the service allows it: only the linked members of the space see it. */
+  "channel.create_place": {
+    node: string;
+    /** The channel: the id of one of the connector's accounts in the configuration ([[channels.accounts]] id, e.g. discord). */
+    channel: string;
+    /** Its name (default: the space's). */
+    name?: string;
+  };
+  /** Detach a host of a channel from this space: no new place is made in it (places already connected stay). */
+  "channel.detach_host": {
+    node: string;
+    /** The channel: the id of one of the connector's accounts in the configuration ([[channels.accounts]] id, e.g. discord). */
+    channel: string;
+    host: string;
+  };
+  /** Connect a place of an outside chat service (a Discord channel, a Signal group) to this space: what is written there is written here, and back. People of the place who are not linked enter as guests. Never a space of an encrypted kind. Usually asked from the place itself (!connect) or by channel.create_place. */
+  "channel.link": {
+    node: string;
+    /** The channel: the id of one of the connector's accounts in the configuration ([[channels.accounts]] id, e.g. discord). */
+    channel: string;
+    /** The outside place (a channel ID, a group ID). */
+    place: string;
+    /** Its name, for people. */
+    place_name?: string;
+    /** The host the place lives in (a Discord server), when known. */
+    host?: string;
+  };
+  /** Disconnect the outside places connected to this space (all of them, or those of one channel, or one place): both sides are told, the connector leaves the place (a place it made is kept read-only). */
+  "channel.unlink": {
+    node: string;
+    /** The channel: the id of one of the connector's accounts in the configuration ([[channels.accounts]] id, e.g. discord). */
+    channel?: string;
+    place?: string;
+  };
   /** Let one of your agents (an AI agent with its own Matrix account) call these actions for you on this space and below, until a deadline. Never more than your own rights, checked at every call; what you did not delegate waits for your approval. Only from your own verified device. */
   "delegation.grant": {
     /** The agent's own Matrix account (@stroma_agent_… or an account registered as an agent), from any homeserver. */
@@ -515,6 +626,22 @@ export interface ActionInputs {
   };
   /** What Stroma does by itself: its flows (the default ones and those added), when each runs and whether it is on. */
   "flow.list": Record<string, unknown>;
+  /** Link your account of an outside chat service to your Matrix account: the connector then writes your messages there in your name, with a session of its own in your list of devices. Made by the linking page after your sign-in; only from your own verified device (asked through the page, it waits for your confirmation there). */
+  "identity.bind": {
+    /** The channel: the id of one of the connector's accounts in the configuration ([[channels.accounts]] id, e.g. discord). */
+    channel: string;
+    /** The outside account (stable: Discord's user ID, Signal's ACI, never a number). */
+    external_id: string;
+    /** The session got from your sign-in (the linking page). */
+    pending: string;
+  };
+  /** Unlink your account of an outside chat service: its session in your list of devices is closed, your messages there are no longer written in your name. */
+  "identity.unbind": {
+    /** The channel: the id of one of the connector's accounts in the configuration ([[channels.accounts]] id, e.g. discord). */
+    channel: string;
+    /** The outside account (stable: Discord's user ID, Signal's ACI, never a number). */
+    external_id?: string;
+  };
   /** The last step of the setup: the organisation it created is the instance's, and the setup is over (it is not offered again). */
   "instance.done": {
     /** A space: slug~key or the key alone. */
@@ -729,6 +856,13 @@ export const OPERATIONS = {
   listCapabilities: { method: "GET", path: "/capabilities", auth: true },
   capabilitiesAt: { method: "GET", path: "/capabilities/at/{node}", auth: true },
   capabilityWhere: { method: "GET", path: "/capabilities/{name}/where", auth: true },
+  listChannels: { method: "GET", path: "/channels", auth: true },
+  getChannelConnect: { method: "GET", path: "/channels/connect/{token}", auth: false },
+  postChannelConnect: { method: "POST", path: "/channels/connect/{token}", auth: false },
+  listChannelIdentities: { method: "GET", path: "/channels/identities", auth: true },
+  listChannelLinks: { method: "GET", path: "/channels/links", auth: true },
+  channelIdentitySignIn: { method: "POST", path: "/channels/{channel}/identity", auth: true },
+  installChannel: { method: "POST", path: "/channels/{channel}/install", auth: true },
   listDelegations: { method: "GET", path: "/delegations", auth: true },
   getKinds: { method: "GET", path: "/kinds", auth: true },
   loginOpenId: { method: "POST", path: "/login/openid", auth: false },
@@ -763,6 +897,17 @@ export interface Operations {
   listCapabilities: { params: {}; body: undefined; response: Capabilities };
   capabilitiesAt: { params: { node: string }; body: undefined; response: CapabilitiesAt };
   capabilityWhere: { params: { name: string }; body: undefined; response: CapabilityWhere };
+  listChannels: { params: {}; body: undefined; response: Channels };
+  getChannelConnect: { params: { token: string }; body: undefined; response: ChannelChoice };
+  postChannelConnect: { params: { token: string }; body: {
+  node: string;
+}; response: CallDone };
+  listChannelIdentities: { params: {}; body: undefined; response: ChannelIdentities };
+  listChannelLinks: { params: { node?: string }; body: undefined; response: ChannelLinks };
+  channelIdentitySignIn: { params: { channel: string }; body: undefined; response: SignInUrl };
+  installChannel: { params: { channel: string }; body: {
+  node: string;
+}; response: SignInUrl };
   listDelegations: { params: { all?: boolean }; body: undefined; response: Delegations };
   getKinds: { params: {}; body: undefined; response: KindSet };
   loginOpenId: { params: {}; body: OpenIdLogin; response: Session };

@@ -56,6 +56,8 @@ clients:
     client_secret: ${STROMA_MCP_MAS_SECRET}
     redirect_uris:
       - https://stroma.${STROMA_BENCH_DOMAIN}/_stroma/oauth/mas/callback
+      # Channels (stroma-20): a person links her outside account, the connector gets a session of hers.
+      - https://stroma.${STROMA_BENCH_DOMAIN}/_stroma/channels/mas/callback
 secrets:
   encryption: ${MAS_ENCRYPTION_SECRET}
   keys:

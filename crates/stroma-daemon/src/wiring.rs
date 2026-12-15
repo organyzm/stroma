@@ -101,6 +101,35 @@ pub struct Components {
     /// The installation by actions (stroma-17): the owners named at installation, the instance's
     /// settings, the flows of actions; `None`: none of it (tests of other parts).
     pub instance: Option<InstanceWiring>,
+    /// Channels (stroma-20): the connector of outside chat services; `None`: no account configured.
+    pub channels: Option<ChannelsWiring>,
+}
+
+/// The trunk of channels and where the inbox's events go for it.
+#[derive(Debug, Clone)]
+pub struct ChannelsWiring {
+    pub channels: Arc<stroma_channels::Channels>,
+    pub events: tokio::sync::mpsc::Sender<serde_json::Value>,
+}
+
+/// The inbox's handled events, queued for the connector (never blocking the inbox).
+#[derive(Debug)]
+struct ChannelEvents(tokio::sync::mpsc::Sender<serde_json::Value>);
+
+impl stroma_matrix::inbound::Observer for ChannelEvents {
+    fn seen(&self, ev: &serde_json::Value) {
+        let t = ev
+            .get("type")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default();
+        if matches!(
+            t,
+            "m.room.message" | "m.reaction" | "m.room.redaction" | "m.room.member"
+        ) && self.0.try_send(ev.clone()).is_err()
+        {
+            tracing::warn!("channels: the connector's queue is full, an event is not copied");
+        }
+    }
 }
 
 /// The parts of the installation by actions chosen by the daemon (stroma-17).
@@ -427,6 +456,9 @@ pub fn assemble(c: &Components, authorizer: Arc<dyn Authorizer>) -> Result<Assem
     if c.instance.is_some() {
         crate::instance::register(&catalog).map_err(|e| e.to_string())?;
     }
+    if c.channels.is_some() {
+        stroma_channels::register(&catalog).map_err(|e| e.to_string())?;
+    }
     // Messages to people (approvals, access requests): from Stroma's device.
     let notifier: Arc<dyn Notifier> = match &c.requests {
         Some(r) => Arc::new(DeviceNotifier(r.handle.clone())),
@@ -624,6 +656,12 @@ pub fn assemble(c: &Components, authorizer: Arc<dyn Authorizer>) -> Result<Assem
             )),
         );
     }
+    if let Some(cw) = &c.channels {
+        builder = builder.executor(
+            ExecutorRef(stroma_channels::EXECUTOR.to_owned()),
+            Arc::new(stroma_channels::ChannelExecutor::new(cw.channels.clone())),
+        );
+    }
     if let Some(ex) = delegation_executor {
         builder = builder.executor(ExecutorRef(stroma_mcp::delegation::EXECUTOR.to_owned()), ex);
     }
@@ -720,6 +758,14 @@ pub fn assemble(c: &Components, authorizer: Arc<dyn Authorizer>) -> Result<Assem
         }
     }
     let mut inbound = Inbound::new(ctx.clone(), pipeline.clone());
+    if let Some(cw) = &c.channels {
+        cw.channels.set_pipeline(&pipeline);
+        inbound = inbound.with_observer(Arc::new(ChannelEvents(cw.events.clone())));
+        api = api.merge(stroma_channels::web::router(
+            cw.channels.clone(),
+            sessions.clone(),
+        ));
+    }
     let mut processor = None;
     let mut rooms = Rooms::new(c.authz.clone(), c.matrix.clone());
     // The flows of actions (stroma-17): Stroma's own work, as Stroma, through the write path.

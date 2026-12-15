@@ -1,0 +1,169 @@
+# Channels (stroma-channels)
+
+A space can be **connected to places of outside chat services**: a Discord channel, a Signal group. What is written
+there is written in the space's room, and back; people there call the space's own agent as they would in Matrix.
+
+One **trunk** (the crate `stroma-channels`, run by the daemon) and one **adapter** per service. The trunk keeps the
+links, the identities, the sessions people give it, the common model of messages, the agent's call, the commands and
+the entries; an adapter carries one account of one service (a bot, a number) and says what it can do in its **sheet of
+capabilities**. The trunk never names a service; Stroma never names an agent other than the node's own.
+
+## The rule: a linked person writes in her own name
+
+A person of the outside **links** her account to her Matrix account once. From then on the connector writes her messages
+into Matrix **as her**, with a session she gave it: a device of hers named "<Channel> (connector)" in her list of
+devices, got from her own sign-in at the authentication service (MAS), its tokens sealed in Postgres, never journaled.
+Stroma, the model and the agents see her as herself (never a puppet account, which an agent would rightly ignore). She
+closes it from her list of devices or with `identity.unbind`.
+
+Someone who is not linked takes part as a **guest**: an account of Stroma's namespace,
+`@<user_prefix>ch_<platform>_<id>` named "<Name> (<Channel>)", with the role `guest` on the space and nothing more.
+A guest who calls the agent gets "link your account" from the connector; the agent is not called (no mention, and the
+`@<agent>` of the text neutralized).
+
+## Linking
+
+| How | What happens |
+|---|---|
+| `link` in a private message to the connector | a **one-time link** (10 minutes, only its SHA-256 kept) to `/_stroma/channels/link/<token>` (or the application's page, `[channels] link_page`); its button (nothing happens on GET: services preview links) goes to MAS, the person signs in, MAS gives a session for a new device; `identity.bind` |
+| the service's own sign-in (`oauth_identity`: Discord) | `POST /_stroma/v1/channels/{channel}/identity` gives the service's sign-in address; its way back proves the outside account, then MAS as above (the same Matrix account must sign in) |
+| installing the connector in a host (Discord) | links the person who installs, the same way |
+
+`identity.bind {channel, external_id, pending}` is **device-only** (its manifest says `device = true`): asked by the page
+(a server session), it waits for the person's confirmation from her own verified device, in her Impulse room. An
+identity holds for every account of the same service (a person linked through one Discord bot is linked for all).
+Outside accounts are known by a stable ID: Discord's user ID, Signal's ACI (never the phone number).
+
+## Connecting a place
+
+Two ways in, one action, `channel.link {node, channel, place}` (the right to **manage** the space; never a space of an
+`encrypted` kind):
+
+- **from the place**: the connector's account is added there; it says hello and **copies nothing**. A linked member writes
+  `!connect` (`!relier`; the slash command `/connect` on Discord): she gets a one-time link in private to the page of
+  choice, `/_stroma/channels/connect/<token>` (JSON: `GET /_stroma/v1/channels/connect/{token}`): the spaces she may
+  manage, each with the people of the place who would see everything without being members ("they enter as guests").
+  Anyone linked may ask; the right to manage the space decides.
+- **from Stroma** (an application): `channel.create_place {node, channel, name?}` makes the place and links it at once: a
+  Discord channel in the organisation's server, in a category named after the space of the first level under it (a
+  team), **private** by default (`place_acl`): only the outside accounts linked to the people of the space's room see it,
+  recomputed whenever roles or links change; a public space's place is open. A Signal group gets an invitation link
+  that waits for an administrator (the connector, which admits by `channel.admit`).
+
+The place and the room are told (an announcement in the place, its description set, a notice of `@stroma` in the room).
+`channel.unlink {node, channel?, place?}` (manage), `!disconnect` (`!délier le salon`), or the space archived: both sides
+are told, nothing is copied any more, the connector leaves the place (a place it made is kept read-only in an
+"Archives" category instead). Leaving a place takes no role away.
+
+## Hosts
+
+Some services have a level above the place (`host = "required"`: a Discord server). `POST /_stroma/v1/channels/{channel}/install
+{node}` gives the installation's address (Discord: scopes `bot applications.commands identify`, permissions
+275683331153: view, manage channels and roles, webhooks, messages); its way back carries the host, and Stroma attaches it
+with `channel.attach_host {node, channel, host, proof}` (manage; the proof is one-time, for that person and that host).
+`channel.create_place` uses the host attached to the space or above. `channel.detach_host` undoes it.
+
+## Entries
+
+When someone enters a connected place the connector **declares** it with `channel.admit {link, external_id}`, called for
+the person who connected the place (she accepted that people of the place come in as guests): a linked member writes as
+herself; a linked person who is not a member asks for access (`access.request`, decided by who gives roles there) and
+writes as a guest meanwhile; someone not linked gets a guest account and its role (or nothing with `[channels]
+unlinked = "refuse"`). Where the connector **administers** the place (Signal groups with approval), it applies the
+decision (it **filters**); otherwise it only declares (the connector need not be an administrator).
+
+## Messages
+
+The common model: text (markdown), mentions, reply, attachments, edit, reaction, deletion, both ways. Every event the
+connector writes into Matrix carries `EVENT_NS.channel.v1 {channel, place, id, guest?}` and is never sent back (no loop);
+the outside message's ID is kept with its event (`channel_messages`) so that edits, deletions, reactions and replies follow.
+Out of Matrix: with `impersonate` (a Discord webhook) under the author's name and avatar, otherwise "**Name**: …"; cut to
+`max_len`; in the service's dialect (`markdown`). Attachments travel as links (see ECARTS).
+
+## The agent
+
+"@<agent_name>" in a place (or a command of `[channels] agent_commands`, `/glia`) from a linked member: the message carries
+`m.mentions` of the space's own agent (`[channels] agent`, else `[agents] node_agent` with the node's key), as an
+application would. A private conversation with the connector goes to the person's own space (`[channels] private_kind`) in
+the organisation she chose (`!org <name>`, needed when she has several), the agent always mentioned. With `edit`, the
+agent's answer and its edits (`m.replace`) become one message edited in place; without, only its last state goes, after
+`coalesce_ms`.
+
+## Commands
+
+One logic, written as slash commands or words (`commands`): `link`/`lier`, `unlink`/`délier` (in private), `connect`/`relier`,
+`disconnect`/`délier le salon` (in a place, with the prefix `!`), `org`, `help`/`aide`. The answer speaks the language of
+the word used.
+
+## The sheet of capabilities
+
+| Field | Meaning | Discord | Signal |
+|---|---|---|---|
+| `impersonate` | post under another name and avatar | yes (webhook) | no (prefix) |
+| `edit`, `edit_secs` | edit afterwards, for how long (0: always) | yes, 0 | yes, 86400 |
+| `commands` | `slash` or `text` | slash | text |
+| `create_place` | the connector makes places | yes | yes (groups) |
+| `host` | `none` or `required` (a level above places) | required (server) | none |
+| `place_acl` | private places opened to chosen accounts | yes (overwrites) | no |
+| `oauth_identity` | the service's own sign-in proves an account | yes (identify) | no |
+| `history_import` | import a place's history (never used) | no | no |
+| `join_approval` | entries wait for an administrator | no | yes |
+| `max_len`, `markdown`, `rate` | longest text, dialect, messages per second | 2000, commonmark, 5 | 2000, plain, 1 |
+| `coalesce_ms` | without edits: how long a message waits for its edits | — | 4000 |
+
+## Writing an adapter
+
+Implement `stroma_channels::Adapter` (`adapter.rs`): `platform`, `label`, `caps`, `run` (the transport: its events into
+the common model, `model::Inbound`), `send`/`edit`/`delete`/`react`/`direct`, `members`, `is_admin`, `describe`, `leave`, and
+what the sheet promises (`create_place`, `set_acl`, `move_place`, `archive_place`, `oauth_url`/`oauth_finish`,
+`approve_join`, `answer`). Never send back what the account itself posted. Add its kind to the daemon's
+`[[channels.accounts]] adapter`. The trunk is unchanged; `adapters/fake.rs` is a complete example (the CHANNELS series
+drives it).
+
+## Configuration
+
+```toml
+[channels]
+agent = "@assistant:acme.example"   # one agent for every space (else [agents] node_agent)
+agent_name = "agent"                # the word after @ that calls it
+agent_commands = []                 # ["/glia"]
+private_kind = "myspace"            # a person's own space: her private conversation goes there
+prefix = "!"
+language = "en"                     # en | fr: what the connector says when no word chose
+unlinked = "guest"                  # guest | refuse
+guest_role = "guest"
+link_page = "https://app.acme.example/link/{token}"       # optional: the application's pages
+connect_page = "https://app.acme.example/connect/{token}"
+secrets_key_file = "/run/secrets/channels_key"             # 64 hex; default: a key derived from [capabilities] secrets_key
+
+[[channels.accounts]]               # as many as needed: each is a "channel"
+id = "discord"
+adapter = "discord"
+name = "Discord"
+app_id = "1234567890"
+bot_token_file = "/run/secrets/discord_bot"
+client_secret_file = "/run/secrets/discord_oauth"         # the installation and identify
+
+[[channels.accounts]]
+id = "signal"
+adapter = "signal"
+number = "+33100000000"
+rpc = "signal-cli:7583"             # signal-cli -a <number> daemon --tcp 0.0.0.0:7583, its own container
+```
+
+The sign-in uses `[mcp.mas]`: MAS's static client needs the redirect URI `<public_url>/_stroma/channels/mas/callback`;
+the Discord application, `<public_url>/_stroma/channels/oauth/callback`. The routes under `/_stroma/channels/` must reach
+the daemon. signal-cli is GPL-3.0: a separate process the daemon talks to over a socket, never linked to it.
+
+## Routes
+
+`/_stroma/channels/link/{token}` (GET page, POST go), `/_stroma/channels/mas/callback`, `/_stroma/channels/connect/{token}`
+(GET page, POST form), `/_stroma/channels/oauth/callback`; `/_stroma/v1/channels`, `/channels/links`,
+`/channels/identities`, `/channels/connect/{token}`, `/channels/{channel}/install`, `/channels/{channel}/identity` (see
+[api.md](api.md)). A fake account adds `/_stroma/channels/fake/{account}/{inject,ops,caps,place,authorize}` behind its token
+(tests only).
+
+## Federation and encryption
+
+Matrix IDs are full IDs of any homeserver; guests live on Stroma's server name from the configuration. A space of an
+encrypted kind is never connected (the connector would read it). Nothing tests federation.

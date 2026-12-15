@@ -303,6 +303,95 @@ fn ops() -> Vec<Op> {
             responses: vec![("200", ok("Delegations")), ("401", errors())],
         },
         Op {
+            id: "listChannels",
+            method: "get",
+            path: "/channels",
+            auth: true,
+            summary: "The connector's accounts (stroma-20): each channel's id, platform, label and sheet of capabilities",
+            params: vec![],
+            body: None,
+            responses: vec![("200", ok("Channels")), ("401", errors())],
+        },
+        Op {
+            id: "listChannelLinks",
+            method: "get",
+            path: "/channels/links",
+            auth: true,
+            summary: "The live links of outside places to spaces the person sees (all, or one space's)",
+            params: vec![("node", "query", s(), false)],
+            body: None,
+            responses: vec![
+                ("200", ok("ChannelLinks")),
+                ("401", errors()),
+                ("404", errors()),
+            ],
+        },
+        Op {
+            id: "listChannelIdentities",
+            method: "get",
+            path: "/channels/identities",
+            auth: true,
+            summary: "The outside accounts linked to the signed-in account (never their sessions)",
+            params: vec![],
+            body: None,
+            responses: vec![("200", ok("ChannelIdentities")), ("401", errors())],
+        },
+        Op {
+            id: "getChannelConnect",
+            method: "get",
+            path: "/channels/connect/{token}",
+            auth: false,
+            summary: "The choice behind a one-time link of !connect: the spaces its person may connect the place to, each with who of the place would see it without being a member",
+            params: vec![("token", "path", s(), true)],
+            body: None,
+            responses: vec![("200", ok("ChannelChoice")), ("404", errors())],
+        },
+        Op {
+            id: "postChannelConnect",
+            method: "post",
+            path: "/channels/connect/{token}",
+            auth: false,
+            summary: "Connects the place of a one-time link of !connect to a space (channel.link, as its person; once)",
+            params: vec![("token", "path", s(), true)],
+            body: Some(obj(&["node"], json!({ "node": s() }))),
+            responses: vec![
+                ("200", ok("CallDone")),
+                ("202", ok("CallHeld")),
+                ("403", errors()),
+                ("404", errors()),
+            ],
+        },
+        Op {
+            id: "installChannel",
+            method: "post",
+            path: "/channels/{channel}/install",
+            auth: true,
+            summary: "The address of the service's installation of the connector in a host (a Discord server), for a space; its way back attaches the host (channel.attach_host) and links who installs",
+            params: vec![("channel", "path", s(), true)],
+            body: Some(obj(&["node"], json!({ "node": s() }))),
+            responses: vec![
+                ("200", ok("SignInUrl")),
+                ("400", errors()),
+                ("401", errors()),
+                ("404", errors()),
+            ],
+        },
+        Op {
+            id: "channelIdentitySignIn",
+            method: "post",
+            path: "/channels/{channel}/identity",
+            auth: true,
+            summary: "The address of the service's own sign-in (oauth_identity): its way back links the person's outside account (then her sign-in gives the connector her session)",
+            params: vec![("channel", "path", s(), true)],
+            body: None,
+            responses: vec![
+                ("200", ok("SignInUrl")),
+                ("400", errors()),
+                ("401", errors()),
+                ("404", errors()),
+            ],
+        },
+        Op {
             id: "listCapabilities",
             method: "get",
             path: "/capabilities",
@@ -698,6 +787,50 @@ fn schemas() -> Value {
             }),
         ),
     );
+    m.insert(
+        "Channels".into(),
+        obj(
+            &["channels"],
+            json!({ "channels": arr(obj(&["id", "platform", "label", "caps"], json!({
+                "id": str_(), "platform": str_(), "label": str_(),
+                "caps": json!({ "type": "object", "description": "The sheet of capabilities: impersonate, edit, edit_secs, commands, create_place, host, place_acl, oauth_identity, history_import, join_approval, max_len, markdown, rate, coalesce_ms" }),
+            }))) }),
+        ),
+    );
+    m.insert(
+        "ChannelLinks".into(),
+        obj(
+            &["links"],
+            json!({ "links": arr(obj(&["id", "node", "channel", "place", "live"], json!({
+                "id": str_(), "node": str_(), "channel": str_(), "place": str_(), "place_name": str_(),
+                "host": nullable("string"), "created_place": boolean(), "created_by": str_(), "created_at_ms": int(),
+                "ended_at_ms": nullable("integer"), "live": boolean(),
+            }))) }),
+        ),
+    );
+    m.insert(
+        "ChannelIdentities".into(),
+        obj(
+            &["identities"],
+            json!({ "identities": arr(obj(&["platform", "external_id", "user", "device_id"], json!({
+                "platform": str_(), "external_id": str_(), "user": str_(), "device_id": str_(), "name": str_(),
+                "created_at_ms": int(),
+            }))) }),
+        ),
+    );
+    m.insert(
+        "ChannelChoice".into(),
+        obj(
+            &["channel", "place", "user", "nodes", "members"],
+            json!({
+                "channel": str_(), "place": str_(), "user": str_(),
+                "nodes": arr(obj(&["id", "key", "name", "kind", "outsiders"], json!({
+                    "id": str_(), "key": str_(), "name": str_(), "kind": str_(), "outsiders": arr(str_()) }))),
+                "members": arr(obj(&["id", "name"], json!({ "id": str_(), "name": str_(), "linked_as": nullable("string") }))),
+            }),
+        ),
+    );
+    m.insert("SignInUrl".into(), obj(&["url"], json!({ "url": str_() })));
     m.insert(
         "Connect".into(),
         obj(

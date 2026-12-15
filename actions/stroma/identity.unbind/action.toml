@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: Apache-2.0
+id = "identity.unbind"
+version = 1
+command = "unbind-account"
+aliases = ["delier-compte"]
+category = "expert"
+label = "Unlink an outside account"
+done = "Your {channel} account is unlinked; its session is closed."
+summary = "Unlink your account of an outside chat service: its session in your list of devices is closed, your messages there are no longer written in your name."
+executor = "builtin"
+mutates = true
+input = "input.schema.json"
+args = ["channel"]

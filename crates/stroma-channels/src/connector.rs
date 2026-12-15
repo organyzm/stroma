@@ -1,0 +1,1794 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! The connector: what happens outside comes into Matrix (in the person's name when she is linked, as a
+//! guest of the place otherwise), what is written in a linked node's room goes outside, the commands,
+//! the call of the node's agent, private places opened to the linked members, and what the graph does
+//! to linked nodes (archived, moved, renamed).
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use serde_json::{Value, json};
+use stroma_actions::{CallOutcome, CallRequest};
+use stroma_graph::ports::store::{ChangeFeed, FeedStart};
+use stroma_graph::{Actor, ChangeEvent, NodeKey, RoomId, UserId};
+use tokio::sync::mpsc;
+
+use crate::commands::{self, Command, Lang, Say, fill, say};
+use crate::matrix::{As, hash};
+use crate::model::{Attachment, ExtUser, Inbound, Outgoing};
+use crate::render::{self, FromMatrix};
+use crate::seal::Session;
+use crate::store::{Identity, Link, Mapped};
+use crate::{
+    Account, CHANNEL_ADMIT, CHANNEL_UNLINK, Channels, IDENTITY_UNBIND, TOKEN_TTL_MS, Unlinked,
+};
+
+/// A message from Matrix waiting for its edits (a service without edits: only its last state goes).
+#[derive(Debug, Clone)]
+pub struct Waiting {
+    pub body: String,
+}
+
+/// How many events the connector remembers having written.
+const OWN_KEPT: usize = 2048;
+/// How long a message waits for its writer's invitation into the room (seconds).
+const JOIN_WAIT_SECS: u64 = 40;
+
+/// Who writes a message from outside into Matrix.
+#[derive(Debug, Clone)]
+#[allow(clippy::large_enum_variant)] // short-lived, one per message
+enum Writer {
+    Person(Identity, Session),
+    Guest(UserId),
+}
+
+impl Writer {
+    fn user(&self) -> &UserId {
+        match self {
+            Self::Person(i, _) => &i.user,
+            Self::Guest(u) => u,
+        }
+    }
+}
+
+/// Runs the connector: every account's transport, the events of Matrix, the changes of the graph.
+pub async fn run(
+    ch: Arc<Channels>,
+    mut matrix_events: mpsc::Receiver<Value>,
+    feed: Arc<dyn ChangeFeed>,
+) {
+    for acc in ch.accounts.values() {
+        let (tx, mut rx) = mpsc::channel::<Inbound>(256);
+        let adapter = acc.adapter.clone();
+        tokio::spawn(async move { adapter.run(tx).await });
+        let c = ch.clone();
+        let id = acc.id.clone();
+        tokio::spawn(async move {
+            while let Some(ev) = rx.recv().await {
+                let what = format!("{:?}", std::mem::discriminant(&ev));
+                if let Err(e) = inbound(&c, &id, ev).await {
+                    tracing::warn!(channel = %id, error = %e, event = %what, "channel event failed");
+                }
+            }
+        });
+        tracing::info!(channel = %acc.id, platform = acc.adapter.platform(), "channel account running");
+    }
+    let c = ch.clone();
+    tokio::spawn(async move { changes(c, feed).await });
+    while let Some(ev) = matrix_events.recv().await {
+        if let Err(e) = from_matrix(&ch, &ev).await {
+            tracing::warn!(error = %e, "matrix event for channels failed");
+        }
+    }
+}
+
+/// The graph's changes: a linked node archived, moved or renamed.
+async fn changes(ch: Arc<Channels>, feed: Arc<dyn ChangeFeed>) {
+    const SUB: &str = "channels";
+    loop {
+        if feed.subscribe(SUB, FeedStart::Now).await.is_ok() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_secs(3)).await;
+    }
+    loop {
+        match feed.poll(SUB, 100).await {
+            Ok(items) if !items.is_empty() => {
+                for it in items {
+                    on_change(
+                        &ch,
+                        &it.change.event,
+                        it.change.actor.as_ref().map(|a| a.user.clone()),
+                    )
+                    .await;
+                    let _ = feed.ack(SUB, it.seq).await;
+                }
+            }
+            Ok(_) => tokio::time::sleep(Duration::from_secs(2)).await,
+            Err(e) => {
+                tracing::warn!(error = %e, "channels: change feed");
+                tokio::time::sleep(Duration::from_secs(5)).await;
+            }
+        }
+    }
+}
+
+async fn on_change(ch: &Arc<Channels>, ev: &ChangeEvent, by: Option<UserId>) {
+    let Ok(links) = ch.store.live_links().await else {
+        return;
+    };
+    let by = by.unwrap_or_else(|| ch.cfg.stroma.clone());
+    match ev {
+        ChangeEvent::NodeArchived { key, subtree } => {
+            for l in links
+                .into_iter()
+                .filter(|l| &l.node == key || subtree.contains(&l.node))
+            {
+                if ch
+                    .store
+                    .link_end(&l.id, &by, Channels::now_ms(), None)
+                    .await
+                    .is_ok()
+                {
+                    after_unlink(ch.clone(), l, by.clone(), true).await;
+                }
+            }
+        }
+        ChangeEvent::NodeMoved { key, .. } => {
+            for l in links
+                .into_iter()
+                .filter(|l| &l.node == key && l.created_place)
+            {
+                if let (Some(acc), Some(host)) = (ch.account(&l.channel), l.host.clone()) {
+                    let group = group_of(ch, &l).await;
+                    if let Err(e) = acc
+                        .adapter
+                        .move_place(&l.place, &host, group.as_deref())
+                        .await
+                    {
+                        tracing::warn!(link = %l.id, error = %e, "a created place could not move with its node");
+                    }
+                }
+            }
+        }
+        ChangeEvent::NodeRenamed { key, name, .. } => {
+            for l in links
+                .into_iter()
+                .filter(|l| &l.node == key && l.created_place)
+            {
+                if let Some(acc) = ch.account(&l.channel) {
+                    let _ = acc.adapter.rename_place(&l.place, name).await;
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The group of a created place: the node of the first level under its host's node.
+async fn group_of(ch: &Channels, l: &Link) -> Option<String> {
+    let host = ch
+        .store
+        .hosts(&l.channel)
+        .await
+        .ok()?
+        .into_iter()
+        .find(|h| Some(&h.host) == l.host.as_ref())?;
+    let mut n = ch.node(&l.node).await?;
+    if n.key == host.node {
+        return None;
+    }
+    for _ in 0..64 {
+        if n.parents.first() == Some(&host.node) {
+            return Some(n.name);
+        }
+        let p = n.parents.first().cloned()?;
+        n = ch.node(&p).await?;
+    }
+    None
+}
+
+fn lang_of(ch: &Channels, parsed: Option<&commands::Parsed>) -> Lang {
+    parsed.map_or(ch.cfg.language, |p| p.lang)
+}
+
+/// The words of the commands, as this service writes them.
+fn words(ch: &Channels, acc: &Account, lang: Lang) -> Vec<(&'static str, String)> {
+    let slash = acc.adapter.caps().commands == crate::caps::Commands::Slash;
+    let w = |c: Command, private: bool| -> String {
+        let word = match (c, lang) {
+            (Command::Link, Lang::Fr) => "lier",
+            (Command::Unlink, Lang::Fr) => "délier",
+            (Command::Connect, Lang::Fr) => "relier",
+            (Command::Disconnect, Lang::Fr) => "délier le salon",
+            (Command::Help, Lang::Fr) => "aide",
+            (c, _) => c.slash(),
+        };
+        if slash {
+            format!("/{}", c.slash())
+        } else if private {
+            format!("`{word}`")
+        } else {
+            format!("`{}{word}`", ch.cfg.prefix)
+        }
+    };
+    vec![
+        ("link", w(Command::Link, true)),
+        ("unlink", w(Command::Unlink, true)),
+        ("connect", w(Command::Connect, false)),
+        ("disconnect", w(Command::Disconnect, false)),
+        ("org", w(Command::Org, true)),
+        ("agent", ch.cfg.agent_name.clone()),
+        ("name", acc.adapter.label().to_owned()),
+        ("stroma", ch.cfg.public_url.clone()),
+    ]
+}
+
+/// A sentence of the connector, its holes filled.
+fn text(ch: &Channels, acc: &Account, what: Say, lang: Lang, extra: &[(&str, &str)]) -> String {
+    let base = words(ch, acc, lang);
+    let mut all: Vec<(&str, &str)> = base.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    all.extend_from_slice(extra);
+    fill(say(what, lang), &all)
+}
+
+async fn post(acc: &Account, place: &str, t: &str) {
+    for part in render::split(t, acc.adapter.caps().max_len.max(16)) {
+        if let Err(e) = acc
+            .adapter
+            .send(
+                place,
+                &Outgoing {
+                    text: part,
+                    ..Outgoing::default()
+                },
+            )
+            .await
+        {
+            tracing::warn!(channel = %acc.id, error = %e, "a message of the connector could not be posted");
+        }
+    }
+}
+
+async fn direct(acc: &Account, user: &str, t: &str) {
+    if let Err(e) = acc.adapter.direct(user, t).await {
+        tracing::warn!(channel = %acc.id, error = %e, "a private message of the connector could not be sent");
+    }
+}
+
+/// One event of a service.
+pub async fn inbound(ch: &Arc<Channels>, account: &str, ev: Inbound) -> Result<(), String> {
+    let acc = ch.account(account).ok_or("unknown channel")?.clone();
+    match ev {
+        Inbound::Message {
+            place: None,
+            id,
+            author,
+            text: t,
+            ..
+        } => private_message(ch, &acc, &id, &author, &t).await,
+        Inbound::Message {
+            place: Some(place),
+            id,
+            author,
+            text: t,
+            mentions,
+            reply_to,
+            attachments,
+        } => {
+            if let Some(p) = commands::parse(&t, &ch.cfg.prefix, false) {
+                return command(ch, &acc, Some(&place), &author, &p, None).await;
+            }
+            place_message(
+                ch,
+                &acc,
+                &place,
+                &id,
+                &author,
+                &t,
+                &mentions,
+                reply_to.as_deref(),
+                &attachments,
+            )
+            .await
+        }
+        Inbound::Command {
+            place,
+            author,
+            name,
+            args,
+            reply,
+        } => {
+            let Some(p) = commands::parse(&format!("{name} {args}"), "", true) else {
+                return Ok(());
+            };
+            command(ch, &acc, place.as_deref(), &author, &p, reply.as_deref()).await
+        }
+        Inbound::Edit {
+            place,
+            id,
+            author,
+            text: t,
+        } => {
+            let place_s = place.clone().unwrap_or_default();
+            let Some(m) = ch
+                .store
+                .map_by_external(&acc.id, &place_s, &id)
+                .await
+                .map_err(|e| e.to_string())?
+            else {
+                return Ok(());
+            };
+            let Some(w) = writer_of(ch, &acc, &author, &m.sender).await else {
+                return Ok(());
+            };
+            let body = if matches!(w, Writer::Guest(_)) {
+                render::neutralize(&t, &ch.cfg.agent_name)
+            } else {
+                t
+            };
+            let content = render::matrix_edit(
+                &m.event_id,
+                &body,
+                render::origin(
+                    &acc.id,
+                    place.as_deref(),
+                    &id,
+                    matches!(w, Writer::Guest(_)),
+                ),
+            );
+            write(
+                ch,
+                &w,
+                &m.room_id,
+                "m.room.message",
+                &content,
+                &format!("edit-{}", hash(&format!("{}{}{}", acc.id, id, body))),
+            )
+            .await
+            .map(|_| ())
+        }
+        Inbound::Delete { place, id, author } => {
+            let place_s = place.unwrap_or_default();
+            let Some(m) = ch
+                .store
+                .map_by_external(&acc.id, &place_s, &id)
+                .await
+                .map_err(|e| e.to_string())?
+            else {
+                return Ok(());
+            };
+            let author = author.unwrap_or_default();
+            let w = match writer_of(ch, &acc, &author, &m.sender).await {
+                Some(w) => w,
+                None => match UserId::parse(&m.sender) {
+                    Ok(u) if ch.is_guest(u.as_str()) => Writer::Guest(u),
+                    _ => return Ok(()),
+                },
+            };
+            let txn = format!("del-{}", hash(&format!("{}{}", acc.id, id)));
+            redact(ch, &w, &m.room_id, &m.event_id, &txn).await
+        }
+        Inbound::Reaction {
+            place,
+            id,
+            author,
+            key,
+            remove,
+        } => {
+            if remove {
+                return Ok(());
+            }
+            let place_s = place.clone().unwrap_or_default();
+            let Some(m) = ch
+                .store
+                .map_by_external(&acc.id, &place_s, &id)
+                .await
+                .map_err(|e| e.to_string())?
+            else {
+                return Ok(());
+            };
+            let Some(link) = (match &place {
+                Some(p) => ch
+                    .store
+                    .live_link_at(&acc.id, p)
+                    .await
+                    .map_err(|e| e.to_string())?,
+                None => None,
+            }) else {
+                return Ok(());
+            };
+            let Some(w) = writer(ch, &acc, &link, &author).await? else {
+                return Ok(());
+            };
+            let mut content = json!({ "m.relates_to": { "rel_type": "m.annotation", "event_id": m.event_id, "key": key } });
+            content[render::origin_key()] =
+                render::origin(&acc.id, place.as_deref(), &format!("{id}:{key}"), false);
+            write(
+                ch,
+                &w,
+                &m.room_id,
+                "m.reaction",
+                &content,
+                &format!(
+                    "react-{}",
+                    hash(&format!("{}{}{}{}", acc.id, id, author.id, key))
+                ),
+            )
+            .await
+            .map(|_| ())
+        }
+        Inbound::Added { place, .. } => {
+            let lang = ch.cfg.language;
+            if ch
+                .store
+                .live_link_at(&acc.id, &place)
+                .await
+                .map_err(|e| e.to_string())?
+                .is_none()
+            {
+                post(&acc, &place, &text(ch, &acc, Say::Hello, lang, &[])).await;
+            }
+            Ok(())
+        }
+        Inbound::JoinRequest { place, user } => entry(ch, &acc, &place, &user, true).await,
+        Inbound::Joined { place, user } => entry(ch, &acc, &place, &user, false).await,
+        Inbound::Left { .. } => Ok(()), // no role is taken away (default)
+    }
+}
+
+/// Someone enters a linked place: declared (`channel.admit`), filtered when the account administers it.
+async fn entry(
+    ch: &Arc<Channels>,
+    acc: &Account,
+    place: &str,
+    user: &ExtUser,
+    request: bool,
+) -> Result<(), String> {
+    let Some(link) = ch
+        .store
+        .live_link_at(&acc.id, place)
+        .await
+        .map_err(|e| e.to_string())?
+    else {
+        if request {
+            // Not a linked place: not ours to decide.
+            return Ok(());
+        }
+        return Ok(());
+    };
+    let admin = request && acc.adapter.is_admin(place).await.unwrap_or(false);
+    let decision = admit(ch, acc, &link, user, admin).await?;
+    if admin {
+        let accept = decision != "refused";
+        acc.adapter
+            .approve_join(place, &user.id, accept)
+            .await
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// `channel.admit` for the person who linked the place; then what it decided: a guest account with its
+/// role, or a request for access. Returns the decision.
+async fn admit(
+    ch: &Arc<Channels>,
+    acc: &Account,
+    link: &Link,
+    user: &ExtUser,
+    admin: bool,
+) -> Result<String, String> {
+    let pipeline = ch.pipeline().ok_or("not started")?;
+    let input =
+        json!({ "link": link.id, "external_id": user.id, "name": user.name, "admin": admin });
+    let out = pipeline
+        .call(CallRequest {
+            actor: Actor::person(link.created_by.clone()),
+            action: CHANNEL_ADMIT.into(),
+            input,
+        })
+        .await
+        .map_err(|f| f.error.to_string())?;
+    let CallOutcome::Done { output, .. } = out else {
+        return Ok("request".into());
+    };
+    let decision = output
+        .get("decision")
+        .and_then(Value::as_str)
+        .unwrap_or("refused")
+        .to_owned();
+    let target = output
+        .get("user")
+        .and_then(Value::as_str)
+        .and_then(|u| UserId::parse(u).ok());
+    ch.admitted
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(format!("{}|{}", link.id, user.id));
+    match (decision.as_str(), target) {
+        ("guest", Some(g)) => guest_in(ch, acc, link, user, &g).await?,
+        ("request", Some(person)) => {
+            // Bound but not a member: the people who give roles there decide (access.request).
+            let r = pipeline
+                .call(CallRequest {
+                    actor: Actor::person(person),
+                    action: "access.request".into(),
+                    input: json!({ "node": link.node.as_str(), "permission": "view",
+                                   "reason": format!("takes part in {} ({})", link.place_name, acc.adapter.label()) }),
+                })
+                .await;
+            if let Err(f) = r {
+                tracing::info!(link = %link.id, error = %f.error, "access request of a linked non-member not made");
+            }
+        }
+        _ => {}
+    }
+    Ok(decision)
+}
+
+/// The guest account of an outside person: registered, named "<Name> (<Channel>)", role guest on the node
+/// (given by who linked the place, as she accepted when linking it).
+async fn guest_in(
+    ch: &Arc<Channels>,
+    acc: &Account,
+    link: &Link,
+    user: &ExtUser,
+    guest: &UserId,
+) -> Result<(), String> {
+    ch.hs
+        .register(guest.localpart())
+        .await
+        .map_err(|e| e.to_string())?;
+    let shown = if user.name.is_empty() {
+        user.id.clone()
+    } else {
+        user.name.clone()
+    };
+    let _ = ch
+        .hs
+        .set_display_name(guest, &format!("{shown} ({})", acc.adapter.label()))
+        .await;
+    let audience = ch
+        .access
+        .audience(&link.node)
+        .await
+        .map_err(|e| e.to_string())?;
+    if audience.members.contains(guest) {
+        return Ok(());
+    }
+    let pipeline = ch.pipeline().ok_or("not started")?;
+    let r = pipeline
+        .call(CallRequest {
+            actor: Actor::person(link.created_by.clone()),
+            action: "role.grant".into(),
+            input: json!({ "node": link.node.as_str(), "user": guest.as_str(), "role": ch.cfg.guest_role }),
+        })
+        .await
+        .map_err(|f| f.error.to_string())?;
+    if let CallOutcome::Held { reason, .. } = r {
+        tracing::info!(link = %link.id, %reason, "a guest's role waits");
+    }
+    Ok(())
+}
+
+/// Who writes for this outside person in this linked place: herself when linked and a member, else her
+/// guest account (admitted once), or nobody.
+async fn writer(
+    ch: &Arc<Channels>,
+    acc: &Account,
+    link: &Link,
+    author: &ExtUser,
+) -> Result<Option<Writer>, String> {
+    let platform = acc.adapter.platform();
+    if let Some((i, _)) = ch
+        .store
+        .identity(platform, &author.id)
+        .await
+        .map_err(|e| e.to_string())?
+    {
+        let audience = ch
+            .access
+            .audience(&link.node)
+            .await
+            .map_err(|e| e.to_string())?;
+        if (audience.members.contains(&i.user) || audience.to_invite().contains(&i.user))
+            && let Some(s) = session(ch, &i).await
+        {
+            return Ok(Some(Writer::Person(i, s)));
+        }
+    }
+    let key = format!("{}|{}", link.id, author.id);
+    let known = ch
+        .admitted
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .contains(&key);
+    let decision = if known {
+        let guest = ch.guest_of(platform, &author.id);
+        let audience = ch
+            .access
+            .audience(&link.node)
+            .await
+            .map_err(|e| e.to_string())?;
+        if audience.members.contains(&guest) || audience.to_invite().contains(&guest) {
+            "guest".to_owned()
+        } else if ch.cfg.unlinked == Unlinked::Refuse {
+            "refused".to_owned()
+        } else {
+            admit(ch, acc, link, author, false).await?
+        }
+    } else {
+        admit(ch, acc, link, author, false).await?
+    };
+    Ok(match decision.as_str() {
+        "refused" => None,
+        _ => Some(Writer::Guest(ch.guest_of(platform, &author.id))),
+    })
+}
+
+/// The writer of an edit or a deletion: the one who wrote the message.
+async fn writer_of(
+    ch: &Arc<Channels>,
+    acc: &Account,
+    author: &ExtUser,
+    sender: &str,
+) -> Option<Writer> {
+    if ch.is_guest(sender) {
+        return UserId::parse(sender).ok().map(Writer::Guest);
+    }
+    let (i, _) = ch
+        .store
+        .identity(acc.adapter.platform(), &author.id)
+        .await
+        .ok()??;
+    if i.user.as_str() != sender {
+        return None;
+    }
+    let s = session(ch, &i).await?;
+    Some(Writer::Person(i, s))
+}
+
+/// The person's session, refreshed when it is about to expire.
+async fn session(ch: &Channels, i: &Identity) -> Option<Session> {
+    let (_, sealed) = ch
+        .store
+        .identity(&i.platform, &i.external_id)
+        .await
+        .ok()??;
+    let s = ch.sealer.open(&sealed, &i.row()).ok()?;
+    let now = Channels::now_ms();
+    if s.expires_at_ms != 0 && now > s.expires_at_ms - 60_000 {
+        return refresh(ch, i, &s).await;
+    }
+    Some(s)
+}
+
+async fn refresh(ch: &Channels, i: &Identity, s: &Session) -> Option<Session> {
+    let mas = ch.mas.as_ref()?;
+    match mas.refresh(s, Channels::now_ms()).await {
+        Ok(new) => {
+            if let Ok(sealed) = ch.sealer.seal(&new, &i.row()) {
+                let _ = ch
+                    .store
+                    .session_update(&i.platform, &i.external_id, &sealed)
+                    .await;
+            }
+            Some(new)
+        }
+        Err(e) => {
+            tracing::warn!(user = %i.user, error = %e, "a linked person's session could not be refreshed");
+            None
+        }
+    }
+}
+
+fn remember(ch: &Channels, event_id: &str) {
+    if event_id.is_empty() {
+        return;
+    }
+    let mut own = ch.own.lock().unwrap_or_else(|e| e.into_inner());
+    own.push_back(event_id.to_owned());
+    while own.len() > OWN_KEPT {
+        own.pop_front();
+    }
+}
+
+fn is_own(ch: &Channels, event_id: &str) -> bool {
+    ch.own
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .any(|e| e == event_id)
+}
+
+/// Writes into a room as the writer: joins first when needed (invited by the projection once it has its
+/// role), waits for that invitation a while.
+async fn write(
+    ch: &Channels,
+    w: &Writer,
+    room: &str,
+    kind: &str,
+    content: &Value,
+    txn: &str,
+) -> Result<String, String> {
+    let mut w = w.clone();
+    let mut refreshed = false;
+    for attempt in 0..JOIN_WAIT_SECS {
+        let who = match &w {
+            Writer::Person(_, s) => As::Person(&s.access_token),
+            Writer::Guest(u) => As::Service(u),
+        };
+        match ch.hs.send(who, room, kind, content, txn).await {
+            Ok(id) => {
+                remember(ch, &id);
+                return Ok(id);
+            }
+            Err(e) if e.is_unknown_token() && !refreshed => {
+                refreshed = true;
+                let Writer::Person(i, s) = &w else {
+                    return Err(e.to_string());
+                };
+                match refresh(ch, i, s).await {
+                    Some(new) => w = Writer::Person(i.clone(), new),
+                    None => {
+                        lost(ch, i).await;
+                        return Err("the person's session ended".into());
+                    }
+                }
+            }
+            Err(e) if e.is_forbidden() => {
+                // Not in the room yet: join (once invited).
+                if ch.hs.join(who, room).await.is_err() {
+                    if attempt == 0 {
+                        tracing::info!(user = %w.user(), room, "waiting for the invitation into the room");
+                    }
+                    tokio::time::sleep(Duration::from_secs(1)).await;
+                }
+            }
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+    Err(format!("{} is not let into the room", w.user()))
+}
+
+async fn redact(
+    ch: &Channels,
+    w: &Writer,
+    room: &str,
+    event_id: &str,
+    txn: &str,
+) -> Result<(), String> {
+    let who = match w {
+        Writer::Person(_, s) => As::Person(&s.access_token),
+        Writer::Guest(u) => As::Service(u),
+    };
+    ch.hs
+        .redact(who, room, event_id, txn)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// The person signed the connector's device out (or the session ended): she is no longer linked.
+async fn lost(ch: &Channels, i: &Identity) {
+    tracing::warn!(user = %i.user, platform = %i.platform, "a linked session ended outside Stroma: the account is unlinked");
+    let _ = ch.store.unbind(&i.platform, &i.external_id, None).await;
+    if let Some(acc) = ch
+        .accounts
+        .values()
+        .find(|a| a.adapter.platform() == i.platform)
+    {
+        direct(
+            acc,
+            &i.external_id,
+            &text(ch, acc, Say::LinkFirst, ch.cfg.language, &[]),
+        )
+        .await;
+    }
+}
+
+async fn room_of(ch: &Channels, node: &NodeKey) -> Option<String> {
+    ch.node(node)
+        .await
+        .and_then(|n| n.hydration.room_id().map(|r| r.as_str().to_owned()))
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn place_message(
+    ch: &Arc<Channels>,
+    acc: &Account,
+    place: &str,
+    id: &str,
+    author: &ExtUser,
+    body: &str,
+    _mentions: &[String],
+    reply_to: Option<&str>,
+    attachments: &[Attachment],
+) -> Result<(), String> {
+    // A place nobody linked: the connector copies nothing.
+    let Some(link) = ch
+        .store
+        .live_link_at(&acc.id, place)
+        .await
+        .map_err(|e| e.to_string())?
+    else {
+        return Ok(());
+    };
+    if ch
+        .store
+        .map_by_external(&acc.id, place, id)
+        .await
+        .map_err(|e| e.to_string())?
+        .is_some()
+    {
+        return Ok(());
+    }
+    let Some(room) = room_of(ch, &link.node).await else {
+        tracing::info!(link = %link.id, "the linked node has no room yet: message not copied");
+        return Ok(());
+    };
+    let Some(w) = writer(ch, acc, &link, author).await? else {
+        return Ok(());
+    };
+    let called = render::calls_agent(body, &ch.cfg.agent_name, &ch.cfg.agent_commands);
+    let (text_in, mentions) = match (&w, called) {
+        (Writer::Person(..), true) => (
+            body.to_owned(),
+            ch.agent_of(&link.node)
+                .map(|a| vec![a.as_str().to_owned()])
+                .unwrap_or_default(),
+        ),
+        (Writer::Guest(_), true) => {
+            // A guest calling the agent: the agent is not disturbed, the connector answers.
+            direct(
+                acc,
+                &author.id,
+                &text(ch, acc, Say::AgentNeedsLink, ch.cfg.language, &[]),
+            )
+            .await;
+            (render::neutralize(body, &ch.cfg.agent_name), Vec::new())
+        }
+        (Writer::Guest(_), false) => (render::neutralize(body, &ch.cfg.agent_name), Vec::new()),
+        (Writer::Person(..), false) => (body.to_owned(), Vec::new()),
+    };
+    let mut text_in = text_in;
+    for a in attachments {
+        text_in.push_str(&format!(
+            "\n📎 {}: {}",
+            if a.name.is_empty() { "file" } else { &a.name },
+            a.url
+        ));
+    }
+    let reply = match reply_to {
+        Some(r) => ch
+            .store
+            .map_by_external(&acc.id, place, r)
+            .await
+            .ok()
+            .flatten()
+            .map(|m| m.event_id),
+        None => None,
+    };
+    let content = render::matrix_content(
+        &text_in,
+        &mentions,
+        reply.as_deref(),
+        render::origin(&acc.id, Some(place), id, matches!(w, Writer::Guest(_))),
+    );
+    let txn = format!("ch-{}", hash(&format!("{}|{}|{}", acc.id, place, id)));
+    let event_id = write(ch, &w, &room, "m.room.message", &content, &txn).await?;
+    ch.store
+        .map_put(&Mapped {
+            channel: acc.id.clone(),
+            place: place.to_owned(),
+            external_id: id.to_owned(),
+            event_id,
+            room_id: room,
+            sender: w.user().as_str().to_owned(),
+            at_ms: Channels::now_ms(),
+        })
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// The person's own space where her private conversation with this channel goes (in the organisation
+/// she chose, else the only one).
+async fn private_node(ch: &Channels, i: &Identity) -> Result<NodeKey, (Say, String)> {
+    let Some(kind) = &ch.cfg.private_kind else {
+        return Err((Say::NoSpace, String::new()));
+    };
+    let mine = ch
+        .queries
+        .owned_of_kind(&i.user, kind)
+        .await
+        .unwrap_or_default();
+    let mut candidates = Vec::new();
+    for k in mine {
+        if !ch.archived(&k).await {
+            candidates.push(k);
+        }
+    }
+    if candidates.is_empty() {
+        return Err((Say::NoSpace, String::new()));
+    }
+    if let Ok(Some(org)) = ch.store.org(&i.platform, &i.external_id).await {
+        for k in &candidates {
+            if ch.ancestors(k).await.contains(&org) || k == &org {
+                return Ok(k.clone());
+            }
+        }
+    }
+    if candidates.len() == 1 {
+        return Ok(candidates.remove(0));
+    }
+    let names = orgs_of(ch, &candidates)
+        .await
+        .into_iter()
+        .map(|(_, n)| n)
+        .collect::<Vec<_>>()
+        .join(", ");
+    Err((Say::OrgChoose, names))
+}
+
+/// The organisations (roots) above some nodes, with their names.
+async fn orgs_of(ch: &Channels, nodes: &[NodeKey]) -> Vec<(NodeKey, String)> {
+    let mut out: Vec<(NodeKey, String)> = Vec::new();
+    for k in nodes {
+        let mut n = match ch.node(k).await {
+            Some(n) => n,
+            None => continue,
+        };
+        for _ in 0..64 {
+            let Some(p) = n.parents.first().cloned() else {
+                break;
+            };
+            match ch.node(&p).await {
+                Some(pn) => n = pn,
+                None => break,
+            }
+        }
+        if !out.iter().any(|(x, _)| x == &n.key) {
+            out.push((n.key.clone(), n.name.clone()));
+        }
+    }
+    out
+}
+
+async fn private_message(
+    ch: &Arc<Channels>,
+    acc: &Account,
+    id: &str,
+    author: &ExtUser,
+    body: &str,
+) -> Result<(), String> {
+    if let Some(p) = commands::parse(body, &ch.cfg.prefix, true) {
+        return command(ch, acc, None, author, &p, None).await;
+    }
+    let lang = ch.cfg.language;
+    let Some((i, _)) = ch
+        .store
+        .identity(acc.adapter.platform(), &author.id)
+        .await
+        .map_err(|e| e.to_string())?
+    else {
+        direct(acc, &author.id, &text(ch, acc, Say::LinkFirst, lang, &[])).await;
+        return Ok(());
+    };
+    if ch
+        .store
+        .map_by_external(&acc.id, "", id)
+        .await
+        .map_err(|e| e.to_string())?
+        .is_some()
+    {
+        return Ok(());
+    }
+    let node = match private_node(ch, &i).await {
+        Ok(n) => n,
+        Err((what, list)) => {
+            direct(
+                acc,
+                &author.id,
+                &text(ch, acc, what, lang, &[("list", &list)]),
+            )
+            .await;
+            return Ok(());
+        }
+    };
+    let Some(room) = room_of(ch, &node).await else {
+        return Ok(());
+    };
+    let Some(s) = session(ch, &i).await else {
+        lost(ch, &i).await;
+        return Ok(());
+    };
+    // A private conversation with the connector is a conversation with the agent: always called.
+    let mentions: Vec<String> = ch
+        .agent_of(&node)
+        .map(|a| vec![a.as_str().to_owned()])
+        .unwrap_or_default();
+    let content = render::matrix_content(
+        body,
+        &mentions,
+        None,
+        render::origin(&acc.id, None, id, false),
+    );
+    let w = Writer::Person(i.clone(), s);
+    let event_id = write(
+        ch,
+        &w,
+        &room,
+        "m.room.message",
+        &content,
+        &format!("ch-{}", hash(&format!("{}||{}", acc.id, id))),
+    )
+    .await?;
+    ch.store
+        .map_put(&Mapped {
+            channel: acc.id.clone(),
+            place: String::new(),
+            external_id: id.to_owned(),
+            event_id,
+            room_id: room,
+            sender: i.user.as_str().to_owned(),
+            at_ms: Channels::now_ms(),
+        })
+        .await
+        .map_err(|e| e.to_string())
+}
+
+async fn command(
+    ch: &Arc<Channels>,
+    acc: &Account,
+    place: Option<&str>,
+    author: &ExtUser,
+    p: &commands::Parsed,
+    reply: Option<&str>,
+) -> Result<(), String> {
+    let lang = lang_of(ch, Some(p));
+    let platform = acc.adapter.platform().to_owned();
+    let identity = ch
+        .store
+        .identity(&platform, &author.id)
+        .await
+        .map_err(|e| e.to_string())?
+        .map(|(i, _)| i);
+    // Where to answer: the command's own answer (slash), else the place, else privately.
+    let answer = |t: String| async move {
+        match (reply, place) {
+            (Some(r), _) => {
+                if acc.adapter.answer(r, &t).await.is_err() {
+                    direct(acc, &author.id, &t).await;
+                }
+            }
+            (None, Some(pl)) => post(acc, pl, &t).await,
+            (None, None) => direct(acc, &author.id, &t).await,
+        }
+    };
+    match p.command {
+        Command::Help => answer(text(ch, acc, Say::Help, lang, &[])).await,
+        Command::Link => {
+            if let Some(i) = &identity {
+                direct(
+                    acc,
+                    &author.id,
+                    &text(
+                        ch,
+                        acc,
+                        Say::AlreadyLinked,
+                        lang,
+                        &[("user", i.user.as_str())],
+                    ),
+                )
+                .await;
+                return Ok(());
+            }
+            let token = ch
+                .token(
+                    "link",
+                    &acc.id,
+                    json!({ "external_id": author.id, "name": author.name, "lang": lang }),
+                    TOKEN_TTL_MS,
+                )
+                .await?;
+            let url = ch.page("/_stroma/channels/link", ch.cfg.link_page.as_ref(), &token);
+            direct(
+                acc,
+                &author.id,
+                &text(ch, acc, Say::LinkHere, lang, &[("url", &url)]),
+            )
+            .await;
+            if reply.is_some() {
+                answer(text(ch, acc, Say::LinkHere, lang, &[("url", &url)])).await;
+            }
+        }
+        Command::Unlink => {
+            let Some(i) = identity else {
+                answer(text(ch, acc, Say::NotLinked, lang, &[])).await;
+                return Ok(());
+            };
+            let pipeline = ch.pipeline().ok_or("not started")?;
+            let r = pipeline
+                .call(CallRequest {
+                    actor: Actor::person(i.user.clone()),
+                    action: IDENTITY_UNBIND.into(),
+                    input: json!({ "channel": acc.id, "external_id": i.external_id }),
+                })
+                .await;
+            if let Err(f) = r {
+                answer(text(
+                    ch,
+                    acc,
+                    Say::Failed,
+                    lang,
+                    &[("why", &f.error.to_string())],
+                ))
+                .await;
+            }
+        }
+        Command::Connect => {
+            let Some(pl) = place else {
+                answer(text(ch, acc, Say::Help, lang, &[])).await;
+                return Ok(());
+            };
+            let Some(i) = identity else {
+                answer(text(ch, acc, Say::LinkFirst, lang, &[])).await;
+                return Ok(());
+            };
+            if let Some(l) = ch
+                .store
+                .live_link_at(&acc.id, pl)
+                .await
+                .map_err(|e| e.to_string())?
+            {
+                let name = ch.node(&l.node).await.map(|n| n.name).unwrap_or_default();
+                answer(text(
+                    ch,
+                    acc,
+                    Say::Connected,
+                    lang,
+                    &[("node", &name), ("user", l.created_by.as_str())],
+                ))
+                .await;
+                return Ok(());
+            }
+            let token = ch
+                .token(
+                    "connect",
+                    &acc.id,
+                    json!({ "place": pl, "external_id": author.id, "user": i.user.as_str(), "lang": lang }),
+                    TOKEN_TTL_MS,
+                )
+                .await?;
+            let url = ch.page(
+                "/_stroma/channels/connect",
+                ch.cfg.connect_page.as_ref(),
+                &token,
+            );
+            direct(
+                acc,
+                &author.id,
+                &text(ch, acc, Say::ChooseHere, lang, &[("url", &url)]),
+            )
+            .await;
+            answer(text(ch, acc, Say::ConnectSent, lang, &[])).await;
+        }
+        Command::Disconnect => {
+            let Some(pl) = place else {
+                answer(text(ch, acc, Say::Help, lang, &[])).await;
+                return Ok(());
+            };
+            let Some(link) = ch
+                .store
+                .live_link_at(&acc.id, pl)
+                .await
+                .map_err(|e| e.to_string())?
+            else {
+                answer(text(ch, acc, Say::NotConnected, lang, &[])).await;
+                return Ok(());
+            };
+            let Some(i) = identity else {
+                answer(text(ch, acc, Say::LinkFirst, lang, &[])).await;
+                return Ok(());
+            };
+            let pipeline = ch.pipeline().ok_or("not started")?;
+            let r = pipeline
+                .call(CallRequest {
+                    actor: Actor::person(i.user.clone()),
+                    action: CHANNEL_UNLINK.into(),
+                    input: json!({ "node": link.node.as_str(), "channel": acc.id, "place": pl }),
+                })
+                .await;
+            match r {
+                Ok(CallOutcome::Done { .. }) => {}
+                Ok(CallOutcome::Held { reason, .. }) => {
+                    answer(text(ch, acc, Say::Failed, lang, &[("why", &reason)])).await
+                }
+                Err(f) => {
+                    answer(text(
+                        ch,
+                        acc,
+                        Say::Failed,
+                        lang,
+                        &[("why", &f.error.to_string())],
+                    ))
+                    .await
+                }
+            }
+        }
+        Command::Org => {
+            let Some(i) = identity else {
+                answer(text(ch, acc, Say::LinkFirst, lang, &[])).await;
+                return Ok(());
+            };
+            let mine = match &ch.cfg.private_kind {
+                Some(k) => ch
+                    .queries
+                    .owned_of_kind(&i.user, k)
+                    .await
+                    .unwrap_or_default(),
+                None => Vec::new(),
+            };
+            let orgs = orgs_of(ch, &mine).await;
+            let list = orgs
+                .iter()
+                .map(|(_, n)| n.clone())
+                .collect::<Vec<_>>()
+                .join(", ");
+            if p.args.is_empty() {
+                answer(text(ch, acc, Say::OrgChoose, lang, &[("list", &list)])).await;
+                return Ok(());
+            }
+            match orgs
+                .iter()
+                .find(|(k, n)| n.to_lowercase() == p.args || k.as_str() == p.args)
+            {
+                Some((k, n)) => {
+                    ch.store
+                        .org_set(&platform, &author.id, k)
+                        .await
+                        .map_err(|e| e.to_string())?;
+                    answer(text(ch, acc, Say::OrgSet, lang, &[("node", n)])).await;
+                }
+                None => answer(text(ch, acc, Say::OrgUnknown, lang, &[("list", &list)])).await,
+            }
+        }
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------- Matrix -> outside
+
+/// An event of Stroma's inbox: a message, an edit, a reaction, a redaction or a membership change in the
+/// room of a linked node.
+pub async fn from_matrix(ch: &Arc<Channels>, ev: &Value) -> Result<(), String> {
+    let kind = ev.get("type").and_then(Value::as_str).unwrap_or_default();
+    if !matches!(
+        kind,
+        "m.room.message" | "m.reaction" | "m.room.redaction" | "m.room.member"
+    ) {
+        return Ok(());
+    }
+    let event_id = ev
+        .get("event_id")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let sender = ev.get("sender").and_then(Value::as_str).unwrap_or_default();
+    let Ok(room) = RoomId::parse(
+        ev.get("room_id")
+            .and_then(Value::as_str)
+            .unwrap_or_default(),
+    ) else {
+        return Ok(());
+    };
+    let node = {
+        let mut tx = ch.graph.begin().await.map_err(|e| e.to_string())?;
+        let n = tx.node_by_room(&room).await.map_err(|e| e.to_string())?;
+        let _ = tx.rollback().await;
+        n
+    };
+    let Some(node) = node else { return Ok(()) };
+    let links: Vec<Link> = ch
+        .store
+        .live_links()
+        .await
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .filter(|l| l.node == node.key)
+        .collect();
+    if links.is_empty() {
+        return Ok(());
+    }
+    if kind == "m.room.member" {
+        // Who sees a private place follows who is in the room (roles given or taken away).
+        for l in &links {
+            sync_acl(ch, l).await;
+        }
+        return Ok(());
+    }
+    // Never back where it came from: what the connector wrote, and Stroma's own words.
+    let content = ev.get("content").cloned().unwrap_or(Value::Null);
+    if is_own(ch, event_id)
+        || sender == ch.cfg.stroma.as_str()
+        || ch.is_guest(sender) && render::came_from(&content).is_some()
+    {
+        return Ok(());
+    }
+    let from = render::came_from(&content);
+    let what = render::from_matrix(ev);
+    for l in links {
+        if from.as_deref() == Some(l.channel.as_str()) {
+            continue;
+        }
+        let Some(acc) = ch.account(&l.channel).cloned() else {
+            continue;
+        };
+        if let Err(e) = out_one(ch, &acc, &l, sender, event_id, room.as_str(), &what).await {
+            tracing::warn!(link = %l.id, error = %e, "a message could not go outside");
+        }
+    }
+    Ok(())
+}
+
+async fn author_of(ch: &Channels, sender: &str) -> ExtUser {
+    let name = match UserId::parse(sender) {
+        Ok(u) => ch
+            .hs
+            .display_name(&u, &ch.cfg.stroma)
+            .await
+            .unwrap_or_else(|| u.localpart().to_owned()),
+        Err(_) => sender.to_owned(),
+    };
+    ExtUser {
+        id: sender.to_owned(),
+        name,
+        avatar: None,
+    }
+}
+
+async fn out_one(
+    ch: &Arc<Channels>,
+    acc: &Account,
+    l: &Link,
+    sender: &str,
+    event_id: &str,
+    room: &str,
+    what: &FromMatrix,
+) -> Result<(), String> {
+    let caps = acc.adapter.caps();
+    match what {
+        FromMatrix::Message {
+            body,
+            reply_to,
+            mentions,
+        } => {
+            let author = author_of(ch, sender).await;
+            let mut ext_mentions = Vec::new();
+            for m in mentions {
+                if let Ok(u) = UserId::parse(m) {
+                    for i in ch.store.identities_of(&u).await.unwrap_or_default() {
+                        if i.platform == acc.adapter.platform() {
+                            ext_mentions.push(i.external_id);
+                        }
+                    }
+                }
+            }
+            let reply = match reply_to {
+                Some(r) => ch
+                    .store
+                    .map_by_event(&acc.id, r)
+                    .await
+                    .ok()
+                    .flatten()
+                    .map(|m| m.external_id),
+                None => None,
+            };
+            if caps.edit {
+                send_out(
+                    ch,
+                    acc,
+                    l,
+                    &author,
+                    body,
+                    ext_mentions,
+                    reply,
+                    event_id,
+                    room,
+                    sender,
+                )
+                .await
+            } else {
+                // Without edits: wait for the message's edits, send its last state once.
+                ch.waiting.lock().unwrap_or_else(|e| e.into_inner()).insert(
+                    format!("{}|{}", acc.id, event_id),
+                    Waiting { body: body.clone() },
+                );
+                let (c, a, link, ev, rm, snd) = (
+                    ch.clone(),
+                    acc.clone(),
+                    l.clone(),
+                    event_id.to_owned(),
+                    room.to_owned(),
+                    sender.to_owned(),
+                );
+                let wait = Duration::from_millis(caps.coalesce_ms);
+                tokio::spawn(async move {
+                    tokio::time::sleep(wait).await;
+                    let last = c
+                        .waiting
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .remove(&format!("{}|{}", a.id, ev));
+                    if let Some(w) = last
+                        && let Err(e) = send_out(
+                            &c,
+                            &a,
+                            &link,
+                            &author,
+                            &w.body,
+                            ext_mentions,
+                            reply,
+                            &ev,
+                            &rm,
+                            &snd,
+                        )
+                        .await
+                    {
+                        tracing::warn!(link = %link.id, error = %e, "a message could not go outside");
+                    }
+                });
+                Ok(())
+            }
+        }
+        FromMatrix::Edit { of, body } => {
+            if let Some(w) = ch
+                .waiting
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get_mut(&format!("{}|{}", acc.id, of))
+            {
+                w.body = body.clone();
+                return Ok(());
+            }
+            let Some(m) = ch
+                .store
+                .map_by_event(&acc.id, of)
+                .await
+                .map_err(|e| e.to_string())?
+            else {
+                return Ok(());
+            };
+            let author = author_of(ch, sender).await;
+            let texts = render::outgoing_text(
+                &caps,
+                (!caps.impersonate).then_some(author.name.as_str()),
+                body,
+            );
+            if caps.can_edit(Channels::now_ms() - m.at_ms) {
+                let msg = Outgoing {
+                    text: texts.first().cloned().unwrap_or_default(),
+                    as_user: caps.impersonate.then(|| author.clone()),
+                    ..Outgoing::default()
+                };
+                acc.adapter
+                    .edit(&l.place, &m.external_id, &msg)
+                    .await
+                    .map_err(|e| e.to_string())
+            } else {
+                let msg = Outgoing {
+                    text: format!("* {}", texts.first().cloned().unwrap_or_default()),
+                    as_user: caps.impersonate.then_some(author),
+                    ..Outgoing::default()
+                };
+                acc.adapter
+                    .send(&l.place, &msg)
+                    .await
+                    .map(|_| ())
+                    .map_err(|e| e.to_string())
+            }
+        }
+        FromMatrix::Reaction { of, key } => {
+            let Some(m) = ch
+                .store
+                .map_by_event(&acc.id, of)
+                .await
+                .map_err(|e| e.to_string())?
+            else {
+                return Ok(());
+            };
+            acc.adapter
+                .react(&l.place, &m.external_id, key)
+                .await
+                .map_err(|e| e.to_string())
+        }
+        FromMatrix::Redaction { of } => {
+            ch.waiting
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(&format!("{}|{}", acc.id, of));
+            let Some(m) = ch
+                .store
+                .map_by_event(&acc.id, of)
+                .await
+                .map_err(|e| e.to_string())?
+            else {
+                return Ok(());
+            };
+            acc.adapter
+                .delete(&l.place, &m.external_id)
+                .await
+                .map_err(|e| e.to_string())
+        }
+        FromMatrix::Other => Ok(()),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn send_out(
+    ch: &Channels,
+    acc: &Account,
+    l: &Link,
+    author: &ExtUser,
+    body: &str,
+    mentions: Vec<String>,
+    reply: Option<String>,
+    event_id: &str,
+    room: &str,
+    sender: &str,
+) -> Result<(), String> {
+    let caps = acc.adapter.caps();
+    let texts = render::outgoing_text(
+        &caps,
+        (!caps.impersonate).then_some(author.name.as_str()),
+        body,
+    );
+    let mut first: Option<String> = None;
+    for (n, t) in texts.into_iter().enumerate() {
+        let msg = Outgoing {
+            text: t,
+            as_user: caps.impersonate.then(|| author.clone()),
+            mentions: if n == 0 { mentions.clone() } else { Vec::new() },
+            reply_to: if n == 0 { reply.clone() } else { None },
+            attachments: Vec::new(),
+        };
+        let id = acc
+            .adapter
+            .send(&l.place, &msg)
+            .await
+            .map_err(|e| e.to_string())?;
+        first.get_or_insert(id);
+    }
+    if let Some(ext) = first {
+        ch.store
+            .map_put(&Mapped {
+                channel: acc.id.clone(),
+                place: l.place.clone(),
+                external_id: ext,
+                event_id: event_id.to_owned(),
+                room_id: room.to_owned(),
+                sender: sender.to_owned(),
+                at_ms: Channels::now_ms(),
+            })
+            .await
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------- after the actions
+
+/// Who may see a private place created by the connector: the outside accounts linked to the people of
+/// the node's room (members and invited), recomputed on every change of roles or links.
+pub async fn sync_acl(ch: &Channels, l: &Link) {
+    let Some(acc) = ch.account(&l.channel) else {
+        return;
+    };
+    let caps = acc.adapter.caps();
+    if !(l.created_place && caps.place_acl) {
+        return;
+    }
+    if ch
+        .queries
+        .visibility(&l.node)
+        .await
+        .ok()
+        .flatten()
+        .as_deref()
+        == Some("public")
+    {
+        return;
+    }
+    let Ok(audience) = ch.access.audience(&l.node).await else {
+        return;
+    };
+    let mut people: Vec<UserId> = audience.members.iter().cloned().collect();
+    people.extend(audience.to_invite().iter().cloned());
+    let on = ch
+        .store
+        .identities_on(acc.adapter.platform())
+        .await
+        .unwrap_or_default();
+    let mut allowed: Vec<String> = on
+        .into_iter()
+        .filter(|i| people.contains(&i.user))
+        .map(|i| i.external_id)
+        .collect();
+    allowed.sort();
+    allowed.dedup();
+    if let Err(e) = acc.adapter.set_acl(&l.place, &allowed).await {
+        tracing::warn!(link = %l.id, error = %e, "who sees the private place could not be set");
+    }
+}
+
+async fn notice(ch: &Channels, node: &NodeKey, body: &str) {
+    if let Some(room) = room_of(ch, node).await {
+        let mut content = json!({ "msgtype": "m.notice", "body": body });
+        content[render::origin_key()] = json!({ "channel": "", "id": "stroma" });
+        let txn = format!(
+            "chn-{}",
+            hash(&format!("{room}{body}{}", Channels::now_ms()))
+        );
+        match ch
+            .hs
+            .send(
+                As::Service(&ch.cfg.stroma),
+                &room,
+                "m.room.message",
+                &content,
+                &txn,
+            )
+            .await
+        {
+            Ok(id) => remember(ch, &id),
+            Err(e) => {
+                tracing::warn!(error = %e, "a notice of channels could not be written in the room")
+            }
+        }
+    }
+}
+
+pub async fn after_link(ch: Arc<Channels>, l: Link, by: UserId) {
+    let Some(acc) = ch.account(&l.channel).cloned() else {
+        return;
+    };
+    let node = ch
+        .node(&l.node)
+        .await
+        .map(|n| n.name)
+        .unwrap_or_else(|| l.node.as_str().to_owned());
+    let by_name = ch
+        .hs
+        .display_name(&by, &ch.cfg.stroma)
+        .await
+        .unwrap_or_else(|| by.as_str().to_owned());
+    let lang = ch.cfg.language;
+    post(
+        &acc,
+        &l.place,
+        &text(
+            &ch,
+            &acc,
+            Say::Connected,
+            lang,
+            &[("node", &node), ("user", &by_name)],
+        ),
+    )
+    .await;
+    let _ = acc
+        .adapter
+        .describe(&l.place, &format!("{node} — {}", ch.cfg.public_url))
+        .await;
+    let place = if l.place_name.is_empty() {
+        l.place.clone()
+    } else {
+        l.place_name.clone()
+    };
+    notice(
+        &ch,
+        &l.node,
+        &format!(
+            "This space is now connected to {place} on {}, by {by_name}.",
+            acc.adapter.label()
+        ),
+    )
+    .await;
+    sync_acl(&ch, &l).await;
+}
+
+pub async fn after_unlink(ch: Arc<Channels>, l: Link, by: UserId, archived: bool) {
+    let Some(acc) = ch.account(&l.channel).cloned() else {
+        return;
+    };
+    let node = ch
+        .node(&l.node)
+        .await
+        .map(|n| n.name)
+        .unwrap_or_else(|| l.node.as_str().to_owned());
+    let lang = ch.cfg.language;
+    let what = if archived {
+        Say::Archived
+    } else {
+        Say::Disconnected
+    };
+    post(
+        &acc,
+        &l.place,
+        &text(&ch, &acc, what, lang, &[("node", &node)]),
+    )
+    .await;
+    let place = if l.place_name.is_empty() {
+        l.place.clone()
+    } else {
+        l.place_name.clone()
+    };
+    if !archived {
+        let by_name = ch
+            .hs
+            .display_name(&by, &ch.cfg.stroma)
+            .await
+            .unwrap_or_else(|| by.as_str().to_owned());
+        notice(
+            &ch,
+            &l.node,
+            &format!(
+                "This space is no longer connected to {place} on {} ({by_name}).",
+                acc.adapter.label()
+            ),
+        )
+        .await;
+    }
+    // A place the connector made is kept read-only in the archives; another one is left.
+    let r = if l.created_place && archived {
+        match acc.adapter.archive_place(&l.place, l.host.as_deref()).await {
+            Ok(()) => Ok(()),
+            Err(_) => acc.adapter.leave(&l.place).await,
+        }
+    } else {
+        acc.adapter.leave(&l.place).await
+    };
+    if let Err(e) = r {
+        tracing::warn!(link = %l.id, error = %e, "the connector could not leave the place");
+    }
+}
+
+pub async fn after_bind(ch: Arc<Channels>, account: String, i: Identity) {
+    let Some(acc) = ch.account(&account).cloned() else {
+        return;
+    };
+    direct(
+        &acc,
+        &i.external_id,
+        &text(
+            &ch,
+            &acc,
+            Say::Linked,
+            ch.cfg.language,
+            &[("user", i.user.as_str())],
+        ),
+    )
+    .await;
+    resync_platform(&ch, acc.adapter.platform()).await;
+}
+
+pub async fn after_unbind(ch: Arc<Channels>, account: String, i: Identity) {
+    let Some(acc) = ch.account(&account).cloned() else {
+        return;
+    };
+    direct(
+        &acc,
+        &i.external_id,
+        &text(&ch, &acc, Say::Unlinked, ch.cfg.language, &[]),
+    )
+    .await;
+    resync_platform(&ch, acc.adapter.platform()).await;
+}
+
+async fn resync_platform(ch: &Channels, platform: &str) {
+    for l in ch.store.live_links().await.unwrap_or_default() {
+        if ch
+            .account(&l.channel)
+            .is_some_and(|a| a.adapter.platform() == platform)
+        {
+            sync_acl(ch, &l).await;
+        }
+    }
+}

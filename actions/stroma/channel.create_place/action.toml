@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: Apache-2.0
+id = "channel.create_place"
+version = 1
+command = "create-place"
+aliases = ["creer-salon"]
+category = "expert"
+label = "Create an outside place for this space"
+done = "A place on {channel} was made for {node} and connected to it."
+summary = "Make a place in an outside chat service for this space and connect it (a channel in the organisation's Discord server, in the category of its team; a Signal group with an invitation link). Private by default where the service allows it: only the linked members of the space see it."
+executor = "builtin"
+mutates = true
+input = "input.schema.json"
+args = ["node", "channel", "name..."]
+
+[targets]
+node = "manage"

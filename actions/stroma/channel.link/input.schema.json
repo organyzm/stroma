@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "SPDX-License-Identifier: Apache-2.0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "node",
+    "channel",
+    "place"
+  ],
+  "properties": {
+    "node": {
+      "$ref": "#/$defs/nodeRef"
+    },
+    "channel": {
+      "type": "string",
+      "description": "The channel: the id of one of the connector's accounts in the configuration ([[channels.accounts]] id, e.g. discord).",
+      "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$"
+    },
+    "place": {
+      "type": "string",
+      "description": "The outside place (a channel ID, a group ID).",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "place_name": {
+      "type": "string",
+      "description": "Its name, for people.",
+      "maxLength": 200
+    },
+    "host": {
+      "type": "string",
+      "description": "The host the place lives in (a Discord server), when known.",
+      "maxLength": 200
+    }
+  },
+  "$defs": {
+    "nodeRef": {
+      "type": "string",
+      "description": "A node: slug~key (any current or former slug) or the key alone. The key decides.",
+      "pattern": "^([a-z0-9]+(-[a-z0-9]+)*~)?[0-9a-hjkmnp-tv-z]{4,16}$"
+    }
+  }
+}

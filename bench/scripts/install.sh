@@ -41,6 +41,8 @@ gen PASSWORD_CORE "$(openssl rand -base64 24 | tr -dc 'A-Za-z0-9' | cut -c1-20)"
 gen STROMA_MCP_MAS_SECRET "$(openssl rand -hex 32)"
 # stroma-13: the seed of Stroma's transfer key (Ed25519: signs its packages and receipts).
 gen STROMA_TRANSFER_KEY "$(openssl rand -hex 32)"
+# The routes of the fake channels (stroma-20, CHANNELS series): only the series drives them.
+gen STROMA_CHANNELS_FAKE_TOKEN "$(openssl rand -hex 24)"
 for a in $ACCOUNTS; do
   u=${a%%:*}; gen "PASSWORD_${u^^}" "$(openssl rand -base64 24 | tr -dc 'A-Za-z0-9' | cut -c1-20)"
 done
@@ -101,6 +103,7 @@ secret_file capability_echo_oauth "$CAPABILITY_ECHO_OAUTH"
 secret_file capability_tickets_signing "$CAPABILITY_TICKETS_SIGNING"
 secret_file mcp_mas_secret "$STROMA_MCP_MAS_SECRET"
 secret_file transfer_key "$STROMA_TRANSFER_KEY"
+secret_file channels_fake_token "$STROMA_CHANNELS_FAKE_TOKEN"
 # The capabilities' own copies (their containers run as root, read-only mounts).
 install -d -m 700 "$RUN/capabilities" "$RUN/capabilities/mail" "$RUN/capabilities/echo" "$RUN/capabilities/tickets" \
   "$H/data/capability-send-email" "$H/data/capability-tickets"

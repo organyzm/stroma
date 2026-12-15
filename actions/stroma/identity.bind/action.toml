@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: Apache-2.0
+id = "identity.bind"
+version = 1
+command = "bind-account"
+category = "internal"
+label = "Link an outside account"
+done = "Your {channel} account is linked: it writes in your name."
+summary = "Link your account of an outside chat service to your Matrix account: the connector then writes your messages there in your name, with a session of its own in your list of devices. Made by the linking page after your sign-in; only from your own verified device (asked through the page, it waits for your confirmation there)."
+executor = "builtin"
+mutates = true
+device = true
+input = "input.schema.json"

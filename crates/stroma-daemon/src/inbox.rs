@@ -177,6 +177,7 @@ pub async fn process_batch(
                     mark(pool, &event_id, true, None).await?;
                 }
                 tracing::info!(event_id = %event_id, outcome = what, "inbound event processed");
+                inbound.observe(&event);
             }
             Err(e) if e.is_transient() && !command && attempts + 1 < MAX_ATTEMPTS => {
                 mark(pool, &event_id, false, Some(&e.to_string())).await?;
@@ -188,6 +189,7 @@ pub async fn process_batch(
                     mark(pool, &event_id, true, Some(&e.to_string())).await?;
                 }
                 tracing::warn!(event_id = %event_id, error = %e, "inbound event failed");
+                inbound.observe(&event);
             }
         }
         done += 1;
