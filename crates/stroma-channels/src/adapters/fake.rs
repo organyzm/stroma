@@ -33,6 +33,9 @@ struct State {
 pub struct FakeAdapter {
     account: String,
     label: String,
+    /// The service it plays (`fake`, or a real one's name: an application's bench names its fake
+    /// accounts after the services they stand for, and their identities and guests follow).
+    platform: String,
     /// Where the fake sign-in page lives (Stroma's own fake routes).
     public_url: String,
     state: Mutex<State>,
@@ -43,12 +46,22 @@ impl FakeAdapter {
         Self {
             account: account.to_owned(),
             label: label.to_owned(),
+            platform: "fake".to_owned(),
             public_url: public_url.trim_end_matches('/').to_owned(),
             state: Mutex::new(State {
                 caps,
                 ..State::default()
             }),
         }
+    }
+
+    /// The fake account plays that service's platform (identities and guests named after it).
+    #[must_use]
+    pub fn with_platform(mut self, platform: &str) -> Self {
+        if !platform.trim().is_empty() {
+            platform.trim().clone_into(&mut self.platform);
+        }
+        self
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, State> {
@@ -132,7 +145,7 @@ impl FakeAdapter {
 #[async_trait]
 impl Adapter for FakeAdapter {
     fn platform(&self) -> &str {
-        "fake"
+        &self.platform
     }
     fn label(&self) -> &str {
         &self.label

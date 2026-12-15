@@ -151,6 +151,7 @@ client_secret_file = "/run/secrets/discord_oauth"         # the installation and
 # slash_commands = "global"         # global | guilds (declared server by server, nothing global) | off
 # test_person_prefix = "[test] "    # tests only: a webhook posting under this prefix is a person (see below)
 # contact = { url = "https://discord.gg/abc" }   # any account: how people reach it in private, told to applications
+# (a fake account, adapter = "fake", may play a service: platform = "signal" names its identities and guests after it)
 
 [[channels.accounts]]
 id = "signal"

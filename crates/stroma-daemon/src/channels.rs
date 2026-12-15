@@ -58,6 +58,8 @@ struct RawAccount {
     #[serde(default)]
     name: Option<String>,
     // fake
+    /// The service a fake account plays (default `fake`).
+    platform: Option<String>,
     token: Option<Secret>,
     token_file: Option<PathBuf>,
     #[serde(default)]
@@ -89,6 +91,7 @@ pub enum AccountKind {
     Fake {
         token: Secret,
         caps: Caps,
+        platform: Option<String>,
     },
     Discord {
         app_id: String,
@@ -168,6 +171,7 @@ impl RawChannels {
                             ))
                         })?,
                     caps: a.caps.unwrap_or_default(),
+                    platform: a.platform.filter(|p| !p.trim().is_empty()),
                 },
                 "discord" => AccountKind::Discord {
                     app_id: a
@@ -274,8 +278,15 @@ impl ChannelsSettings {
         let mut out = Vec::new();
         for a in &self.accounts {
             out.push(match &a.kind {
-                AccountKind::Fake { token, caps } => {
-                    let f = Arc::new(FakeAdapter::new(&a.id, &a.name, public_url, caps.clone()));
+                AccountKind::Fake {
+                    token,
+                    caps,
+                    platform,
+                } => {
+                    let f = Arc::new(
+                        FakeAdapter::new(&a.id, &a.name, public_url, caps.clone())
+                            .with_platform(platform.as_deref().unwrap_or_default()),
+                    );
                     Account {
                         id: a.id.clone(),
                         adapter: f.clone(),
@@ -404,6 +415,7 @@ rpc = "signal-cli:7583"
 [[accounts]]
 id = "chat"
 adapter = "fake"
+platform = "signal"
 token = "t0123456789"
 contact = { number = "+33100000001", url = "https://chat.example/+33100000001" }
 "#,
@@ -425,5 +437,7 @@ contact = { number = "+33100000001", url = "https://chat.example/+33100000001" }
             accounts[1].contact.as_ref().unwrap()["number"],
             "+33100000001"
         );
+        // a fake account playing a service: its identities and guests are that service's
+        assert_eq!(accounts[1].adapter.platform(), "signal");
     }
 }

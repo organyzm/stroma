@@ -1685,10 +1685,16 @@ pub async fn after_link(ch: Arc<Channels>, l: Link, by: UserId) {
     notice(
         &ch,
         &l.node,
-        &format!(
-            "This space is now connected to {place} on {}, by {by_name}.",
-            acc.adapter.label()
-        ),
+        &match ch.cfg.language {
+            crate::commands::Lang::Fr => format!(
+                "Cet espace est maintenant relié à {place} sur {}, par {by_name}.",
+                acc.adapter.label()
+            ),
+            crate::commands::Lang::En => format!(
+                "This space is now connected to {place} on {}, by {by_name}.",
+                acc.adapter.label()
+            ),
+        },
     )
     .await;
     sync_acl(&ch, &l).await;
@@ -1729,10 +1735,16 @@ pub async fn after_unlink(ch: Arc<Channels>, l: Link, by: UserId, archived: bool
         notice(
             &ch,
             &l.node,
-            &format!(
-                "This space is no longer connected to {place} on {} ({by_name}).",
-                acc.adapter.label()
-            ),
+            &match lang {
+                crate::commands::Lang::Fr => format!(
+                    "Cet espace n'est plus relié à {place} sur {} ({by_name}).",
+                    acc.adapter.label()
+                ),
+                crate::commands::Lang::En => format!(
+                    "This space is no longer connected to {place} on {} ({by_name}).",
+                    acc.adapter.label()
+                ),
+            },
         )
         .await;
     }
