@@ -43,7 +43,7 @@ other servers with their own server's token (`signInWithMatrix`).
 | `POST /actions/{name}` | **the generic call** of any action of the catalog; body: its input (or `{"input": …}`) |
 | `POST /preview/{name}` | `{structure: {action, node, changes[]}, impacts[], gate?}`: exact (run, then rolled back); `gate: {decision: hold, reason, approver, approvers[]}` when the call would wait for an approval |
 | `GET /nodes/{ref}` | one node: `slug~key`, a former slug, the key alone, or an alias (a former identifier given at import, `slug_match: "alias"`, see `migration.md`) |
-| `GET /tree?root=&cursor=&limit=` | depth-first list, children by name, `depth` and `parent` per entry; pages of `limit` (500, at most 2000), `next_cursor` |
+| `GET /tree?root=&cursor=&limit=` | depth-first list, children by name, `depth`, `parent` and `visibility` (set on the node itself: `private`, `internal`, `public`; the model's default when none was set) per entry; pages of `limit` (500, at most 2000), `next_cursor` |
 | `GET /search?q=&root=&kind=&archived=&limit=` | spaces the person sees whose name or slug holds every word of `q` (or the key), with `path` (the names above); archived ones only with `archived=true`; `{nodes, total}`, at most `limit` (50, at most 500) |
 | `GET /can?user=&permission=&node=` | `{user, permission, node, allowed, reason, path[]}` |
 | `POST /can` | several checks for the signed-in person: body `{checks: [{permission, node}]}` (at most 100), answer `{user, results[]}` in the same order (below) |

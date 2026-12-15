@@ -6,7 +6,7 @@
 //! Implemented by stroma-authz (04) from its model; [`OpenAccess`] (everyone
 //! sees everything, nobody is invited by a role) exists for tests only.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use async_trait::async_trait;
@@ -68,6 +68,18 @@ pub trait Access: Send + Sync + fmt::Debug {
         permission: &str,
         node: &NodeKey,
     ) -> Result<Explanation, AccessError>;
+
+    /// The visibility set on each of `nodes` by itself (`private`, `internal`,
+    /// `public`; the model's default where none was set), not what it draws
+    /// from its ancestors: what a client shows next to a node it may see (an
+    /// app ranges the spaces made public apart). Empty when the model keeps
+    /// no visibilities.
+    async fn visibilities(
+        &self,
+        _nodes: &[NodeKey],
+    ) -> Result<BTreeMap<NodeKey, &'static str>, AccessError> {
+        Ok(BTreeMap::new())
+    }
 }
 
 /// Everyone sees everything; nobody belongs in a room by a role. For tests

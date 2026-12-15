@@ -1299,6 +1299,13 @@
           },
           "version": {
             "type": "integer"
+          },
+          "visibility": {
+            "enum": [
+              "private",
+              "internal",
+              "public"
+            ]
           }
         },
         "required": [

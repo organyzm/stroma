@@ -334,6 +334,40 @@ async fn the_api_reads_previews_and_refuses() {
     .await;
     assert_eq!(s, StatusCode::OK);
     assert_eq!(b["nodes"].as_array().unwrap().len(), 1);
+    // Each entry says the visibility set on the node by itself: the model's
+    // default until space.set_visibility sets another (an app ranges the
+    // public spaces apart).
+    let entry = |b: &Value| {
+        b["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|n| n["id"] == json!(acme))
+            .cloned()
+            .unwrap_or(Value::Null)
+    };
+    let (_, b) = send(&a.api, "GET", "/_stroma/v0/tree", Some(&t), Value::Null).await;
+    assert_eq!(entry(&b)["visibility"], "private", "{b}");
+    let (s, b) = send(
+        &a.api,
+        "POST",
+        "/_stroma/v0/actions/space.set_visibility",
+        Some(&t),
+        json!({"node": acme.clone(), "visibility": "public"}),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    let (_, b) = send(&a.api, "GET", "/_stroma/v0/tree", Some(&t), Value::Null).await;
+    assert_eq!(entry(&b)["visibility"], "public", "{b}");
+    let (s, b) = send(
+        &a.api,
+        "POST",
+        "/_stroma/v0/actions/space.set_visibility",
+        Some(&t),
+        json!({"node": acme.clone(), "visibility": "private"}),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{b}");
     let (s, b) = send(&a.api, "GET", "/_stroma/v0/kinds", Some(&t), Value::Null).await;
     assert_eq!((s, b["name"].as_str()), (StatusCode::OK, Some("organyzm")));
     let (s, b) = send(&a.api, "GET", "/_stroma/v0/openapi.json", None, Value::Null).await;

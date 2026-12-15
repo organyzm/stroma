@@ -4,7 +4,8 @@
 //! entry with its `depth` and the `parent` it is shown under (a node with
 //! several parents appears under each). Children are sorted by name. Pages of
 //! `limit` entries (default 500, at most 2000); `next_cursor` is absent on
-//! the last page.
+//! the last page. Each entry says the visibility set on the node by itself
+//! (`visibility`: private, internal or public), when the model keeps them.
 
 use std::collections::BTreeMap;
 
@@ -160,6 +161,13 @@ pub async fn tree(
         .filter(|n| !n.parents.iter().any(|p| nodes.contains_key(p)))
         .cloned()
         .collect();
+    // the visibility set on each node by itself (an app ranges the spaces made
+    // public apart); a model without visibilities gives none
+    let shown: Vec<NodeKey> = nodes.keys().cloned().collect();
+    let visibilities = match state.access.visibilities(&shown).await {
+        Ok(v) => v,
+        Err(e) => return error(StatusCode::SERVICE_UNAVAILABLE, "access", e.to_string()),
+    };
     let entries = flatten(&tops, &nodes);
     let total = entries.len();
     let page: Vec<Value> = entries
@@ -179,6 +187,9 @@ pub async fn tree(
                 .collect();
             let mut v = view(n, parents, e.archived_effective || above, &state.via);
             v["depth"] = json!(e.depth);
+            if let Some(vis) = visibilities.get(&e.key) {
+                v["visibility"] = json!(vis);
+            }
             v["parent"] = json!(
                 e.parent
                     .as_ref()

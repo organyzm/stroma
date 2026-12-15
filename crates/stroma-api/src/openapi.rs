@@ -563,7 +563,10 @@ fn schemas() -> Value {
         "TreeEntry".into(),
         obj(
             &[&node_req[..], &["depth"]].concat(),
-            with(json!({ "depth": int(), "parent": nullable("string") })),
+            with(json!({
+                "depth": int(), "parent": nullable("string"),
+                "visibility": json!({ "enum": ["private", "internal", "public"] }),
+            })),
         ),
     );
     m.insert(

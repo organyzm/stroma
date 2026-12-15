@@ -5,6 +5,10 @@ may change formats, always with a migration and a note here.
 
 ## Unreleased
 
+- **The tree says each node's visibility** (oz-stroma-24, Organyzm's menu ranges the public spaces apart): every
+  entry of `GET /tree` carries `visibility`, the one set on the node itself (`space.set_visibility`; the model's
+  default when none was set), not what it draws from its ancestors. `Access::visibilities` (a default that gives none,
+  for the access ports of tests). Test `wiring.rs`.
 - **A space never shared lets in its own agent** (oz-stroma-22, Organyzm's Glia in each own space): `[agents]
   node_agent = "@glia-{key}:example.org"` names each node's own agent account (`{key}`: the node's key); a `role.grant`
   to that account on a node of a kind `share: false` is no longer refused (still by someone who may grant there). No

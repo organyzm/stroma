@@ -302,4 +302,16 @@ impl Access for Authz {
         self.catch_up_owners().await?;
         Ok(self.engine.explain(user, permission, node).await?)
     }
+
+    async fn visibilities(
+        &self,
+        nodes: &[NodeKey],
+    ) -> Result<std::collections::BTreeMap<NodeKey, &'static str>, AccessError> {
+        let set = self.engine.store.visibilities().await?;
+        let default = self.engine.model.visibility.default;
+        Ok(nodes
+            .iter()
+            .map(|k| (k.clone(), set.get(k).copied().unwrap_or(default).as_str()))
+            .collect())
+    }
 }

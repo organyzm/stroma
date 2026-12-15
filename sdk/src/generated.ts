@@ -348,6 +348,7 @@ export interface TreeEntry {
   room_id?: string | null;
   slug: string;
   version: number;
+  visibility?: "private" | "internal" | "public";
 }
 
 export interface TreePage {
