@@ -709,3 +709,7 @@ before any code. Each line: what changed, why, and where it is decided.
   `invite`, Signal's group link, a week's Discord invitation; for who sees the space) and each account's `contact` in
   `GET /channels` (the adapter's: Signal's number and its signal.me link; or the account's `contact` of the
   configuration). No migration: an invitation is asked to the service again rather than kept.
+- **The private conversation answered** (found by Organyzm's bench, 2026-12-15): the agent's answers in a person's own
+  space went nowhere outside (only links carried messages out); they now go back to her private conversation with the
+  channel she last wrote from there, once unchanged for 5 s (followed 5 min at most), prefixed with the agent's name.
+  A fake account may play a service (`platform`); the room's notices of a connection speak `[channels] language`.

@@ -85,7 +85,9 @@ Out of Matrix: with `impersonate` (a Discord webhook) under the author's name an
 "@<agent_name>" in a place (or a command of `[channels] agent_commands`, `/glia`) from a linked member: the message carries
 `m.mentions` of the space's own agent (`[channels] agent`, else `[agents] node_agent` with the node's key), as an
 application would. A private conversation with the connector goes to the person's own space (`[channels] private_kind`) in
-the organisation she chose (`!org <name>`, needed when she has several), the agent always mentioned. With `edit`, the
+the organisation she chose (`!org <name>`, needed when she has several), the agent always mentioned; the agent's answers
+there come back to her in that private conversation (their last state, once unchanged for a few seconds, prefixed with
+the agent's name: a direct message is never edited). With `edit`, the
 agent's answer and its edits (`m.replace`) become one message edited in place; without, only its last state goes, after
 `coalesce_ms`.
 

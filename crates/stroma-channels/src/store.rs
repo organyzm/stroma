@@ -188,6 +188,9 @@ pub trait ChannelStore: Send + Sync + fmt::Debug {
         channel: &str,
         event_id: &str,
     ) -> Result<Option<Mapped>, StoreError>;
+    /// The last message of a private conversation written into this room (any channel): where the
+    /// agent's answers there go back.
+    async fn map_last_private(&self, room_id: &str) -> Result<Option<Mapped>, StoreError>;
 
     async fn org_set(
         &self,
@@ -444,6 +447,15 @@ impl ChannelStore for MemChannelStore {
             .maps
             .iter()
             .find(|y| y.channel == channel && y.event_id == event_id)
+            .cloned())
+    }
+    async fn map_last_private(&self, room_id: &str) -> Result<Option<Mapped>, StoreError> {
+        Ok(self
+            .lock()
+            .maps
+            .iter()
+            .filter(|y| y.place.is_empty() && y.room_id == room_id)
+            .max_by_key(|y| y.at_ms)
             .cloned())
     }
     async fn org_set(
@@ -947,6 +959,17 @@ impl ChannelStore for PgChannelStore {
         )
         .bind(channel)
         .bind(event_id)
+        .fetch_optional(self.store.pool())
+        .await
+        .map_err(db)?;
+        r.as_ref().map(mapped_of).transpose()
+    }
+
+    async fn map_last_private(&self, room_id: &str) -> Result<Option<Mapped>, StoreError> {
+        let r = sqlx::query(
+            "SELECT channel, place, external_id, event_id, room_id, sender, at_ms FROM channel_messages WHERE place = '' AND room_id = $1 ORDER BY at_ms DESC LIMIT 1",
+        )
+        .bind(room_id)
         .fetch_optional(self.store.pool())
         .await
         .map_err(db)?;
