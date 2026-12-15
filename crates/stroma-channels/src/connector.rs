@@ -1380,9 +1380,49 @@ async fn private_answer(
         }
         _ => return Ok(()),
     };
+    let author = author_of(ch, sender).await;
+    ch.quiet.lock().unwrap_or_else(|e| e.into_inner()).insert(
+        key.clone(),
+        Quiet {
+            body,
+            at: std::time::Instant::now(),
+        },
+    );
+    let (c, room) = (ch.clone(), room.as_str().to_owned());
+    tokio::spawn(async move {
+        let start = std::time::Instant::now();
+        let q = loop {
+            tokio::time::sleep(PRIVATE_QUIET).await;
+            let mut m = c.quiet.lock().unwrap_or_else(|e| e.into_inner());
+            match m.get(&key) {
+                Some(q) if q.at.elapsed() >= PRIVATE_QUIET || start.elapsed() >= PRIVATE_FOLLOW => {
+                    if let Some(q) = m.remove(&key) {
+                        break q;
+                    }
+                    return;
+                }
+                Some(_) => {}
+                None => return,
+            }
+        };
+        // Where it goes, read once it is quiet (the person's own message is mapped by then).
+        if let Err(e) = private_send(&c, &room, &author, &q.body).await {
+            tracing::warn!(room, error = %e, "an answer could not go back in private");
+        }
+    });
+    Ok(())
+}
+
+/// Sends an answer to the person whose private conversation last wrote into this room.
+async fn private_send(
+    ch: &Channels,
+    room: &str,
+    author: &ExtUser,
+    body: &str,
+) -> Result<(), String> {
     let Some(last) = ch
         .store
-        .map_last_private(room.as_str())
+        .map_last_private(room)
         .await
         .map_err(|e| e.to_string())?
     else {
@@ -1391,9 +1431,7 @@ async fn private_answer(
     let Some(acc) = ch.account(&last.channel).cloned() else {
         return Ok(());
     };
-    let Ok(person) = UserId::parse(&last.sender) else {
-        return Ok(());
-    };
+    let person = UserId::parse(&last.sender).map_err(|e| e.to_string())?;
     let Some(to) = ch
         .store
         .identities_of(&person)
@@ -1405,40 +1443,10 @@ async fn private_answer(
     else {
         return Ok(());
     };
-    let author = author_of(ch, sender).await;
-    ch.quiet.lock().unwrap_or_else(|e| e.into_inner()).insert(
-        key.clone(),
-        Quiet {
-            body,
-            at: std::time::Instant::now(),
-        },
-    );
-    let c = ch.clone();
-    tokio::spawn(async move {
-        let start = std::time::Instant::now();
-        loop {
-            tokio::time::sleep(PRIVATE_QUIET).await;
-            let ready = {
-                let mut m = c.quiet.lock().unwrap_or_else(|e| e.into_inner());
-                match m.get(&key) {
-                    Some(q)
-                        if q.at.elapsed() >= PRIVATE_QUIET || start.elapsed() >= PRIVATE_FOLLOW =>
-                    {
-                        m.remove(&key)
-                    }
-                    Some(_) => None,
-                    None => return,
-                }
-            };
-            if let Some(q) = ready {
-                let caps = acc.adapter.caps();
-                for t in render::outgoing_text(&caps, Some(author.name.as_str()), &q.body) {
-                    direct(&acc, &to, &t).await;
-                }
-                return;
-            }
-        }
-    });
+    let caps = acc.adapter.caps();
+    for t in render::outgoing_text(&caps, Some(author.name.as_str()), body) {
+        direct(&acc, &to, &t).await;
+    }
     Ok(())
 }
 
