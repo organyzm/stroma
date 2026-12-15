@@ -231,6 +231,9 @@ export class Stroma extends Session {
       this.call("action.disable", { node: ref(node), capability, ...opts } as ActionInputs["action.disable"]),
     setAccount: (node: SpaceRef, capability: string, account: Record<string, string>, opts: { instance?: string } = {}) =>
       this.call("account.set", { node: ref(node), capability, account, ...opts } as ActionInputs["account.set"]),
+    /** Installs on `to` what holds on `node`: its settings, and its space account sealed again by Stroma (manage on both). */
+    copy: (node: SpaceRef, capability: string, to: SpaceRef, opts: { instance?: string } = {}) =>
+      this.call("action.copy", { node: ref(node), capability, to: ref(to), ...opts } as ActionInputs["action.copy"]),
   };
 
   readonly accounts = {
@@ -238,8 +241,11 @@ export class Stroma extends Session {
     /** OAuth: where to send the person (`authorize_url`). */
     connect: (capability: string): Promise<Connect> => this.request("POST", `/accounts/${enc(capability)}/connect`, {}),
     /** One's own account without OAuth (an API key): write-only. */
-    set: (capability: string, account: Record<string, string>) =>
-      this.call("account.connect", { capability, account } as ActionInputs["account.connect"]),
+    set: (capability: string, account: Record<string, string>, settings?: Record<string, unknown>) =>
+      this.call("account.connect", { capability, account, ...(settings ? { settings } : {}) } as ActionInputs["account.connect"]),
+    /** Takes one's own account away (Stroma forgets it). */
+    disconnect: (capability: string) =>
+      this.call("account.disconnect", { capability } as ActionInputs["account.disconnect"]),
   };
 
   readonly approvals = {

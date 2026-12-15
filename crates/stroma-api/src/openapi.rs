@@ -693,7 +693,8 @@ fn schemas() -> Value {
             &["accounts"],
             json!({
                 "accounts": arr(obj(&["capability", "fields"], json!({
-                    "capability": str_(), "fields": arr(str_()), "updated_at_ms": int() }))),
+                    "capability": str_(), "fields": arr(str_()), "updated_at_ms": int(),
+                    "settings": nullable("object") }))),
             }),
         ),
     );

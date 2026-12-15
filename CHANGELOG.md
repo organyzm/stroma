@@ -9,6 +9,13 @@ may change formats, always with a migration and a note here.
   node_agent = "@glia-{key}:example.org"` names each node's own agent account (`{key}`: the node's key); a `role.grant`
   to that account on a node of a kind `share: false` is no longer refused (still by someone who may grant there). No
   one else, no invitation, no other node's agent; unset, nothing changes.
+- **The caller's own account first, copying an installation** (oz-stroma-23, for Organyzm's AI of a person's
+  account): a manifest's `account = "user_or_space"` sends the caller's own account (`account.connect`) with **her own
+  settings** when she has one and the call names no instance, else the space's (`account_of` in the call's body says
+  which). `account.connect` takes `settings` (not secret, readable back by her alone in `GET /accounts`; migration
+  `0024_account_settings`). **New actions** `account.disconnect {capability}` (one's own account taken away) and
+  `action.copy {node, capability, instance?, to}` (`manage` on both: the same installation on another space, its space
+  account opened and sealed again for it by Stroma, never through the client). Tests `tests/accounts.rs`.
 - **`stroma place`** (oz-stroma-22): the operator ranges existing spaces under a new parent (and renames them), even
   of a kind `move: false`, after a model changed where that kind lives (Organyzm's own spaces, once roots, now under
   their organisation); a dry run by default, one transaction and journal entries per space, nothing written when

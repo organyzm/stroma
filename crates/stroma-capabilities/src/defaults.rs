@@ -147,6 +147,7 @@ impl KindCapabilities {
                         enabled: true,
                     },
                 }),
+                remove_account: None,
             };
             let entry = JournalEntry {
                 call_id,

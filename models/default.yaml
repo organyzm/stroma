@@ -81,6 +81,8 @@ actions:
   # Formerly capability.enable / capability.disable (both names are accepted, here too).
   action.enable: {node: manage}
   action.disable: {node: manage}
+  # Install on another space what holds here, its account sealed again by Stroma: manage on both.
+  action.copy: {node: manage, to: manage}
   # Add, replace or remove a received action (a package): the organisation's owners.
   action.create: {node: manage}
   action.update: {node: manage}

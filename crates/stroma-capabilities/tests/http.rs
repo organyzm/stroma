@@ -290,7 +290,7 @@ subject = "string"
 
     // A secret in a message is refused before it runs.
     let parsed = stroma_capabilities::mgmt::SCHEMAS.len();
-    assert_eq!(parsed, 4);
+    assert_eq!(parsed, 6);
     let catalog = pipeline.catalog();
     assert!(catalog.has_secrets("capability.enable"));
     assert!(!catalog.has_secrets("mail.send"));

@@ -59,6 +59,9 @@ pub struct SealedAccount {
     pub instance: String,
     pub sealed: Vec<u8>,
     pub fields: Vec<String>,
+    /// A person's own settings that are not secret (readable back: \`GET /accounts\`), sent
+    /// instead of the installation's when her account is the one used (\`user_or_space\`).
+    pub settings: Option<Value>,
     pub by: Option<String>,
     pub updated_at_ms: i64,
 }
@@ -90,6 +93,8 @@ impl SealedAccount {
 pub struct CapWrite {
     pub install: Option<Install>,
     pub account: Option<SealedAccount>,
+    /// An account taken away (scope, capability, instance): \`account.disconnect\`.
+    pub remove_account: Option<(SecretScope, String, String)>,
     /// Published in the change outbox with the write (`node.capability_changed`).
     pub change: Option<stroma_graph::Change>,
 }
@@ -210,6 +215,9 @@ impl CapStore for MemCapStore {
                 (a.scope.clone(), a.capability.clone(), a.instance.clone()),
                 a.clone(),
             );
+        }
+        if let Some(k) = &w.remove_account {
+            s.accounts.remove(k);
         }
         if let Some(c) = &w.change {
             s.changes.push(c.clone());
@@ -367,6 +375,7 @@ fn account_of(row: &sqlx::postgres::PgRow) -> Result<SealedAccount, StoreError> 
         instance: row.try_get("instance").map_err(db)?,
         sealed: row.try_get("sealed").map_err(db)?,
         fields: row.try_get("fields").map_err(db)?,
+        settings: row.try_get("settings").map_err(db)?,
         by: row.try_get("by_user").map_err(db)?,
         updated_at_ms: row.try_get("updated_at_ms").map_err(db)?,
     })
@@ -414,10 +423,10 @@ impl CapStore for PgCapStore {
                 if let Some(a) = &w.account {
                     sqlx::query(
                         "INSERT INTO capability_secrets (scope, owner, capability, instance, sealed, fields, by_user,
-                           call_id, updated_at_ms) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+                           call_id, updated_at_ms, settings) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
                          ON CONFLICT (scope, owner, capability, instance) DO UPDATE SET sealed = EXCLUDED.sealed,
                            fields = EXCLUDED.fields, by_user = EXCLUDED.by_user, call_id = EXCLUDED.call_id,
-                           updated_at_ms = EXCLUDED.updated_at_ms",
+                           updated_at_ms = EXCLUDED.updated_at_ms, settings = EXCLUDED.settings",
                     )
                     .bind(a.scope.kind())
                     .bind(a.scope.owner())
@@ -428,6 +437,23 @@ impl CapStore for PgCapStore {
                     .bind(a.by.as_deref())
                     .bind(&journal.call_id)
                     .bind(a.updated_at_ms)
+                    .bind(a.settings.as_ref())
+                    .execute(&mut *tx.conn())
+                    .await
+                    .map_err(db)?;
+                }
+                if let Some((scope, capability, instance)) = &w.remove_account {
+                    if let SecretScope::Space(node) = scope {
+                        tx.lock_for(std::slice::from_ref(node)).await?;
+                    }
+                    sqlx::query(
+                        "DELETE FROM capability_secrets WHERE scope = $1 AND owner = $2 AND capability = $3
+                           AND instance = $4",
+                    )
+                    .bind(scope.kind())
+                    .bind(scope.owner())
+                    .bind(capability)
+                    .bind(instance)
                     .execute(&mut *tx.conn())
                     .await
                     .map_err(db)?;

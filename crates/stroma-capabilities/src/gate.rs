@@ -186,6 +186,7 @@ mod tests {
                     }),
                     account: None,
                     change: None,
+                    remove_account: None,
                 },
                 &entry,
             )

@@ -22,6 +22,10 @@
         "maxLength": 4096
       },
       "maxProperties": 32
+    },
+    "settings": {
+      "type": "object",
+      "description": "Your own settings that are not secret (readable back by you: GET /accounts), sent instead of the installation's when your account is the one a call uses (account = \"user_or_space\": your AI's provider and model)."
     }
   }
 }

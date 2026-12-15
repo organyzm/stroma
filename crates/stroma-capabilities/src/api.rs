@@ -6,7 +6,7 @@
 //!   where it was enabled, its settings, and where its account was set with the field names. Never a value.
 //! - `GET /capabilities/{name}/where`: the spaces the caller sees where `name` is enabled (each instance's
 //!   installation): a widget opened in a command center lets the person pick one.
-//! - `GET /accounts`: the caller's own accounts (capability, field names, when).
+//! - `GET /accounts`: the caller's own accounts (capability, field names, when, her own settings).
 //! - `POST /accounts/{capability}/connect`: `{ authorize_url }` to connect one's account by OAuth.
 //! - `GET /accounts/callback?state&code`: the provider's redirect; the account is stored through the write
 //!   path (`account.connect`, journaled without its values).
@@ -215,6 +215,7 @@ async fn accounts(State(s): State<CapApi>, headers: HeaderMap) -> Response {
         Ok(list) => Json(json!({
             "accounts": list.iter().map(|a| json!({
                 "capability": a.capability, "fields": a.fields, "updated_at_ms": a.updated_at_ms,
+                "settings": a.settings,
             })).collect::<Vec<Value>>(),
         }))
         .into_response(),

@@ -116,6 +116,7 @@ async fn installations_and_accounts_in_postgres() {
         instance: instance.into(),
         sealed: vec![1, 2, 3],
         fields: vec!["smtp_url".into()],
+        settings: None,
         by: None,
         updated_at_ms: 1,
     };
@@ -124,6 +125,7 @@ async fn installations_and_accounts_in_postgres() {
             install: Some(install(root, "default", true)),
             account: Some(account(SecretScope::Space(root.clone()), "default")),
             change: None,
+            remove_account: None,
         },
         &entry("c1"),
     )
@@ -142,6 +144,7 @@ async fn installations_and_accounts_in_postgres() {
             install: Some(install(middle, "default", false)),
             account: None,
             change: None,
+            remove_account: None,
         },
         &entry("c2"),
     )
@@ -167,6 +170,7 @@ async fn installations_and_accounts_in_postgres() {
             install: None,
             account: Some(account(SecretScope::Space(middle.clone()), "default")),
             change: None,
+            remove_account: None,
         },
         &entry("c3"),
     )
@@ -194,6 +198,7 @@ async fn installations_and_accounts_in_postgres() {
             install: None,
             account: Some(account(SecretScope::User(bob.clone()), "default")),
             change: None,
+            remove_account: None,
         },
         &entry("c4"),
     )

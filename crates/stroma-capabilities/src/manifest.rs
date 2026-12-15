@@ -85,6 +85,10 @@ pub enum AccountKind {
     Space,
     /// Each person's own account (OAuth, or a key they set).
     User,
+    /// The caller's own account when she has one (her own settings with it), else the
+    /// space's, set on a space and inherited below (an AI: hers first, else the space's).
+    #[serde(rename = "user_or_space")]
+    UserOrSpace,
 }
 
 impl AccountKind {
@@ -93,7 +97,18 @@ impl AccountKind {
             Self::None => "none",
             Self::Space => "space",
             Self::User => "user",
+            Self::UserOrSpace => "user_or_space",
         }
+    }
+
+    /// A space may hold an account of it (set with `action.enable` or `account.set`).
+    pub fn space_held(&self) -> bool {
+        matches!(self, Self::Space | Self::UserOrSpace)
+    }
+
+    /// A person may connect her own account of it (`account.connect`).
+    pub fn user_held(&self) -> bool {
+        matches!(self, Self::User | Self::UserOrSpace)
     }
 }
 
@@ -303,10 +318,11 @@ impl Manifest {
             AccountKind::None if !raw.secrets.is_empty() => {
                 return Err(err("secrets need an account (space or user)".into()));
             }
-            AccountKind::Space if raw.secrets.is_empty() => {
-                return Err(err(
-                    "account = \"space\" needs [secrets] (its fields)".into()
-                ));
+            AccountKind::Space | AccountKind::UserOrSpace if raw.secrets.is_empty() => {
+                return Err(err(format!(
+                    "account = \"{}\" needs [secrets] (its fields)",
+                    raw.account.as_str()
+                )));
             }
             _ => {}
         }
@@ -608,6 +624,21 @@ to = "email"
 subject = "string"
 text = "string?"
 "#;
+
+    #[test]
+    fn user_or_space_needs_secrets_and_holds_both_ways() {
+        let m = Manifest::from_toml(
+            &MAIL.replace("account = \"space\"", "account = \"user_or_space\""),
+        )
+        .unwrap();
+        assert_eq!(m.account, AccountKind::UserOrSpace);
+        assert_eq!(m.account.as_str(), "user_or_space");
+        assert!(m.account.space_held() && m.account.user_held());
+        assert!(!AccountKind::User.space_held() && !AccountKind::Space.user_held());
+        let bare = "name = \"x\"\nsummary = \"x\"\naccount = \"user_or_space\"\n[actions.a]\nsummary = \"a\"\nrequires = \"view\"\n";
+        let e = Manifest::from_toml(bare).unwrap_err();
+        assert!(e.message.contains("needs [secrets]"), "{}", e.message);
+    }
 
     #[test]
     fn a_manifest_gives_actions_of_the_catalog() {

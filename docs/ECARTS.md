@@ -632,6 +632,21 @@ before any code. Each line: what changed, why, and where it is decided.
 - The preview of a move (`access.*`) ignores the ancestors a barrier gains; for a node moved under a barrier it may
   still count roles above the barrier: the effect is right, the preview says more.
 
+## oz-stroma-23 (the caller's own account first, copying an installation)
+
+- **One genre more, `user_or_space`** (Organyzm's a-trancher D243), rather than a list of genres in the manifest: the
+  caller's own account when she has one and the call names no instance, else the space's. Her account carries her own
+  **settings** (not secret, a new nullable column of `capability_secrets`), sent in place of the installation's: an AI
+  of one's own has its provider and model. A person has one account per capability (instance `default`), as before.
+- The capability must still be **enabled where the call runs** (the Gate is unchanged): a person's own AI serves her
+  wherever the AI capability holds, not in a space where it was turned off.
+- **`account.disconnect`** (new, no node, like `account.connect`): one's own account forgotten; not for a space's
+  account (turn the capability off, or set another account).
+- **`action.copy`** (Organyzm's a-trancher D242): one installation copied (the instance that serves on `node`) with
+  its settings and its space account, never the spaces below nor a person's own accounts; the account is re-sealed
+  for the other space's row. A copy onto a space where the same instance already lives replaces it. Not offered by a
+  kind nor a flow; an agent waits like for `action.enable` when the model says so.
+
 ## oz-stroma-22 (stroma place)
 
 - **`stroma place` is an operator command, not an action**: it moves a node of a kind `move: false` (Organyzm's own
