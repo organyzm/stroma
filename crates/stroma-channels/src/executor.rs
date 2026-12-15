@@ -511,7 +511,38 @@ impl ChannelExecutor {
         let host = s(&call.input, "host")
             .ok_or_else(|| ExecError::Invalid("name the host".into()))?
             .to_owned();
-        // The proof: the way back of the installation (one-time, for this person and this host).
+        // A host the operator installed the connector in himself (configuration): no proof.
+        let operator = s(&call.input, "proof").is_none() && acc.hosts.iter().any(|h| h == &host);
+        if !operator {
+            self.proven(call, mode, &acc.id, &host).await?;
+        }
+        let h = Host {
+            channel: acc.id.clone(),
+            host: host.clone(),
+            node: key.clone(),
+            created_by: call.actor.user.clone(),
+            call_id: call.call_id.clone(),
+            created_at_ms: call.now_ms,
+        };
+        let output = json!({ "channel": acc.id, "host": host, "node": key.as_str(),
+                             "by": if operator { "operator" } else { "installation" } });
+        if mode == ExecMode::Commit {
+            self.ch
+                .store
+                .host_attach(&h, &done(journal, &output))
+                .await?;
+        }
+        Ok(out(output))
+    }
+
+    /// The proof of an installation: its way back (one-time, for this person and this host).
+    async fn proven(
+        &self,
+        call: &ExecCall,
+        mode: ExecMode,
+        channel: &str,
+        host: &str,
+    ) -> Result<(), ExecError> {
         let proof = s(&call.input, "proof").ok_or_else(|| {
             ExecError::Invalid(
                 "install the connector first: its installation gives the proof".into(),
@@ -519,8 +550,8 @@ impl ChannelExecutor {
         })?;
         let fits = |t: &crate::store::Token| {
             t.kind == "host"
-                && t.channel == acc.id
-                && t.data.get("host").and_then(Value::as_str) == Some(host.as_str())
+                && t.channel == channel
+                && t.data.get("host").and_then(Value::as_str) == Some(host)
                 && t.data.get("user").and_then(Value::as_str) == Some(call.actor.user.as_str())
         };
         let refused = || {
@@ -548,22 +579,7 @@ impl ChannelExecutor {
         {
             return Err(refused());
         }
-        let h = Host {
-            channel: acc.id.clone(),
-            host: host.clone(),
-            node: key.clone(),
-            created_by: call.actor.user.clone(),
-            call_id: call.call_id.clone(),
-            created_at_ms: call.now_ms,
-        };
-        let output = json!({ "channel": acc.id, "host": host, "node": key.as_str() });
-        if mode == ExecMode::Commit {
-            self.ch
-                .store
-                .host_attach(&h, &done(journal, &output))
-                .await?;
-        }
-        Ok(out(output))
+        Ok(())
     }
 
     async fn detach_host(

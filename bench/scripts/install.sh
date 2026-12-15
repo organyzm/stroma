@@ -175,6 +175,34 @@ if [ -f "$B/config/stroma.patch.toml" ]; then
   python3 "$B/scripts/toml_patch.py" "$RUN/stroma/stroma.toml" "$RUN/stroma/stroma.patch.toml"
   rm -f "$RUN/stroma/stroma.patch.toml"
 fi
+# DISCORD-REAL (stroma-20): a real Discord bot in a real test server, only while the operator's file is here
+# (<home>/discord.env: APP_ID, BOT_TOKEN, GUILD_ID, CLIENT_SECRET optional), sent by bench/run.sh --deploy --series discord
+# from STROMA_BENCH_DISCORD_ENV and removed by any other deployment. Its account is confined to the category
+# "stroma-test" of that server (a shared one), declares its commands there only, and the server is an operator's host.
+rm -f "$RUN/stroma/discord_bot_token" "$RUN/stroma/discord_client_secret"
+if [ -s "$H/discord.env" ]; then
+  denv() { sed -n "s/^$1=//p" "$H/discord.env" | head -1 | tr -d '\r\n "'"'"; }
+  DAPP=$(denv APP_ID | tr -dc '0-9'); DGUILD=$(denv GUILD_ID | tr -dc '0-9')
+  secret_file discord_bot_token "$(denv BOT_TOKEN)"
+  DSECRET=; if [ -n "$(denv CLIENT_SECRET)" ]; then secret_file discord_client_secret "$(denv CLIENT_SECRET)"
+    DSECRET='client_secret_file = "/config/discord_client_secret"'; fi
+  cat >> "$RUN/stroma/stroma.toml" <<EOF
+
+# DISCORD-REAL (written by scripts/install.sh from <home>/discord.env)
+[[channels.accounts]]
+id = "discord"
+adapter = "discord"
+name = "Discord"
+app_id = "$DAPP"
+bot_token_file = "/config/discord_bot_token"
+$DSECRET
+hosts = ["$DGUILD"]
+category = "stroma-test"
+slash_commands = "guilds"
+test_person_prefix = "[stroma-test] "
+EOF
+  echo "DISCORD-REAL: the test bot's account is configured (confined to the category stroma-test)"
+fi
 # The bench's model and test flow (APPROVAL series); an overlay's config/model.yaml takes its place.
 install -m 640 -o 0 -g 10001 "$B/config/model.yaml" "$RUN/stroma/model.yaml"
 install -m 640 -o 0 -g 10001 "$B/config/flow-decides.yaml" "$RUN/stroma/flow-decides.yaml"

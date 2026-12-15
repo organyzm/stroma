@@ -131,6 +131,9 @@ pub struct Account {
     pub adapter: Arc<dyn Adapter>,
     /// The fake adapter's own handle (tests and the bench drive it), with the token of its routes.
     pub fake: Option<(Arc<adapters::fake::FakeAdapter>, String)>,
+    /// Hosts where the operator installed the connector himself (`[[channels.accounts]] hosts`): one
+    /// of them is attached to a space without an installation's proof (the right to manage still decides).
+    pub hosts: Vec<String>,
 }
 
 /// The trunk: the accounts, the stores, the way into Matrix, and the write path (set once built).

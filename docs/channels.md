@@ -143,6 +143,11 @@ name = "Discord"
 app_id = "1234567890"
 bot_token_file = "/run/secrets/discord_bot"
 client_secret_file = "/run/secrets/discord_oauth"         # the installation and identify
+# hosts = ["1564994482838183997"]   # servers where the operator installed the bot himself: attached without an installation
+# category = "stroma"               # a shared server: places made, moved and archived only in this category, nothing
+#                                   # heard outside it (no other channel, no private message)
+# slash_commands = "global"         # global | guilds (declared server by server, nothing global) | off
+# test_person_prefix = "[test] "    # tests only: a webhook posting under this prefix is a person (see below)
 
 [[channels.accounts]]
 id = "signal"
@@ -154,6 +159,43 @@ rpc = "signal-cli:7583"             # signal-cli -a <number> daemon --tcp 0.0.0.
 The sign-in uses `[mcp.mas]`: MAS's static client needs the redirect URI `<public_url>/_stroma/channels/mas/callback`;
 the Discord application, `<public_url>/_stroma/channels/oauth/callback`. The routes under `/_stroma/channels/` must reach
 the daemon. signal-cli is GPL-3.0: a separate process the daemon talks to over a socket, never linked to it.
+
+## Trying it with a real Discord server
+
+What the fake adapter cannot show: Discord's own gateway, intents, permissions and rate limits. A test bot in a test
+server is free; the bench's DISCORD-REAL series (bench/README.md) drives one.
+
+1. At <https://discord.com/developers/applications>: a new application, its bot (private: `Public Bot` off), the
+   privileged intents **Message Content** and **Server Members** on; copy the application's ID and the bot's token.
+2. Invite it into the test server with `https://discord.com/oauth2/authorize?client_id=<app_id>&scope=bot+applications.commands&permissions=275683331153`
+   (no Administrator: view and manage channels, manage roles for the overwrites of private channels, webhooks, send,
+   history, reactions, threads).
+3. Configure the account; a server you also use for other things wants it confined:
+
+   ```toml
+   [[channels.accounts]]
+   id = "discord"
+   adapter = "discord"
+   app_id = "<app_id>"
+   bot_token_file = "/run/secrets/discord_bot"
+   hosts = ["<server_id>"]          # installed by you: no installation through Stroma needed
+   category = "stroma-test"         # everything it makes stays there; it hears nothing elsewhere
+   slash_commands = "guilds"        # its commands in that server only
+   ```
+
+4. Attach the server to an organisation (an owner, the right to manage it): `channel.attach_host {node, channel:
+   "discord", host: "<server_id>"}` (no `proof`: the host is in `hosts`). Then `channel.create_place {node, channel:
+   "discord"}` makes a private channel in the category, announced there and in the room.
+5. With the application's **client secret** (`client_secret_file`) and the redirect
+   `<public_url>/_stroma/channels/oauth/callback` added to the application's OAuth2 redirects, the real ways work too:
+   `POST /_stroma/v1/channels/discord/install {node}` (the installation attaches the server and links whoever installs)
+   and `POST /_stroma/v1/channels/discord/identity` (`Lier mon compte Discord`: a person links her account by Discord's
+   sign-in, then MAS's).
+
+Without a second Discord account, a person of the outside can be played by a webhook: with `test_person_prefix`, a
+message of a webhook whose posting name starts with that prefix is a person's (the webhook's ID her ID). Any other
+webhook, and the bot itself, are never read (no loop). Never set it in production: whoever may manage webhooks there
+could speak as a person.
 
 ## Routes
 

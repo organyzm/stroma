@@ -5,7 +5,7 @@
 //! category per node of the first level (created on demand, private by default and opened to the linked
 //! members, permission Manage Roles); Discord threads are replies (default); no history import.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -29,6 +29,31 @@ const VIEW_CHANNEL: u64 = 1024;
 const SEND_MESSAGES: u64 = 2048;
 const READ_HISTORY: u64 = 65536;
 const MANAGE_WEBHOOKS: u64 = 536_870_912;
+/// The name of the connector's own webhook in a channel (another webhook of the application is not its own).
+const HOOK_NAME: &str = "Stroma";
+
+/// Where the slash commands are declared (`slash_commands`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SlashScope {
+    /// For every server of the bot at once (Discord's global commands).
+    #[default]
+    Global,
+    /// In each server the bot is in, one by one (nothing global).
+    Guilds,
+    /// Not declared (the commands are still read as words).
+    Off,
+}
+
+impl SlashScope {
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "global" => Some(Self::Global),
+            "guilds" => Some(Self::Guilds),
+            "off" => Some(Self::Off),
+            _ => None,
+        }
+    }
+}
 
 /// The configuration of a Discord account.
 #[derive(Clone)]
@@ -38,6 +63,30 @@ pub struct DiscordConfig {
     /// For OAuth (an installation, an identity).
     pub client_secret: Option<String>,
     pub api: String,
+    /// A server shared with other uses: every place this account makes, moves or archives stays in this
+    /// category, and it hears nothing outside it (no other channel, no private message). `None`: a
+    /// category per group, archives in "Archives", every channel heard.
+    pub category: Option<String>,
+    pub slash: SlashScope,
+    /// Testing a server without a second person's account: a message of a webhook whose posting name
+    /// starts with this prefix is a person's (the webhook's ID her ID, the rest of the name her name).
+    /// Never in production: anyone who may manage webhooks there could speak as a person.
+    pub test_person_prefix: Option<String>,
+}
+
+impl DiscordConfig {
+    /// A configuration with the defaults (`api`: Discord's API).
+    pub fn new(app_id: &str, bot_token: &str) -> Self {
+        Self {
+            app_id: app_id.to_owned(),
+            bot_token: bot_token.to_owned(),
+            client_secret: None,
+            api: API.to_owned(),
+            category: None,
+            slash: SlashScope::Global,
+            test_person_prefix: None,
+        }
+    }
 }
 
 impl std::fmt::Debug for DiscordConfig {
@@ -45,6 +94,9 @@ impl std::fmt::Debug for DiscordConfig {
         f.debug_struct("DiscordConfig")
             .field("app_id", &self.app_id)
             .field("bot_token", &"***")
+            .field("category", &self.category)
+            .field("slash", &self.slash)
+            .field("test_person_prefix", &self.test_person_prefix)
             .finish()
     }
 }
@@ -60,6 +112,9 @@ pub struct DiscordAdapter {
     hooks: Mutex<HashMap<String, (String, String)>>,
     /// Which messages were posted by a webhook (edits and deletions go through it too).
     by_hook: Mutex<HashMap<String, String>>,
+    /// With `category`: each channel seen and its category, and the IDs of the categories of that name.
+    seen: Mutex<HashMap<String, Option<String>>>,
+    cats: Mutex<HashSet<String>>,
 }
 
 pub fn caps() -> Caps {
@@ -131,11 +186,29 @@ fn place_of(d: &Value) -> Option<String> {
 
 /// A gateway dispatch turned into the common model (`me`: the bot's user ID).
 pub fn inbound_of(kind: &str, d: &Value, me: &str) -> Vec<Inbound> {
+    inbound_with(kind, d, me, None)
+}
+
+/// The same, with the test's webhook person (`DiscordConfig::test_person_prefix`).
+pub fn inbound_with(kind: &str, d: &Value, me: &str, person_prefix: Option<&str>) -> Vec<Inbound> {
     match kind {
         "MESSAGE_CREATE" => {
-            let author = d.get("author").cloned().unwrap_or(Value::Null);
-            // Never its own messages, its webhooks' (no loop), nor other bots'.
-            if d.get("webhook_id").is_some()
+            let mut author = d.get("author").cloned().unwrap_or(Value::Null);
+            let test_person = person_prefix
+                .filter(|p| !p.is_empty() && d.get("webhook_id").is_some())
+                .and_then(|p| {
+                    author
+                        .get("username")
+                        .and_then(Value::as_str)
+                        .and_then(|n| n.strip_prefix(p))
+                        .map(|n| n.trim().to_owned())
+                })
+                .filter(|n| !n.is_empty());
+            if let Some(name) = test_person {
+                author["username"] = json!(name);
+                author["global_name"] = Value::Null;
+                author["bot"] = json!(false);
+            } else if d.get("webhook_id").is_some()
                 || author.get("bot").and_then(Value::as_bool).unwrap_or(false)
                 || author.get("id").and_then(Value::as_str) == Some(me)
             {
@@ -280,6 +353,43 @@ pub fn inbound_of(kind: &str, d: &Value, me: &str) -> Vec<Inbound> {
     }
 }
 
+/// The overwrites that make a channel read-only (id, type, allow, deny), keeping who sees it: every one
+/// but the bot's without "send", the server's everyone role (`guild`) denied it.
+pub fn read_only(channel: &Value, me: &str, guild: &str) -> Vec<(String, u64, u64, u64)> {
+    let num = |o: &Value, k: &str| {
+        o.get(k)
+            .and_then(|v| v.as_str().and_then(|s| s.parse().ok()).or(v.as_u64()))
+            .unwrap_or(0u64)
+    };
+    let mut out = Vec::new();
+    let mut everyone = false;
+    for o in channel
+        .get("permission_overwrites")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let Some(id) = o.get("id").and_then(Value::as_str) else {
+            continue;
+        };
+        if id == me {
+            continue;
+        }
+        everyone |= id == guild;
+        let kind = o.get("type").and_then(Value::as_u64).unwrap_or(1);
+        out.push((
+            id.to_owned(),
+            kind,
+            num(o, "allow") & !SEND_MESSAGES,
+            num(o, "deny") | SEND_MESSAGES,
+        ));
+    }
+    if !everyone {
+        out.push((guild.to_owned(), 0, 0, SEND_MESSAGES));
+    }
+    out
+}
+
 /// The slash commands declared to Discord.
 pub fn slash_commands() -> Value {
     Value::Array(
@@ -333,6 +443,69 @@ impl DiscordAdapter {
             me: Mutex::new(None),
             hooks: Mutex::new(HashMap::new()),
             by_hook: Mutex::new(HashMap::new()),
+            seen: Mutex::new(HashMap::new()),
+            cats: Mutex::new(HashSet::new()),
+        })
+    }
+
+    /// A channel seen (in a server's list, made, changed): its category, and whether it is the category
+    /// of `category`.
+    fn learn(&self, c: &Value) {
+        let Some(id) = c.get("id").and_then(Value::as_str) else {
+            return;
+        };
+        if let Some(cat) = &self.cfg.category
+            && c.get("type").and_then(Value::as_u64) == Some(4)
+            && c.get("name")
+                .and_then(Value::as_str)
+                .is_some_and(|n| n.eq_ignore_ascii_case(cat))
+        {
+            self.cats
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(id.to_owned());
+        }
+        self.seen.lock().unwrap_or_else(|e| e.into_inner()).insert(
+            id.to_owned(),
+            c.get("parent_id")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+        );
+    }
+
+    /// Whether a dispatch is heard: with `category`, only what happens in a channel of that category
+    /// (nothing in private, nothing elsewhere in the server).
+    fn heard(&self, kind: &str, d: &Value) -> bool {
+        if self.cfg.category.is_none()
+            || !matches!(
+                kind,
+                "MESSAGE_CREATE"
+                    | "MESSAGE_UPDATE"
+                    | "MESSAGE_DELETE"
+                    | "MESSAGE_REACTION_ADD"
+                    | "INTERACTION_CREATE"
+            )
+        {
+            return true;
+        }
+        if d.get("guild_id").and_then(Value::as_str).is_none() {
+            return false;
+        }
+        let Some(channel) = d.get("channel_id").and_then(Value::as_str) else {
+            return false;
+        };
+        let parent = self
+            .seen
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(channel)
+            .cloned()
+            .flatten();
+        parent.is_some_and(|p| {
+            self.cats
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .contains(&p)
         })
     }
 
@@ -397,6 +570,7 @@ impl DiscordAdapter {
             .unwrap_or(Value::Null);
         let mine = list.as_array().into_iter().flatten().find(|w| {
             w.get("application_id").and_then(Value::as_str) == Some(self.cfg.app_id.as_str())
+                && w.get("name").and_then(Value::as_str) == Some(HOOK_NAME)
                 && w.get("token").is_some()
         });
         let w = match mine {
@@ -405,7 +579,7 @@ impl DiscordAdapter {
                 self.rest(
                     reqwest::Method::POST,
                     &format!("/channels/{channel}/webhooks"),
-                    Some(&json!({ "name": "Stroma" })),
+                    Some(&json!({ "name": HOOK_NAME })),
                 )
                 .await?
             }
@@ -542,15 +716,37 @@ impl DiscordAdapter {
                             let d = v.get("d").cloned().unwrap_or(Value::Null);
                             if kind == "READY" {
                                 *self.me.lock().unwrap_or_else(|e| e.into_inner()) = d.pointer("/user/id").and_then(Value::as_str).map(str::to_owned);
-                                let path = format!("/applications/{}/commands", self.cfg.app_id);
-                                if let Err(e) = self.rest(reqwest::Method::PUT, &path, Some(&slash_commands())).await {
-                                    tracing::warn!(error = %e, "Discord: slash commands not declared");
+                                let guilds: Vec<String> = d.get("guilds").and_then(Value::as_array).into_iter().flatten()
+                                    .filter_map(|g| g.get("id").and_then(Value::as_str).map(str::to_owned)).collect();
+                                let paths: Vec<String> = match self.cfg.slash {
+                                    SlashScope::Global => vec![format!("/applications/{}/commands", self.cfg.app_id)],
+                                    SlashScope::Guilds => guilds.iter().map(|g| format!("/applications/{}/guilds/{g}/commands", self.cfg.app_id)).collect(),
+                                    SlashScope::Off => Vec::new(),
+                                };
+                                for path in paths {
+                                    if let Err(e) = self.rest(reqwest::Method::PUT, &path, Some(&slash_commands())).await {
+                                        tracing::warn!(error = %e, "Discord: slash commands not declared");
+                                    }
                                 }
-                                tracing::info!("Discord gateway ready");
+                                tracing::info!(servers = guilds.len(), intents = INTENTS, slash = ?self.cfg.slash, confined = self.cfg.category.is_some(), "Discord gateway ready");
                             }
-                            let me = self.bot_user();
-                            for ev in inbound_of(kind, &d, &me) {
-                                if events.send(ev).await.is_err() { return Ok(()); }
+                            match kind {
+                                "GUILD_CREATE" => {
+                                    for c in d.get("channels").and_then(Value::as_array).into_iter().flatten() { self.learn(c); }
+                                }
+                                "CHANNEL_CREATE" | "CHANNEL_UPDATE" => self.learn(&d),
+                                "CHANNEL_DELETE" => {
+                                    if let Some(id) = d.get("id").and_then(Value::as_str) {
+                                        self.seen.lock().unwrap_or_else(|e| e.into_inner()).remove(id);
+                                    }
+                                }
+                                _ => {}
+                            }
+                            if self.heard(kind, &d) {
+                                let me = self.bot_user();
+                                for ev in inbound_with(kind, &d, &me, self.cfg.test_person_prefix.as_deref()) {
+                                    if events.send(ev).await.is_err() { return Ok(()); }
+                                }
                             }
                         }
                         _ => {}
@@ -732,10 +928,16 @@ impl Adapter for DiscordAdapter {
         let guild = spec.host.clone().ok_or(AdapterError::Refused(
             "a Discord channel lives in a server".into(),
         ))?;
-        let parent = match &spec.group {
+        let parent = match self.cfg.category.as_ref().or(spec.group.as_ref()) {
             Some(g) => Some(self.category(&guild, g).await?),
             None => None,
         };
+        if let (Some(p), Some(_)) = (&parent, &self.cfg.category) {
+            self.cats
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(p.clone());
+        }
         let me = self.bot_user();
         let mut overwrites = vec![
             json!({ "id": me, "type": 1, "allow": (VIEW_CHANNEL | SEND_MESSAGES | READ_HISTORY | MANAGE_WEBHOOKS).to_string() }),
@@ -757,6 +959,7 @@ impl Adapter for DiscordAdapter {
                 Some(&body),
             )
             .await?;
+        self.learn(&c);
         let id = c
             .get("id")
             .and_then(Value::as_str)
@@ -829,6 +1032,10 @@ impl Adapter for DiscordAdapter {
     }
 
     async fn move_place(&self, place: &str, host: &str, group: Option<&str>) -> AdapterResult<()> {
+        if self.cfg.category.is_some() {
+            // A shared server: its places stay in their category.
+            return Ok(());
+        }
         let parent = match group {
             Some(g) => Value::String(self.category(host, g).await?),
             None => Value::Null,
@@ -847,21 +1054,28 @@ impl Adapter for DiscordAdapter {
             Some(h) => h.to_owned(),
             None => self.guild_of(place).await?,
         };
-        let archives = self.category(&guild, "Archives").await?;
-        self.rest(
-            reqwest::Method::PATCH,
-            &format!("/channels/{place}"),
-            Some(&json!({ "parent_id": archives })),
-        )
-        .await?;
-        // Read-only: nobody writes there any more (the server's everyone role).
-        self.rest(
-            reqwest::Method::PUT,
-            &format!("/channels/{place}/permissions/{guild}"),
-            Some(&json!({ "type": 0, "deny": SEND_MESSAGES.to_string() })),
-        )
-        .await
-        .map(|_| ())
+        let target = self.cfg.category.as_deref().unwrap_or("Archives");
+        let archives = self.category(&guild, target).await?;
+        let c = self
+            .rest(
+                reqwest::Method::PATCH,
+                &format!("/channels/{place}"),
+                Some(&json!({ "parent_id": archives })),
+            )
+            .await?;
+        // Read-only, the same people seeing it: every overwrite but the bot's loses "send" (a member's
+        // own overwrite would beat the server's role), and the server's everyone role is denied it.
+        for (id, kind, allow, deny) in read_only(&c, &self.bot_user(), &guild) {
+            self.rest(
+                reqwest::Method::PUT,
+                &format!("/channels/{place}/permissions/{id}"),
+                Some(
+                    &json!({ "type": kind, "allow": allow.to_string(), "deny": deny.to_string() }),
+                ),
+            )
+            .await?;
+        }
+        Ok(())
     }
 
     async fn rename_place(&self, place: &str, name: &str) -> AdapterResult<()> {
@@ -1026,6 +1240,73 @@ mod tests {
     }
 
     #[test]
+    fn a_test_webhook_person_speaks_only_with_the_prefix() {
+        let hook = |name: &str| {
+            json!({ "id": "m", "channel_id": "c", "guild_id": "g", "content": "hi", "webhook_id": "77",
+                                        "author": { "id": "77", "username": name, "bot": true } })
+        };
+        // Without the option, or without the prefix: a webhook is never a person (no loop).
+        assert!(inbound_with("MESSAGE_CREATE", &hook("[test] Gina"), "99", None).is_empty());
+        assert!(inbound_with("MESSAGE_CREATE", &hook("Alice"), "99", Some("[test]")).is_empty());
+        let ev = inbound_with("MESSAGE_CREATE", &hook("[test] Gina"), "99", Some("[test]"));
+        assert!(
+            matches!(&ev[0], Inbound::Message { author, place: Some(p), .. } if author.id == "77" && author.name == "Gina" && p == "c")
+        );
+    }
+
+    #[test]
+    fn read_only_keeps_who_sees_and_takes_send_from_everyone_but_the_bot() {
+        let c = json!({ "permission_overwrites": [
+            { "id": "g", "type": 0, "allow": "0", "deny": VIEW_CHANNEL.to_string() },
+            { "id": "bot", "type": 1, "allow": (VIEW_CHANNEL | SEND_MESSAGES).to_string(), "deny": "0" },
+            { "id": "u1", "type": 1, "allow": (VIEW_CHANNEL | SEND_MESSAGES | READ_HISTORY).to_string(), "deny": "0" } ] });
+        let ro = read_only(&c, "bot", "g");
+        assert_eq!(ro.len(), 2);
+        let g = ro.iter().find(|o| o.0 == "g").unwrap();
+        assert_eq!(
+            g.3,
+            VIEW_CHANNEL | SEND_MESSAGES,
+            "still hidden from everyone, and read-only"
+        );
+        let u = ro.iter().find(|o| o.0 == "u1").unwrap();
+        assert_eq!((u.2, u.3), (VIEW_CHANNEL | READ_HISTORY, SEND_MESSAGES));
+        // A public channel: the everyone role gets its denial.
+        assert_eq!(
+            read_only(&json!({}), "bot", "g"),
+            vec![("g".to_owned(), 0, 0, SEND_MESSAGES)]
+        );
+    }
+
+    #[test]
+    fn a_confined_account_hears_only_its_category() {
+        let mut cfg = DiscordConfig::new("1", "t");
+        cfg.category = Some("stroma-test".into());
+        let a = DiscordAdapter::new("Discord", cfg).unwrap();
+        a.learn(&json!({ "id": "cat", "type": 4, "name": "Stroma-Test" }));
+        a.learn(&json!({ "id": "in", "type": 0, "parent_id": "cat" }));
+        a.learn(&json!({ "id": "admin", "type": 0, "parent_id": "other" }));
+        let m = |c: &str, g: bool| {
+            let mut v = json!({ "channel_id": c, "content": "x" });
+            if g {
+                v["guild_id"] = json!("G");
+            }
+            v
+        };
+        assert!(a.heard("MESSAGE_CREATE", &m("in", true)));
+        assert!(!a.heard("MESSAGE_CREATE", &m("admin", true)));
+        assert!(!a.heard("MESSAGE_CREATE", &m("unknown", true)));
+        assert!(
+            !a.heard("MESSAGE_CREATE", &m("dm", false)),
+            "nothing in private"
+        );
+        assert!(!a.heard("INTERACTION_CREATE", &m("admin", true)));
+        let free = DiscordAdapter::new("Discord", DiscordConfig::new("1", "t")).unwrap();
+        assert!(free.heard("MESSAGE_CREATE", &m("admin", true)));
+        assert_eq!(SlashScope::parse("guilds"), Some(SlashScope::Guilds));
+        assert_eq!(SlashScope::parse("x"), None);
+    }
+
+    #[test]
     fn its_own_messages_and_webhooks_never_come_back() {
         let own = json!({ "id": "m", "channel_id": "c", "guild_id": "g", "content": "x", "author": { "id": "99" } });
         assert!(inbound_of("MESSAGE_CREATE", &own, "99").is_empty());
@@ -1094,16 +1375,7 @@ mod tests {
         assert_eq!(cmds.as_array().unwrap().len(), Command::ALL.len());
         assert!(caps().impersonate && caps().place_acl && caps().host == Host::Required);
         assert_eq!(PERMISSIONS, 275_683_331_153);
-        let a = DiscordAdapter::new(
-            "Discord",
-            DiscordConfig {
-                app_id: "1".into(),
-                bot_token: "secret_bot".into(),
-                client_secret: None,
-                api: API.into(),
-            },
-        )
-        .unwrap();
+        let a = DiscordAdapter::new("Discord", DiscordConfig::new("1", "secret_bot")).unwrap();
         assert!(!format!("{a:?}").contains("secret_bot"));
         let u = a.oauth_url("s", "https://stroma.example/cb", true).unwrap();
         assert!(u.contains("permissions=275683331153") && u.contains("applications.commands"));

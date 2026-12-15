@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use serde::Deserialize;
-use stroma_channels::adapters::discord::{DiscordAdapter, DiscordConfig};
+use stroma_channels::adapters::discord::{DiscordAdapter, DiscordConfig, SlashScope};
 use stroma_channels::adapters::fake::FakeAdapter;
 use stroma_channels::adapters::signal::{SignalAdapter, SignalConfig};
 use stroma_channels::{Account, Caps};
@@ -60,6 +60,9 @@ struct RawAccount {
     token_file: Option<PathBuf>,
     #[serde(default)]
     caps: Option<Caps>,
+    /// Hosts where the operator installed the connector himself (attached without an installation).
+    #[serde(default)]
+    hosts: Vec<String>,
     // discord
     app_id: Option<String>,
     bot_token: Option<Secret>,
@@ -67,6 +70,9 @@ struct RawAccount {
     client_secret: Option<Secret>,
     client_secret_file: Option<PathBuf>,
     api_url: Option<String>,
+    category: Option<String>,
+    slash_commands: Option<String>,
+    test_person_prefix: Option<String>,
     // signal
     number: Option<String>,
     rpc: Option<String>,
@@ -84,6 +90,9 @@ pub enum AccountKind {
         bot_token: Secret,
         client_secret: Option<Secret>,
         api_url: String,
+        category: Option<String>,
+        slash: SlashScope,
+        test_person_prefix: Option<String>,
     },
     Signal {
         number: String,
@@ -96,6 +105,7 @@ pub struct AccountSettings {
     pub id: String,
     pub name: String,
     pub kind: AccountKind,
+    pub hosts: Vec<String>,
 }
 
 /// `[channels]`.
@@ -174,6 +184,14 @@ impl RawChannels {
                     api_url: a
                         .api_url
                         .unwrap_or_else(|| stroma_channels::adapters::discord::API.to_owned()),
+                    category: a.category.filter(|c| !c.trim().is_empty()),
+                    slash: match a.slash_commands.as_deref() {
+                        None => SlashScope::Global,
+                        Some(s) => SlashScope::parse(s).ok_or_else(|| {
+                            ConfigError(format!("{key}.slash_commands: global, guilds or off"))
+                        })?,
+                    },
+                    test_person_prefix: a.test_person_prefix.filter(|p| !p.trim().is_empty()),
                 },
                 "signal" => AccountKind::Signal {
                     number: a
@@ -200,6 +218,7 @@ impl RawChannels {
                 id: a.id,
                 name,
                 kind,
+                hosts: a.hosts,
             });
         }
         if let Some(a) = &self.agent {
@@ -248,6 +267,7 @@ impl ChannelsSettings {
                         id: a.id.clone(),
                         adapter: f.clone(),
                         fake: Some((f, token.expose().to_owned())),
+                        hosts: a.hosts.clone(),
                     }
                 }
                 AccountKind::Discord {
@@ -255,6 +275,9 @@ impl ChannelsSettings {
                     bot_token,
                     client_secret,
                     api_url,
+                    category,
+                    slash,
+                    test_person_prefix,
                 } => Account {
                     id: a.id.clone(),
                     adapter: Arc::new(DiscordAdapter::new(
@@ -264,9 +287,13 @@ impl ChannelsSettings {
                             bot_token: bot_token.expose().to_owned(),
                             client_secret: client_secret.as_ref().map(|s| s.expose().to_owned()),
                             api: api_url.clone(),
+                            category: category.clone(),
+                            slash: *slash,
+                            test_person_prefix: test_person_prefix.clone(),
                         },
                     )?),
                     fake: None,
+                    hosts: a.hosts.clone(),
                 },
                 AccountKind::Signal { number, rpc } => Account {
                     id: a.id.clone(),
@@ -278,6 +305,7 @@ impl ChannelsSettings {
                         },
                     )),
                     fake: None,
+                    hosts: a.hosts.clone(),
                 },
             });
         }
@@ -306,6 +334,9 @@ id = "discord"
 adapter = "discord"
 app_id = "123"
 bot_token = "bot-secret"
+category = "stroma-test"
+slash_commands = "guilds"
+hosts = ["42"]
 [[accounts]]
 id = "signal-acme"
 adapter = "signal"
@@ -331,6 +362,15 @@ caps = { impersonate = true, edit = true }
         let bad: RawChannels =
             toml::from_str("[[accounts]]\nid = \"x\"\nadapter = \"irc\"\n").unwrap();
         assert!(bad.resolve(&NoEnv).is_err());
+        assert!(
+            matches!(&s.accounts[0].kind, AccountKind::Discord { category: Some(c), slash: SlashScope::Guilds, .. } if c == "stroma-test")
+        );
+        assert_eq!(accounts[0].hosts, vec!["42".to_owned()]);
+        let slash: RawChannels = toml::from_str(
+            "[[accounts]]\nid = \"d\"\nadapter = \"discord\"\napp_id = \"1\"\nbot_token = \"t\"\nslash_commands = \"everywhere\"\n",
+        )
+        .unwrap();
+        assert!(slash.resolve(&NoEnv).is_err());
         let none = RawChannels::default().resolve(&NoEnv).unwrap();
         assert!(!none.enabled);
     }

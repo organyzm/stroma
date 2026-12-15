@@ -690,3 +690,14 @@ before any code. Each line: what changed, why, and where it is decided.
 - **The bench**: two fake accounts in the daemon (`fake`, `fakehost`), their routes behind a token; the bench's model gets a
   kind `vault` (encrypted, never hydrated) for K3; Eve plays the agent (`[channels] agent`); MAS's static client gets the
   redirect URI of channels.
+- **DISCORD-REAL** (complement, 2026-12-15, test bot « Organyzm (test) » in the server Reskif Studio, shared with other
+  uses): the account gets `category` (a shared server: made, moved, archived and heard only in one category; archives
+  stay there instead of "Archives"), `slash_commands` (`guilds`: no global command) and, for tests only,
+  `test_person_prefix`; an account's `hosts` attach a server the operator installed the bot in **without an
+  installation's proof** (`channel.attach_host` without `proof`, still the right to manage): the bench's way while no
+  client secret is given, and a real one for an operator who installs by hand. Found by the real server: archiving
+  replaced the everyone role's overwrite (a private channel became visible to all) and left the members' own overwrites
+  able to send: now every overwrite loses "send" and keeps its view; the connector's webhook is the one named "Stroma"
+  (another webhook of the same application, e.g. a test's, is not its own). Not proven for real: a linked person (no
+  second Discord account, no client secret: R6 calls the agent's rendering, not a linked person's call) and the OAuth
+  installation.

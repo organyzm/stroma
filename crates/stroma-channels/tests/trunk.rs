@@ -131,6 +131,7 @@ fn world(caps: Caps) -> World {
             id: "fake".into(),
             adapter: fake.clone(),
             fake: Some((fake.clone(), "tok".into())),
+            hosts: vec!["OP-HOST".into()],
         }],
         Arc::new(store.clone()),
         Arc::new(graph.clone()),
@@ -447,6 +448,35 @@ async fn a_place_made_in_the_host_is_private_and_follows_the_members() {
     )
     .await;
     assert!(forged.is_err());
+    // A host the operator installed the connector in (configuration): no proof (the right to manage is the
+    // Authorizer's, permissive here; the bench's DISCORD-REAL R2 refuses Bob).
+    assert!(
+        call(
+            &w,
+            &alice(),
+            "channel.attach_host",
+            json!({ "node": org, "channel": "fake", "host": "H9" })
+        )
+        .await
+        .is_err(),
+        "another host still needs its proof"
+    );
+    call(
+        &w,
+        &alice(),
+        "channel.attach_host",
+        json!({ "node": org, "channel": "fake", "host": "OP-HOST" }),
+    )
+    .await
+    .unwrap();
+    call(
+        &w,
+        &alice(),
+        "channel.detach_host",
+        json!({ "node": org, "channel": "fake", "host": "OP-HOST" }),
+    )
+    .await
+    .unwrap();
     let proof = "cht_proof_for_alice";
     w.store
         .token_put(

@@ -547,14 +547,14 @@ export interface ActionInputs {
     /** The connector administers the place: its decision is applied (filtered), else only declared. */
     admin?: boolean;
   };
-  /** Attach a host of a channel (the Discord server the connector was installed in) to this space, usually the organisation: places made for spaces below live in it. The proof is the installation's way back (one-time). */
+  /** Attach a host of a channel (the Discord server the connector was installed in) to this space, usually the organisation: places made for spaces below live in it. The proof is the installation's way back (one-time); a host the operator installed the connector in himself (configuration) needs none. */
   "channel.attach_host": {
     node: string;
     /** The channel: the id of one of the connector's accounts in the configuration ([[channels.accounts]] id, e.g. discord). */
     channel: string;
     host: string;
-    /** The one-time proof of the installation. */
-    proof: string;
+    /** The one-time proof of the installation; none for a host the operator installed the connector in himself ([[channels.accounts]] hosts). */
+    proof?: string;
   };
   /** Make a place in an outside chat service for this space and connect it (a channel in the organisation's Discord server, in the category of its team; a Signal group with an invitation link). Private by default where the service allows it: only the linked members of the space see it. */
   "channel.create_place": {

@@ -6,8 +6,7 @@
   "required": [
     "node",
     "channel",
-    "host",
-    "proof"
+    "host"
   ],
   "properties": {
     "node": {
@@ -25,7 +24,7 @@
     },
     "proof": {
       "type": "string",
-      "description": "The one-time proof of the installation.",
+      "description": "The one-time proof of the installation; none for a host the operator installed the connector in himself ([[channels.accounts]] hosts).",
       "minLength": 8,
       "maxLength": 200
     }
