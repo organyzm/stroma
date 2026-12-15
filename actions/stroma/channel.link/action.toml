@@ -7,6 +7,7 @@ category = "expert"
 label = "Connect an outside place"
 done = "{place} on {channel} is now connected to {node}."
 summary = "Connect a place of an outside chat service (a Discord channel, a Signal group) to this space: what is written there is written here, and back. People of the place who are not linked enter as guests. Never a space of an encrypted kind. Usually asked from the place itself (!connect) or by channel.create_place."
+widget = "widget/screen.js"
 executor = "builtin"
 mutates = true
 input = "input.schema.json"

@@ -6,6 +6,7 @@ category = "expert"
 label = "Attach a host of a channel"
 done = "The host {host} of {channel} is attached to {node}."
 summary = "Attach a host of a channel (the Discord server the connector was installed in) to this space, usually the organisation: places made for spaces below live in it. The proof is the installation's way back (one-time)."
+widget = "widget/screen.js"
 executor = "builtin"
 mutates = true
 input = "input.schema.json"

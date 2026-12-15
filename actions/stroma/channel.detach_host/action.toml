@@ -6,6 +6,7 @@ category = "expert"
 label = "Detach a host of a channel"
 done = "The host {host} of {channel} is detached from {node}."
 summary = "Detach a host of a channel from this space: no new place is made in it (places already connected stay)."
+widget = "widget/screen.js"
 executor = "builtin"
 mutates = true
 input = "input.schema.json"
