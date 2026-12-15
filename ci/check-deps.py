@@ -37,6 +37,9 @@ LAYER = {
     # Agents (10): the MCP server, delegations and their Gate, OAuth for MCP clients; on the ports of stroma-actions,
     # the store's transactions and the API (sessions, routes called in-process); beside the other layer-4 crates.
     "stroma-mcp": 4,
+    # Channels (20): places of outside chat services linked to nodes; on the ports of stroma-actions, the store's
+    # transactions and the API's sessions; beside the other layer-4 crates (the daemon gives it the Access port).
+    "stroma-channels": 4,
     "stroma-daemon": 5,
     # Reads the daemon's configuration for `stroma authz compare`.
     "stroma-cli": 6,

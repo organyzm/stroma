@@ -51,6 +51,9 @@ other servers with their own server's token (`signInWithMatrix`).
 | `GET /approvals/{call_id}` | one held call with its `history` and `may_decide`, for who asked it or may decide it (else 404) |
 | `GET /calls?cursor=&limit=` | the person's own journal, newest first; pages of `limit` (50, at most 500), `next_cursor` |
 | `GET /calls/{call_id}` | one of the person's calls, with `held` (its approval) when it waited |
+| `GET /channels`, `GET /channels/links?node=`, `GET /channels/identities` | the connector's accounts (id, platform, label, sheet of capabilities), the live links of outside places to spaces the person sees, her linked outside accounts (stroma-20, [channels.md](channels.md)) |
+| `GET /channels/connect/{token}`, `POST /channels/connect/{token} {node}` | without a session (the one-time link is the proof): the spaces a person who wrote `!connect` may connect the place to, each with who would see it without being a member; then `channel.link` as her |
+| `POST /channels/{channel}/install {node}`, `POST /channels/{channel}/identity` | `{url}`: the service's installation in a host (its way back attaches the host) or its own sign-in (its way back links the person) |
 | `GET /delegations?all=` | `{given, received}`: the delegations the account gave to agents and received as an agent, newest first; live ones unless `all=true` (stroma-12, [mcp.md](mcp.md)) |
 | `GET /capabilities`, `GET /capabilities/at/{node}`, `GET /capabilities/{name}/where`, `GET /accounts`, `POST /accounts/{capability}/connect`, `GET /accounts/callback` | capabilities and accounts (below) |
 | `GET /openapi.json` | the description |
@@ -139,6 +142,14 @@ See [`mcp.md`](mcp.md). The MCP server is `/_stroma/mcp` (not under `/_stroma/v1
   note, created_at_ms, expires_at_ms, revoked_at_ms, live}`; `all=true` adds the revoked and expired ones.
 - OAuth 2.1 for MCP clients: `/.well-known/oauth-protected-resource/_stroma/mcp`, `/.well-known/oauth-authorization-server/_stroma/oauth`,
   `/_stroma/oauth/{register,authorize,token,revoke}`. MCP tokens are refused by the API, API sessions by MCP.
+
+## Channels (stroma-channels)
+
+Actions: `channel.link {node, channel, place}`, `channel.unlink {node, channel?, place?}`, `channel.create_place {node,
+channel, name?}` (manage), `channel.attach_host` / `channel.detach_host` (manage; attaching needs the installation's
+one-time proof), `identity.bind` (device-only: made by the linking page), `identity.unbind {channel}` (one's own),
+`channel.admit` (internal: the connector, for who linked the place). A channel is an account of the connector in the
+configuration (`[[channels.accounts]] id`). See [channels.md](channels.md).
 
 ## Command line
 

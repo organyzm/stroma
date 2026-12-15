@@ -79,6 +79,7 @@ fn components() -> (Components, MemStore) {
         packages: None,
         widgets_origin: None,
         instance: None,
+        channels: None,
         invitations: None,
         mcp: None,
     };

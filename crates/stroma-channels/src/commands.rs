@@ -1,0 +1,332 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! The connector's commands: one logic, written as slash commands or as words depending on the sheet
+//! of capabilities. Words in English and French; the answer speaks the language of the word used.
+
+use serde::Serialize;
+
+/// The language of an answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Lang {
+    En,
+    Fr,
+}
+
+impl Lang {
+    pub fn parse(s: &str) -> Self {
+        if s.trim().eq_ignore_ascii_case("fr") {
+            Self::Fr
+        } else {
+            Self::En
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Command {
+    /// Link one's own account (in private: a one-time link to the linking page).
+    Link,
+    /// Unlink one's own account.
+    Unlink,
+    /// Connect this place to a node (any linked member may ask: the right to manage the node decides).
+    Connect,
+    /// Disconnect this place.
+    Disconnect,
+    /// Choose the organisation of one's private conversation.
+    Org,
+    Help,
+}
+
+impl Command {
+    /// The slash command's name.
+    pub fn slash(&self) -> &'static str {
+        match self {
+            Self::Link => "link",
+            Self::Unlink => "unlink",
+            Self::Connect => "connect",
+            Self::Disconnect => "disconnect",
+            Self::Org => "org",
+            Self::Help => "help",
+        }
+    }
+
+    pub const ALL: [Command; 6] = [
+        Command::Link,
+        Command::Unlink,
+        Command::Connect,
+        Command::Disconnect,
+        Command::Org,
+        Command::Help,
+    ];
+
+    pub fn summary(&self, lang: Lang) -> &'static str {
+        match (self, lang) {
+            (Self::Link, Lang::En) => "Link your account to your Matrix account",
+            (Self::Link, Lang::Fr) => "Lier votre compte à votre compte Matrix",
+            (Self::Unlink, Lang::En) => "Unlink your account",
+            (Self::Unlink, Lang::Fr) => "Délier votre compte",
+            (Self::Connect, Lang::En) => "Connect this place to a space",
+            (Self::Connect, Lang::Fr) => "Relier ce salon à un espace",
+            (Self::Disconnect, Lang::En) => "Disconnect this place from its space",
+            (Self::Disconnect, Lang::Fr) => "Délier ce salon de son espace",
+            (Self::Org, Lang::En) => "Choose the organisation of our private conversation",
+            (Self::Org, Lang::Fr) => "Choisir l'organisation de notre conversation privée",
+            (Self::Help, Lang::En) => "What I can do",
+            (Self::Help, Lang::Fr) => "Ce que je sais faire",
+        }
+    }
+}
+
+/// The words of each command (lower case), English then French.
+const WORDS: [(&str, Command, Lang); 14] = [
+    ("link", Command::Link, Lang::En),
+    ("lier", Command::Link, Lang::Fr),
+    ("unlink", Command::Unlink, Lang::En),
+    ("délier", Command::Unlink, Lang::Fr),
+    ("delier", Command::Unlink, Lang::Fr),
+    ("connect", Command::Connect, Lang::En),
+    ("relier", Command::Connect, Lang::Fr),
+    ("disconnect", Command::Disconnect, Lang::En),
+    ("org", Command::Org, Lang::En),
+    ("organisation", Command::Org, Lang::Fr),
+    ("organization", Command::Org, Lang::En),
+    ("help", Command::Help, Lang::En),
+    ("aide", Command::Help, Lang::Fr),
+    ("?", Command::Help, Lang::En),
+];
+
+/// A command read in a message: the command, its language, the rest of the text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Parsed {
+    pub command: Command,
+    pub lang: Lang,
+    pub args: String,
+}
+
+/// Reads a command in a text. In a place, only with the prefix (`!connect`); in a private
+/// conversation the prefix is optional. "délier le salon" / "unlink place" disconnect the place.
+pub fn parse(text: &str, prefix: &str, private: bool) -> Option<Parsed> {
+    let t = text.trim();
+    let rest = match t.strip_prefix(prefix) {
+        Some(r) if !prefix.is_empty() => r,
+        _ if private => t.strip_prefix('/').unwrap_or(t),
+        _ => return None,
+    };
+    let lower = rest.trim().to_lowercase();
+    let (word, args) = match lower.split_once(char::is_whitespace) {
+        Some((w, a)) => (w.to_owned(), a.trim().to_owned()),
+        None => (lower.clone(), String::new()),
+    };
+    let (command, lang) = WORDS
+        .iter()
+        .find(|(w, _, _)| *w == word)
+        .map(|(_, c, l)| (*c, *l))?;
+    // "délier le salon", "unlink place", "unlink channel": the place, not the person.
+    let place_words = [
+        "le salon",
+        "salon",
+        "le groupe",
+        "groupe",
+        "place",
+        "channel",
+        "group",
+        "the place",
+    ];
+    if command == Command::Unlink && place_words.contains(&args.as_str()) {
+        return Some(Parsed {
+            command: Command::Disconnect,
+            lang,
+            args: String::new(),
+        });
+    }
+    Some(Parsed {
+        command,
+        lang,
+        args,
+    })
+}
+
+/// What the connector says (English and French).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Say {
+    Hello,
+    LinkFirst,
+    LinkHere,
+    ChooseHere,
+    Linked,
+    AlreadyLinked,
+    Unlinked,
+    NotLinked,
+    ConnectSent,
+    NotConnected,
+    Connected,
+    Disconnected,
+    AgentNeedsLink,
+    OrgChoose,
+    OrgSet,
+    OrgUnknown,
+    NoSpace,
+    Help,
+    Archived,
+    Failed,
+}
+
+/// The sentence, with `{…}` filled by the caller (`fill`).
+pub fn say(what: Say, lang: Lang) -> &'static str {
+    use Say::*;
+    match (what, lang) {
+        (Hello, Lang::En) => {
+            "Hello, I am {name}, the connector of {stroma}. I copy nothing until a linked member writes {connect} (a member links her account in a private message to me: {link})."
+        }
+        (Hello, Lang::Fr) => {
+            "Bonjour, je suis {name}, le connecteur de {stroma}. Je ne copie rien tant qu'un membre lié n'écrit pas {connect} (un membre lie son compte en m'écrivant en privé : {link})."
+        }
+        (LinkFirst, Lang::En) => {
+            "Link your account first: write {link} to me in a private message."
+        }
+        (LinkFirst, Lang::Fr) => "Liez d'abord votre compte : écrivez-moi {link} en privé.",
+        (LinkHere, Lang::En) => {
+            "Open this link within 10 minutes to link your account (once only): {url}"
+        }
+        (LinkHere, Lang::Fr) => {
+            "Ouvrez ce lien dans les 10 minutes pour lier votre compte (une seule fois) : {url}"
+        }
+        (ChooseHere, Lang::En) => {
+            "Open this link within 10 minutes to choose the space this place connects to (once only): {url}"
+        }
+        (ChooseHere, Lang::Fr) => {
+            "Ouvrez ce lien dans les 10 minutes pour choisir l'espace auquel relier ce salon (une seule fois) : {url}"
+        }
+        (Linked, Lang::En) => {
+            "Your account is linked to {user}. Your messages in connected places are now written in your name."
+        }
+        (Linked, Lang::Fr) => {
+            "Votre compte est lié à {user}. Vos messages dans les salons reliés sont désormais écrits en votre nom."
+        }
+        (AlreadyLinked, Lang::En) => {
+            "Your account is already linked to {user} ({unlink} to unlink it)."
+        }
+        (AlreadyLinked, Lang::Fr) => {
+            "Votre compte est déjà lié à {user} ({unlink} pour le délier)."
+        }
+        (Unlinked, Lang::En) => "Your account is unlinked; its session is closed.",
+        (Unlinked, Lang::Fr) => "Votre compte est délié ; sa session est fermée.",
+        (NotLinked, Lang::En) => "Your account is not linked.",
+        (NotLinked, Lang::Fr) => "Votre compte n'est pas lié.",
+        (ConnectSent, Lang::En) => "I sent you a private message to choose the space.",
+        (ConnectSent, Lang::Fr) => "Je vous ai écrit en privé pour choisir l'espace.",
+        (NotConnected, Lang::En) => "This place is not connected to a space.",
+        (NotConnected, Lang::Fr) => "Ce salon n'est relié à aucun espace.",
+        (Connected, Lang::En) => {
+            "This place is now connected to the space {node} by {user}: what is written here is written there, and back. People who are not linked take part as guests."
+        }
+        (Connected, Lang::Fr) => {
+            "Ce salon est désormais relié à l'espace {node} par {user} : ce qui s'écrit ici s'écrit là-bas, et inversement. Les personnes non liées y participent comme invitées."
+        }
+        (Disconnected, Lang::En) => {
+            "This place is no longer connected to the space {node}: nothing is copied any more."
+        }
+        (Disconnected, Lang::Fr) => {
+            "Ce salon n'est plus relié à l'espace {node} : plus rien n'est copié."
+        }
+        (AgentNeedsLink, Lang::En) => {
+            "To call the agent, link your account: write {link} to me in a private message."
+        }
+        (AgentNeedsLink, Lang::Fr) => {
+            "Pour appeler l'agent, liez votre compte : écrivez-moi {link} en privé."
+        }
+        (OrgChoose, Lang::En) => "Several organisations: write {org} followed by one of: {list}",
+        (OrgChoose, Lang::Fr) => {
+            "Plusieurs organisations : écrivez {org} suivi de l'une de : {list}"
+        }
+        (OrgSet, Lang::En) => "Our private conversation now goes to your space in {node}.",
+        (OrgSet, Lang::Fr) => "Notre conversation privée va désormais dans votre espace de {node}.",
+        (OrgUnknown, Lang::En) => "No such organisation among yours: {list}",
+        (OrgUnknown, Lang::Fr) => "Aucune organisation de ce nom parmi les vôtres : {list}",
+        (NoSpace, Lang::En) => "You have no personal space where I can bring our conversation.",
+        (NoSpace, Lang::Fr) => "Vous n'avez pas d'espace personnel où porter notre conversation.",
+        (Help, Lang::En) => {
+            "In a private message: {link}, {unlink}, {org}. In a place: {connect}, {disconnect}. Call the agent with @{agent}."
+        }
+        (Help, Lang::Fr) => {
+            "En privé : {link}, {unlink}, {org}. Dans un salon : {connect}, {disconnect}. Appelez l'agent avec @{agent}."
+        }
+        (Archived, Lang::En) => "The space {node} is archived: this place is no longer connected.",
+        (Archived, Lang::Fr) => "L'espace {node} est archivé : ce salon n'est plus relié.",
+        (Failed, Lang::En) => "That did not work: {why}",
+        (Failed, Lang::Fr) => "Cela n'a pas marché : {why}",
+    }
+}
+
+/// Fills the `{name}` holes of a sentence.
+pub fn fill(text: &str, values: &[(&str, &str)]) -> String {
+    let mut out = text.to_owned();
+    for (k, v) in values {
+        out = out.replace(&format!("{{{k}}}"), v);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn commands_read_in_both_languages() {
+        let p = parse("!relier", "!", false).unwrap();
+        assert_eq!((p.command, p.lang), (Command::Connect, Lang::Fr));
+        assert_eq!(parse("!connect", "!", false).unwrap().lang, Lang::En);
+        // In a place, a word without the prefix is a message.
+        assert!(parse("relier", "!", false).is_none());
+        assert!(parse("hello !connect", "!", false).is_none());
+        // In private, the prefix is optional; a slash works too.
+        assert_eq!(parse("lier", "!", true).unwrap().command, Command::Link);
+        assert_eq!(parse("/link", "!", true).unwrap().command, Command::Link);
+        assert_eq!(parse("Délier", "!", true).unwrap().command, Command::Unlink);
+        assert_eq!(
+            parse("!délier le salon", "!", false).unwrap().command,
+            Command::Disconnect
+        );
+        assert_eq!(
+            parse("!unlink place", "!", false).unwrap().command,
+            Command::Disconnect
+        );
+        let o = parse("!org Acme Studio", "!", true).unwrap();
+        assert_eq!((o.command, o.args.as_str()), (Command::Org, "acme studio"));
+        assert!(parse("!dance", "!", false).is_none());
+    }
+
+    #[test]
+    fn every_sentence_exists_in_both_languages() {
+        use Say::*;
+        for s in [
+            Hello,
+            LinkFirst,
+            LinkHere,
+            ChooseHere,
+            Linked,
+            AlreadyLinked,
+            Unlinked,
+            NotLinked,
+            ConnectSent,
+            NotConnected,
+            Connected,
+            Disconnected,
+            AgentNeedsLink,
+            OrgChoose,
+            OrgSet,
+            OrgUnknown,
+            NoSpace,
+            Help,
+            Archived,
+            Failed,
+        ] {
+            assert!(!say(s, Lang::En).is_empty() && say(s, Lang::En) != say(s, Lang::Fr));
+        }
+        assert_eq!(fill("a {x} b {x}", &[("x", "1")]), "a 1 b 1");
+        for c in Command::ALL {
+            assert!(!c.summary(Lang::Fr).is_empty() && !c.slash().is_empty());
+        }
+    }
+}

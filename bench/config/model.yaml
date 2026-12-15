@@ -51,7 +51,7 @@ kinds:
   version: 1
   description: Organyzm's kinds (kinds/organyzm.yaml) plus circle and lobby (SOCLE series).
   kinds:
-    organization: {label: Organisation, room: space, hydrate: always, root: true, children: [general, team, folder, project, task, circle, lobby, myspace, private], encrypted: false}
+    organization: {label: Organisation, room: space, hydrate: always, root: true, children: [general, team, folder, project, task, circle, lobby, myspace, private, vault], encrypted: false}
     general: {label: General, room: space, hydrate: always, children: [folder, project, task], encrypted: false}
     team: {label: Team, room: space, hydrate: always, children: [team, folder, project, task], encrypted: false}
     folder: {label: Folder, room: space, hydrate: never, children: [folder, team, project, task], encrypted: false}
@@ -63,3 +63,4 @@ kinds:
     personal: {label: Personal, room: space, hydrate: always, root: true, children: [task], encrypted: false, share: false}
     myspace: {label: My space, room: space, hydrate: always, children: [private, task], encrypted: false, inherit: false, one_per_person: true, share: false, share_below: true}
     private: {label: Private space, room: space, hydrate: always, children: [task], encrypted: false, inherit: false}
+    vault: {label: Vault, room: room, hydrate: never, children: [], encrypted: true}

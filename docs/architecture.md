@@ -54,6 +54,10 @@ crates/
                    and refresh tokens: Postgres, memory), oauth.rs (OAuth 2.1: metadata, registration, PKCE, MAS, any
                    homeserver, token exchange), server.rs (MCP, streamable HTTP), tools.rs (tools from the catalog and the
                    OpenAPI description)
+stroma-channels/ (stroma-20) model.rs (the common model of messages), caps.rs (the sheet of capabilities), adapter.rs,
+                   adapters/{fake,discord,signal}.rs, connector.rs (outside <-> Matrix, commands, the agent's call,
+                   private places), executor.rs (channel.*, identity.*), store.rs (links, identities, hosts: Postgres,
+                   memory), matrix.rs (as a guest of the namespace or as the person, MAS), seal.rs, web.rs (pages, API)
 actions/         stroma/<id>/ (action.toml, input.schema.json, widget/screen.js): every action Stroma ships, one
                  folder each, with its screen in the Actions widget (Apache-2.0)
 kinds/           simple.yaml, organyzm.yaml
@@ -110,6 +114,9 @@ stroma-graph  <-  stroma-store  <-  stroma-actions  <-  (stroma-matrix, stroma-a
 - `stroma-mcp` (layer 4) knows `stroma-actions` (catalog, Gate, Executor, the `Agents` port), `stroma-store` (its tables, in
   a transaction of the graph store) and `stroma-api` (sessions, OpenID checks, the API called in-process); the daemon puts
   its Gate outermost and hands its agent directory to the API, the requests and the approval runner (`Agents` port).
+- `stroma-channels` (layer 4) knows `stroma-actions` (catalog, Executor, Access), `stroma-store` (its tables) and
+  `stroma-api` (sessions); the daemon gives it the model as the Access port and the inbox's events (an observer of the
+  inbound handler of `stroma-matrix`). See `channels.md`.
 - `stroma-cli` is on top: `stroma authz compare` reads the daemon's configuration.
 
 Checked by `ci/check-deps.py` (from `cargo metadata`) on every push. A new crate adds itself to

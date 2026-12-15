@@ -356,8 +356,21 @@ async fn serve(config: Config) -> std::io::Result<()> {
         }
     }
     let approval_flow_names: Vec<String> = approval_flows.names().cloned().collect();
+    // Channels (stroma-20): the connector's accounts, the trunk built here, run after the assembly.
+    let (channels, channel_events) = match build_channels(&config, &store, &authz, &kinds) {
+        Ok(Some((ch, tx, rx))) => (
+            Some(wiring::ChannelsWiring {
+                channels: ch,
+                events: tx,
+            }),
+            Some(rx),
+        ),
+        Ok(None) => (None, None),
+        Err(e) => return Err(std::io::Error::other(e)),
+    };
     let me_user = UserId::parse(&config.matrix.sender_user_id()).map_err(std::io::Error::other)?;
     let components = wiring::Components {
+        channels: channels.clone(),
         instance: Some(wiring::InstanceWiring {
             settings: Some(settings.clone()),
             owners: owners.clone(),
@@ -378,7 +391,7 @@ async fn serve(config: Config) -> std::io::Result<()> {
             allowed_origins: config.mcp.allowed_origins.clone(),
         }),
         store: store.clone(),
-        feed: store,
+        feed: store.clone(),
         kinds: kinds.clone(),
         matrix,
         state: Arc::new(PgMatrixState::new(db.clone())),
@@ -456,6 +469,18 @@ async fn serve(config: Config) -> std::io::Result<()> {
         }
         _ => None,
     };
+    let channels_task = match (channels, channel_events) {
+        (Some(cw), Some(rx)) => {
+            tracing::info!(accounts = %cw.channels.accounts.keys().cloned().collect::<Vec<_>>().join(","), "channels: the connector runs");
+            let feed: Arc<dyn stroma_graph::ports::store::ChangeFeed> = store.clone();
+            Some(tokio::spawn(stroma_channels::connector::run(
+                cw.channels.clone(),
+                rx,
+                feed,
+            )))
+        }
+        _ => None,
+    };
     let wake = Arc::new(Notify::new());
     let reconcile_every = Duration::from_secs(config.graph.reconcile_interval_secs);
     let approval_every = Duration::from_secs(config.approval.tick_secs);
@@ -500,6 +525,7 @@ async fn serve(config: Config) -> std::io::Result<()> {
         .chain(device_task)
         .chain(remote_task)
         .chain(setup_task)
+        .chain(channels_task)
     {
         t.abort();
     }
@@ -511,6 +537,97 @@ async fn serve(config: Config) -> std::io::Result<()> {
     }
     tracing::info!("stopped");
     Ok(())
+}
+
+type ChannelsBuilt = (
+    Arc<stroma_channels::Channels>,
+    tokio::sync::mpsc::Sender<serde_json::Value>,
+    tokio::sync::mpsc::Receiver<serde_json::Value>,
+);
+
+/// The trunk of channels, when accounts are configured.
+fn build_channels(
+    config: &Config,
+    store: &Arc<PgStore>,
+    authz: &Arc<stroma_authz::Authz>,
+    kinds: &Arc<stroma_daemon::instance::SwitchKinds>,
+) -> Result<Option<ChannelsBuilt>, String> {
+    let c = &config.channels;
+    if !c.enabled {
+        return Ok(None);
+    }
+    let public_url = config
+        .api
+        .public_url
+        .clone()
+        .ok_or("channels need api.public_url")?;
+    let key = c
+        .secrets_key
+        .as_ref()
+        .map(|k| stroma_channels::seal::Sealer::from_hex(k.expose()))
+        .or_else(|| {
+            config.capabilities.secrets_key.as_ref().map(|k| stroma_channels::seal::Sealer::derived(k.expose(), "channels"))
+        })
+        .ok_or("channels need a key for the sessions they keep: [channels] secrets_key_file, or [capabilities] secrets_key_file")?
+        .map_err(|e| e.to_string())?;
+    let stroma = UserId::parse(&config.matrix.sender_user_id()).map_err(|e| e.to_string())?;
+    let cfg = stroma_channels::ChannelsConfig {
+        public_url: public_url.clone(),
+        stroma,
+        guest_prefix: config.matrix.user_prefix.clone(),
+        server_name: config.matrix.server_name.clone(),
+        agent: c.agent.clone(),
+        node_agent: config.agents.node_agent.clone(),
+        agent_name: c.agent_name.clone(),
+        agent_commands: c.agent_commands.clone(),
+        prefix: c.prefix.clone(),
+        language: stroma_channels::commands::Lang::parse(&c.language),
+        private_kind: c.private_kind.clone(),
+        link_page: c.link_page.clone(),
+        connect_page: c.connect_page.clone(),
+        unlinked: if c.refuse_unlinked {
+            stroma_channels::Unlinked::Refuse
+        } else {
+            stroma_channels::Unlinked::Guest
+        },
+        manager_roles: c.manager_roles.clone(),
+        manage_permission: c.manage_permission.clone(),
+        guest_role: c.guest_role.clone(),
+    };
+    let mas = match &config.mcp.mas {
+        Some(m) => Some(stroma_channels::matrix::Mas::new(
+            &m.issuer,
+            m.internal_url.clone(),
+            &m.client_id,
+            m.client_secret.expose(),
+        )?),
+        None => {
+            tracing::warn!(
+                "channels: no [mcp.mas]: people cannot link their outside accounts (no sign-in)"
+            );
+            None
+        }
+    };
+    let hs = stroma_channels::matrix::Hs::new(
+        &config.matrix.homeserver_url,
+        config.matrix.as_token.expose(),
+    )?;
+    let accounts = c.accounts(&public_url)?;
+    let pg: PgStore = (**store).clone();
+    let ch = Arc::new(stroma_channels::Channels::new(
+        cfg,
+        accounts,
+        Arc::new(stroma_channels::PgChannelStore::new(pg.clone())),
+        store.clone(),
+        kinds.clone(),
+        authz.clone(),
+        Arc::new(stroma_channels::PgGraphQueries::new(pg)),
+        hs,
+        mas,
+        Arc::new(key),
+    ));
+    let (tx, rx) = tokio::sync::mpsc::channel(4096);
+    Ok(Some((ch, tx, rx)))
 }
 
 async fn shutdown_signal() {

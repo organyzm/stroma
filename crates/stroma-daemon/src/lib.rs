@@ -2,6 +2,7 @@
 //! Stroma daemon: reads the configuration, chooses the implementations of
 //! every port (`wiring`), starts the background workers and serves HTTP.
 
+pub mod channels;
 pub mod config;
 pub mod flows;
 pub mod health;

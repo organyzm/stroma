@@ -663,6 +663,45 @@ before any code. Each line: what changed, why, and where it is decided.
   refused, and only the agent of the node granted on (a node below has its own). The match ignores ASCII case
   (Organyzm writes the key in lower case). Default taken: a-trancher D249.
 
+## stroma-20 (channels: Discord, Signal, a fake one)
+
+- **The connector is a worker of the daemon**, not a process of its own (the brief: "a connector process"): it needs the
+  write path, the application service's namespace (guests), the vault and the inbox's events, all in the daemon; an
+  adapter's own transport (signal-cli) stays a separate process. Splitting it out later changes no table nor action
+  (a-trancher D257).
+- **Discord without serenity**: a small client of its own (REST with reqwest, the gateway with tokio-tungstenite on the
+  rustls/ring of the rest of Stroma): serenity would bring a second HTTP and TLS stack; the translation is unit-tested,
+  the real service only by the DISCORD-REAL series once a test bot is given (not run: no token) (D258).
+- **"channel" is an account of the configuration** (`[[channels.accounts]] id`) in every action; an **identity holds for
+  a service** (`platform`): linked through one Discord bot, linked for every bot of Discord on this Stroma (D259).
+- **Guests** are accounts of Stroma's namespace (`@<user_prefix>ch_<platform>_<id>`), their role given by the person who
+  connected the place (`role.grant` as her, after `channel.admit`); a guest's call of the agent is neutralized in the text
+  (a word joiner after the `@`), so an agent that reads text (Organyzm's Glia) is not called (D260).
+- **A linked person who is not a member** asks for access (`access.request`, permission `view`) and writes as a guest
+  meanwhile (D261). **`identity.unbind`** is the person's own only (an owner's way is not built, D262).
+- **`channel.create_place` links at once** (one call, one journal entry: made and linked), rather than a second call of
+  `channel.link` (D263).
+- **Attachments travel as links** (the outside file's address in the text; a Matrix file is announced by its name), not
+  through the media repository yet (D264).
+- **An archived node ends its links**; a place the connector made is kept read-only in an "Archives" category of its
+  host, another one is left (D265). No history import; leaving a place takes no role away (defaults of the brief).
+- **Signal**: refusing an entry uses `updateGroup removeMember`; signal-cli's exact JSON-RPC names are unit-tested against
+  a fake signal-cli, not the real one (no number: oz-stroma-25 part B) (D266).
+- **The bench**: two fake accounts in the daemon (`fake`, `fakehost`), their routes behind a token; the bench's model gets a
+  kind `vault` (encrypted, never hydrated) for K3; Eve plays the agent (`[channels] agent`); MAS's static client gets the
+  redirect URI of channels.
+- **DISCORD-REAL** (complement, 2026-12-15, test bot « Organyzm (test) » in the server Reskif Studio, shared with other
+  uses): the account gets `category` (a shared server: made, moved, archived and heard only in one category; archives
+  stay there instead of "Archives"), `slash_commands` (`guilds`: no global command) and, for tests only,
+  `test_person_prefix`; an account's `hosts` attach a server the operator installed the bot in **without an
+  installation's proof** (`channel.attach_host` without `proof`, still the right to manage): the bench's way while no
+  client secret is given, and a real one for an operator who installs by hand. Found by the real server: archiving
+  replaced the everyone role's overwrite (a private channel became visible to all) and left the members' own overwrites
+  able to send: now every overwrite loses "send" and keeps its view; the connector's webhook is the one named "Stroma"
+  (another webhook of the same application, e.g. a test's, is not its own). Not proven for real: a linked person (no
+  second Discord account, no client secret: R6 calls the agent's rendering, not a linked person's call) and the OAuth
+  installation.
+
 ## oz-stroma-25 (one term: capability)
 
 - **`capability.enable`, `capability.disable`, `capability.copy` are the names again** (Julien, 2026-12-15: "Capability

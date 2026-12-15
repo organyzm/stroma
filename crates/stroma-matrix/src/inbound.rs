@@ -50,6 +50,12 @@ pub trait MatrixTriggers: Send + Sync + fmt::Debug {
     async fn structure_changed(&self, node: &stroma_graph::NodeKey) -> bool;
 }
 
+/// Something else that reads the events of Stroma's inbox once they are handled (stroma-20: the
+/// connector of channels, for the rooms of linked nodes). Must not block: it queues them.
+pub trait Observer: Send + Sync + fmt::Debug {
+    fn seen(&self, ev: &Value);
+}
+
 /// Handles inbound events.
 #[derive(Debug, Clone)]
 pub struct Inbound {
@@ -57,6 +63,7 @@ pub struct Inbound {
     pipeline: Arc<Pipeline>,
     secure: Option<Arc<dyn SecureRooms>>,
     triggers: Option<Arc<dyn MatrixTriggers>>,
+    observer: Option<Arc<dyn Observer>>,
 }
 
 /// The Stroma key of a structured message (`EVENT_NS.request.v1`, `.approval.v1`…), if any.
@@ -79,6 +86,20 @@ impl Inbound {
             pipeline,
             secure: None,
             triggers: None,
+            observer: None,
+        }
+    }
+
+    /// The events, once handled, are also given to an observer.
+    pub fn with_observer(mut self, observer: Arc<dyn Observer>) -> Self {
+        self.observer = Some(observer);
+        self
+    }
+
+    /// Gives a handled event to the observer, if any.
+    pub fn observe(&self, ev: &Value) {
+        if let Some(o) = &self.observer {
+            o.seen(ev);
         }
     }
 

@@ -41,6 +41,8 @@ gen PASSWORD_CORE "$(openssl rand -base64 24 | tr -dc 'A-Za-z0-9' | cut -c1-20)"
 gen STROMA_MCP_MAS_SECRET "$(openssl rand -hex 32)"
 # stroma-13: the seed of Stroma's transfer key (Ed25519: signs its packages and receipts).
 gen STROMA_TRANSFER_KEY "$(openssl rand -hex 32)"
+# The routes of the fake channels (stroma-20, CHANNELS series): only the series drives them.
+gen STROMA_CHANNELS_FAKE_TOKEN "$(openssl rand -hex 24)"
 for a in $ACCOUNTS; do
   u=${a%%:*}; gen "PASSWORD_${u^^}" "$(openssl rand -base64 24 | tr -dc 'A-Za-z0-9' | cut -c1-20)"
 done
@@ -101,6 +103,7 @@ secret_file capability_echo_oauth "$CAPABILITY_ECHO_OAUTH"
 secret_file capability_tickets_signing "$CAPABILITY_TICKETS_SIGNING"
 secret_file mcp_mas_secret "$STROMA_MCP_MAS_SECRET"
 secret_file transfer_key "$STROMA_TRANSFER_KEY"
+secret_file channels_fake_token "$STROMA_CHANNELS_FAKE_TOKEN"
 # The capabilities' own copies (their containers run as root, read-only mounts).
 install -d -m 700 "$RUN/capabilities" "$RUN/capabilities/mail" "$RUN/capabilities/echo" "$RUN/capabilities/tickets" \
   "$H/data/capability-send-email" "$H/data/capability-tickets"
@@ -171,6 +174,34 @@ if [ -f "$B/config/stroma.patch.toml" ]; then
   $R "$B/config/stroma.patch.toml" "$RUN/stroma/stroma.patch.toml" 600 0 0
   python3 "$B/scripts/toml_patch.py" "$RUN/stroma/stroma.toml" "$RUN/stroma/stroma.patch.toml"
   rm -f "$RUN/stroma/stroma.patch.toml"
+fi
+# DISCORD-REAL (stroma-20): a real Discord bot in a real test server, only while the operator's file is here
+# (<home>/discord.env: APP_ID, BOT_TOKEN, GUILD_ID, CLIENT_SECRET optional), sent by bench/run.sh --deploy --series discord
+# from STROMA_BENCH_DISCORD_ENV and removed by any other deployment. Its account is confined to the category
+# "stroma-test" of that server (a shared one), declares its commands there only, and the server is an operator's host.
+rm -f "$RUN/stroma/discord_bot_token" "$RUN/stroma/discord_client_secret"
+if [ -s "$H/discord.env" ]; then
+  denv() { sed -n "s/^$1=//p" "$H/discord.env" | head -1 | tr -d '\r\n "'"'"; }
+  DAPP=$(denv APP_ID | tr -dc '0-9'); DGUILD=$(denv GUILD_ID | tr -dc '0-9')
+  secret_file discord_bot_token "$(denv BOT_TOKEN)"
+  DSECRET=; if [ -n "$(denv CLIENT_SECRET)" ]; then secret_file discord_client_secret "$(denv CLIENT_SECRET)"
+    DSECRET='client_secret_file = "/config/discord_client_secret"'; fi
+  cat >> "$RUN/stroma/stroma.toml" <<EOF
+
+# DISCORD-REAL (written by scripts/install.sh from <home>/discord.env)
+[[channels.accounts]]
+id = "discord"
+adapter = "discord"
+name = "Discord"
+app_id = "$DAPP"
+bot_token_file = "/config/discord_bot_token"
+$DSECRET
+hosts = ["$DGUILD"]
+category = "stroma-test"
+slash_commands = "guilds"
+test_person_prefix = "[stroma-test] "
+EOF
+  echo "DISCORD-REAL: the test bot's account is configured (confined to the category stroma-test)"
 fi
 # The bench's model and test flow (APPROVAL series); an overlay's config/model.yaml takes its place.
 install -m 640 -o 0 -g 10001 "$B/config/model.yaml" "$RUN/stroma/model.yaml"
