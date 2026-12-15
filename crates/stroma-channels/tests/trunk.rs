@@ -1,0 +1,699 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! The trunk of channels with the fake adapter, over the graph in memory: links, identities, entries,
+//! hosts and private places, commands; nothing assumes a local account.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Arc, Mutex};
+
+use async_trait::async_trait;
+use serde_json::{Value, json};
+use stroma_actions::{
+    Access, AccessError, Audience, CallError, CallOutcome, CallRequest, Catalog, ExecutorRef,
+    Explanation, PermitAll, Pipeline,
+};
+use stroma_channels::adapters::fake::FakeAdapter;
+use stroma_channels::caps::{Caps, Host};
+use stroma_channels::commands::Lang;
+use stroma_channels::matrix::{Hs, hash};
+use stroma_channels::model::{ExtUser, Inbound};
+use stroma_channels::ports::NoQueries;
+use stroma_channels::seal::{Sealer, Session};
+use stroma_channels::store::{ChannelStore, MemChannelStore, Pending, Token};
+use stroma_channels::{Account, ChannelExecutor, Channels, ChannelsConfig, Unlinked, connector};
+use stroma_graph::mem::MemStore;
+use stroma_graph::ports::kinds::StaticKinds;
+use stroma_graph::{Actor, NodeKey, UserId};
+
+const KINDS: &str = r#"
+name: t
+version: 1
+kinds:
+  organization: {label: Org, room: space, hydrate: never, root: true, children: [team, vault], encrypted: false}
+  team: {label: Team, room: space, hydrate: never, children: [team], encrypted: false}
+  vault: {label: Vault, room: room, hydrate: never, children: [], encrypted: true}
+"#;
+
+/// Who is in each node's room (the model's job, set by the test).
+#[derive(Debug, Default)]
+struct Rooms(Mutex<BTreeMap<NodeKey, BTreeSet<UserId>>>);
+
+#[async_trait]
+impl Access for Rooms {
+    async fn visible(
+        &self,
+        _user: &UserId,
+        nodes: &[NodeKey],
+    ) -> Result<BTreeSet<NodeKey>, AccessError> {
+        Ok(nodes.iter().cloned().collect())
+    }
+    async fn audience(&self, node: &NodeKey) -> Result<Audience, AccessError> {
+        Ok(Audience {
+            members: self
+                .0
+                .lock()
+                .unwrap()
+                .get(node)
+                .cloned()
+                .unwrap_or_default(),
+            ..Audience::default()
+        })
+    }
+    async fn explain(
+        &self,
+        user: &UserId,
+        _permission: &str,
+        node: &NodeKey,
+    ) -> Result<Explanation, AccessError> {
+        let allowed = self
+            .0
+            .lock()
+            .unwrap()
+            .get(node)
+            .is_some_and(|m| m.contains(user));
+        Ok(Explanation {
+            allowed,
+            reason: String::new(),
+            path: Vec::new(),
+        })
+    }
+}
+
+struct World {
+    p: Arc<Pipeline>,
+    ch: Arc<Channels>,
+    store: MemChannelStore,
+    fake: Arc<FakeAdapter>,
+    rooms: Arc<Rooms>,
+}
+
+fn alice() -> UserId {
+    UserId::parse("@alice:acme.example").unwrap()
+}
+
+/// A person of another homeserver: nothing assumes a local account.
+fn bob() -> UserId {
+    UserId::parse("@bob:other.example").unwrap()
+}
+
+fn world(caps: Caps) -> World {
+    let graph = MemStore::new();
+    let kinds = Arc::new(StaticKinds::from_yaml(KINDS).unwrap());
+    let store = MemChannelStore::default();
+    let rooms = Arc::new(Rooms::default());
+    let fake = Arc::new(FakeAdapter::new(
+        "fake",
+        "Fake",
+        "https://stroma.acme.example",
+        caps,
+    ));
+    let cfg = ChannelsConfig {
+        public_url: "https://stroma.acme.example".into(),
+        stroma: UserId::parse("@stroma:acme.example").unwrap(),
+        guest_prefix: "stroma_".into(),
+        server_name: "acme.example".into(),
+        agent: None,
+        node_agent: Some("@glia-{key}:agents.example".into()),
+        agent_name: "agent".into(),
+        agent_commands: vec![],
+        prefix: "!".into(),
+        language: Lang::En,
+        private_kind: None,
+        link_page: None,
+        connect_page: None,
+        unlinked: Unlinked::Guest,
+        manager_roles: vec!["owner".into()],
+        manage_permission: "manage".into(),
+        guest_role: "guest".into(),
+    };
+    let ch = Arc::new(Channels::new(
+        cfg,
+        vec![Account {
+            id: "fake".into(),
+            adapter: fake.clone(),
+            fake: Some((fake.clone(), "tok".into())),
+            hosts: vec!["OP-HOST".into()],
+        }],
+        Arc::new(store.clone()),
+        Arc::new(graph.clone()),
+        kinds.clone(),
+        rooms.clone(),
+        Arc::new(NoQueries),
+        // Nobody listens there: writing into Matrix fails at once (not under test here).
+        Hs::new("http://127.0.0.1:9", "as").unwrap(),
+        None,
+        Arc::new(Sealer::from_hex(&"cd".repeat(32)).unwrap()),
+    ));
+    let catalog = Catalog::builtin().unwrap();
+    stroma_channels::register(&catalog).unwrap();
+    let p = Arc::new(
+        Pipeline::builder(catalog, Arc::new(graph), kinds)
+            .authorizer(Arc::new(PermitAll))
+            .executor(
+                ExecutorRef(stroma_channels::EXECUTOR.into()),
+                Arc::new(ChannelExecutor::new(ch.clone())),
+            )
+            .build()
+            .unwrap(),
+    );
+    ch.set_pipeline(&p);
+    World {
+        p,
+        ch,
+        store,
+        fake,
+        rooms,
+    }
+}
+
+async fn call(w: &World, who: &UserId, action: &str, input: Value) -> Result<Value, CallError> {
+    match w
+        .p
+        .call(CallRequest {
+            actor: Actor::person(who.clone()),
+            action: action.into(),
+            input,
+        })
+        .await
+    {
+        Ok(CallOutcome::Done { output, node, .. }) => {
+            Ok(json!({ "output": output, "node": node.map(|n| n.to_string()) }))
+        }
+        Ok(CallOutcome::Held { reason, .. }) => Ok(json!({ "held": reason })),
+        Err(f) => Err(f.error),
+    }
+}
+
+async fn node(w: &World, name: &str, kind: &str, parent: Option<&str>) -> (String, NodeKey) {
+    let mut input = json!({ "name": name, "kind": kind });
+    if let Some(p) = parent {
+        input["parent"] = json!(p);
+    }
+    let v = call(w, &alice(), "space.create", input).await.unwrap();
+    let id = v["node"].as_str().unwrap().to_owned();
+    let key = NodeKey::parse(id.split('~').next_back().unwrap()).unwrap();
+    (id, key)
+}
+
+async fn settle() {
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+}
+
+#[tokio::test]
+async fn a_place_links_once_and_never_to_an_encrypted_node() {
+    let w = world(Caps::default());
+    let (org, _) = node(&w, "Acme", "organization", None).await;
+    let (team, team_key) = node(&w, "Design", "team", Some(&org)).await;
+    let out = call(
+        &w,
+        &alice(),
+        "channel.link",
+        json!({ "node": team, "channel": "fake", "place": "p1", "place_name": "#design" }),
+    )
+    .await
+    .unwrap();
+    assert!(out["output"]["link"].as_str().unwrap().starts_with("chl_"));
+    let link = w.store.live_link_at("fake", "p1").await.unwrap().unwrap();
+    assert_eq!((link.node, link.created_by.clone()), (team_key, alice()));
+    // Once only.
+    assert!(matches!(
+        call(
+            &w,
+            &alice(),
+            "channel.link",
+            json!({ "node": team, "channel": "fake", "place": "p1" })
+        )
+        .await,
+        Err(CallError::InvalidInput(_))
+    ));
+    // Never a node of an encrypted kind.
+    let (vault, _) = node(&w, "Vault", "vault", Some(&org)).await;
+    let refused = call(
+        &w,
+        &alice(),
+        "channel.link",
+        json!({ "node": vault, "channel": "fake", "place": "p2" }),
+    )
+    .await;
+    assert!(
+        matches!(&refused, Err(CallError::InvalidInput(m)) if m.contains("encrypted")),
+        "{refused:?}"
+    );
+    // An unknown channel.
+    assert!(
+        call(
+            &w,
+            &alice(),
+            "channel.link",
+            json!({ "node": team, "channel": "irc", "place": "p3" })
+        )
+        .await
+        .is_err()
+    );
+    // Both sides told: the place hears it (Matrix is not reachable here).
+    settle().await;
+    assert!(w.fake.ops(0).iter().any(|o| o["op"] == "send"
+        && o["place"] == "p1"
+        && o["text"].as_str().unwrap().contains("Design")));
+    assert!(w.fake.ops(0).iter().any(|o| o["op"] == "describe"));
+    // Unlink: told, left, nothing linked any more.
+    let since = w.fake.ops(0).len() as u64;
+    call(&w, &alice(), "channel.unlink", json!({ "node": team }))
+        .await
+        .unwrap();
+    settle().await;
+    assert!(w.store.live_link_at("fake", "p1").await.unwrap().is_none());
+    let ops = w.fake.ops(since);
+    assert!(
+        ops.iter().any(|o| o["op"] == "leave" && o["place"] == "p1"),
+        "{ops:?}"
+    );
+}
+
+async fn pending(w: &World, user: &UserId, ext: &str) -> String {
+    let id = format!("clp_{}", "0".repeat(31) + &ext.len().to_string());
+    let s = Session {
+        access_token: "mat_x".into(),
+        refresh_token: None,
+        device_id: "DEV1".into(),
+        expires_at_ms: 0,
+    };
+    let sealed = w.ch.sealer.seal(&s, &id).unwrap();
+    w.store
+        .pending_put(&Pending {
+            id: id.clone(),
+            platform: "fake".into(),
+            external_id: ext.into(),
+            name: "Bob".into(),
+            user: user.clone(),
+            device_id: "DEV1".into(),
+            session: sealed,
+            expires_at_ms: i64::MAX,
+        })
+        .await
+        .unwrap();
+    id
+}
+
+#[tokio::test]
+async fn an_identity_binds_only_its_own_sign_in_and_unbinds() {
+    let w = world(Caps::default());
+    let pid = pending(&w, &bob(), "u-bob").await;
+    // Someone else cannot use Bob's sign-in.
+    assert!(
+        call(
+            &w,
+            &alice(),
+            "identity.bind",
+            json!({ "channel": "fake", "external_id": "u-bob", "pending": pid })
+        )
+        .await
+        .is_err()
+    );
+    let out = call(
+        &w,
+        &bob(),
+        "identity.bind",
+        json!({ "channel": "fake", "external_id": "u-bob", "pending": pid }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(out["output"]["user"], "@bob:other.example");
+    let (i, sealed) = w.store.identity("fake", "u-bob").await.unwrap().unwrap();
+    assert_eq!((i.user.clone(), i.device_id.as_str()), (bob(), "DEV1"));
+    // Sealed for its own row now.
+    assert_eq!(
+        w.ch.sealer.open(&sealed, &i.row()).unwrap().access_token,
+        "mat_x"
+    );
+    assert!(w.store.pending(&pid).await.unwrap().is_none());
+    // The journal never shows the session.
+    assert!(!format!("{:?}", w.store.journal_entries()).contains("mat_x"));
+    settle().await;
+    assert!(
+        w.fake
+            .ops(0)
+            .iter()
+            .any(|o| o["op"] == "direct" && o["user"] == "u-bob")
+    );
+    // Unbind: only one's own.
+    assert!(
+        call(
+            &w,
+            &alice(),
+            "identity.unbind",
+            json!({ "channel": "fake" })
+        )
+        .await
+        .is_err()
+    );
+    call(&w, &bob(), "identity.unbind", json!({ "channel": "fake" }))
+        .await
+        .unwrap();
+    assert!(w.store.identity("fake", "u-bob").await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn entries_member_request_or_guest_by_whoever_linked_the_place() {
+    let w = world(Caps::default());
+    let (org, _) = node(&w, "Acme", "organization", None).await;
+    let (team, key) = node(&w, "Design", "team", Some(&org)).await;
+    call(
+        &w,
+        &alice(),
+        "channel.link",
+        json!({ "node": team, "channel": "fake", "place": "p1" }),
+    )
+    .await
+    .unwrap();
+    let link = w.store.live_link_at("fake", "p1").await.unwrap().unwrap();
+    let pid = pending(&w, &bob(), "u-bob").await;
+    call(
+        &w,
+        &bob(),
+        "identity.bind",
+        json!({ "channel": "fake", "external_id": "u-bob", "pending": pid }),
+    )
+    .await
+    .unwrap();
+    let admit = |ext: &str| json!({ "link": link.id, "external_id": ext });
+    // Bound, not a member: a request.
+    assert_eq!(
+        call(&w, &alice(), "channel.admit", admit("u-bob"))
+            .await
+            .unwrap()["output"]["decision"],
+        "request"
+    );
+    // Bound and a member: herself.
+    w.rooms
+        .0
+        .lock()
+        .unwrap()
+        .entry(key.clone())
+        .or_default()
+        .insert(bob());
+    assert_eq!(
+        call(&w, &alice(), "channel.admit", admit("u-bob"))
+            .await
+            .unwrap()["output"]["decision"],
+        "member"
+    );
+    // Not bound: a guest of Stroma's namespace on the configured server.
+    let g = call(&w, &alice(), "channel.admit", admit("U X/9"))
+        .await
+        .unwrap();
+    assert_eq!(g["output"]["decision"], "guest");
+    assert_eq!(g["output"]["user"], "@stroma_ch_fake_u_x_9:acme.example");
+    assert!(
+        w.ch.is_guest("@stroma_ch_fake_u_x_9:acme.example")
+            && !w.ch.is_guest("@stroma_ch_fake_x:other.example")
+    );
+    // Only on the authority of who linked the place.
+    assert!(
+        call(&w, &bob(), "channel.admit", admit("u-x"))
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
+async fn a_place_made_in_the_host_is_private_and_follows_the_members() {
+    let caps = Caps {
+        create_place: true,
+        host: Host::Required,
+        place_acl: true,
+        oauth_identity: true,
+        ..Caps::default()
+    };
+    let w = world(caps);
+    let (org, org_key) = node(&w, "Acme", "organization", None).await;
+    let (team, _) = node(&w, "Design", "team", Some(&org)).await;
+    let (sub, sub_key) = node(&w, "Logo", "team", Some(&team)).await;
+    // No host attached: refused.
+    assert!(
+        call(
+            &w,
+            &alice(),
+            "channel.create_place",
+            json!({ "node": sub, "channel": "fake" })
+        )
+        .await
+        .is_err()
+    );
+    // A host needs the installation's proof, for this person and this host.
+    let forged = call(
+        &w,
+        &alice(),
+        "channel.attach_host",
+        json!({ "node": org, "channel": "fake", "host": "H1", "proof": "nope-nope" }),
+    )
+    .await;
+    assert!(forged.is_err());
+    // A host the operator installed the connector in (configuration): no proof (the right to manage is the
+    // Authorizer's, permissive here; the bench's DISCORD-REAL R2 refuses Bob).
+    assert!(
+        call(
+            &w,
+            &alice(),
+            "channel.attach_host",
+            json!({ "node": org, "channel": "fake", "host": "H9" })
+        )
+        .await
+        .is_err(),
+        "another host still needs its proof"
+    );
+    call(
+        &w,
+        &alice(),
+        "channel.attach_host",
+        json!({ "node": org, "channel": "fake", "host": "OP-HOST" }),
+    )
+    .await
+    .unwrap();
+    call(
+        &w,
+        &alice(),
+        "channel.detach_host",
+        json!({ "node": org, "channel": "fake", "host": "OP-HOST" }),
+    )
+    .await
+    .unwrap();
+    let proof = "cht_proof_for_alice";
+    w.store
+        .token_put(
+            &hash(proof),
+            &Token {
+                kind: "host".into(),
+                channel: "fake".into(),
+                data: json!({ "host": "H1", "user": alice().as_str() }),
+                expires_at_ms: i64::MAX,
+                used: false,
+            },
+        )
+        .await
+        .unwrap();
+    assert!(
+        call(
+            &w,
+            &bob(),
+            "channel.attach_host",
+            json!({ "node": org, "channel": "fake", "host": "H1", "proof": proof })
+        )
+        .await
+        .is_err()
+    );
+    call(
+        &w,
+        &alice(),
+        "channel.attach_host",
+        json!({ "node": org, "channel": "fake", "host": "H1", "proof": proof }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(w.store.hosts("fake").await.unwrap()[0].node, org_key);
+    // Bob is linked and a member of Logo: he sees the place; Alice is not linked.
+    let pid = pending(&w, &bob(), "u-bob").await;
+    call(
+        &w,
+        &bob(),
+        "identity.bind",
+        json!({ "channel": "fake", "external_id": "u-bob", "pending": pid }),
+    )
+    .await
+    .unwrap();
+    w.rooms
+        .0
+        .lock()
+        .unwrap()
+        .entry(sub_key.clone())
+        .or_default()
+        .extend([alice(), bob()]);
+    let made = call(
+        &w,
+        &alice(),
+        "channel.create_place",
+        json!({ "node": sub, "channel": "fake" }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(made["output"]["private"], true);
+    // In the host, in the group of the first level under the organisation.
+    assert_eq!(
+        (
+            made["output"]["host"].as_str(),
+            made["output"]["group"].as_str()
+        ),
+        (Some("H1"), Some("Design"))
+    );
+    settle().await;
+    let place = made["output"]["place"].as_str().unwrap().to_owned();
+    let acl = |w: &World| {
+        w.fake
+            .ops(0)
+            .into_iter()
+            .rev()
+            .find(|o| o["op"] == "acl" && o["place"] == place.as_str())
+    };
+    assert_eq!(acl(&w).unwrap()["allowed"], json!(["u-bob"]));
+    // Bob leaves the room (role revoked): the place closes to him.
+    w.rooms
+        .0
+        .lock()
+        .unwrap()
+        .get_mut(&sub_key)
+        .unwrap()
+        .remove(&bob());
+    let link = w.store.live_link_at("fake", &place).await.unwrap().unwrap();
+    connector::sync_acl(&w.ch, &link).await;
+    assert_eq!(acl(&w).unwrap()["allowed"], json!([]));
+}
+
+#[tokio::test]
+async fn the_connector_copies_nothing_until_a_linked_member_connects() {
+    let w = world(Caps::default());
+    let anna = ExtUser {
+        id: "u-anna".into(),
+        name: "Anna".into(),
+        avatar: None,
+    };
+    // A message in a place nobody linked: nothing at all.
+    connector::inbound(
+        &w.ch,
+        "fake",
+        Inbound::Message {
+            place: Some("p9".into()),
+            id: "m1".into(),
+            author: anna.clone(),
+            text: "hello".into(),
+            mentions: vec![],
+            reply_to: None,
+            attachments: vec![],
+        },
+    )
+    .await
+    .unwrap();
+    assert!(w.fake.ops(0).is_empty());
+    // !connect by someone not linked: link first.
+    connector::inbound(
+        &w.ch,
+        "fake",
+        Inbound::Message {
+            place: Some("p9".into()),
+            id: "m2".into(),
+            author: anna.clone(),
+            text: "!relier".into(),
+            mentions: vec![],
+            reply_to: None,
+            attachments: vec![],
+        },
+    )
+    .await
+    .unwrap();
+    let ops = w.fake.ops(0);
+    assert!(
+        ops.iter()
+            .any(|o| o["op"] == "send" && o["text"].as_str().unwrap().contains("Liez d'abord")),
+        "{ops:?}"
+    );
+    // Linked: the choice comes privately, a one-time link.
+    let pid = pending(&w, &bob(), "u-anna").await;
+    call(
+        &w,
+        &bob(),
+        "identity.bind",
+        json!({ "channel": "fake", "external_id": "u-anna", "pending": pid }),
+    )
+    .await
+    .unwrap();
+    let since = w.fake.ops(0).len() as u64 + 1;
+    connector::inbound(
+        &w.ch,
+        "fake",
+        Inbound::Message {
+            place: Some("p9".into()),
+            id: "m3".into(),
+            author: anna.clone(),
+            text: "!connect".into(),
+            mentions: vec![],
+            reply_to: None,
+            attachments: vec![],
+        },
+    )
+    .await
+    .unwrap();
+    let ops = w.fake.ops(since);
+    let dm = ops
+        .iter()
+        .find(|o| o["op"] == "direct")
+        .expect("a private message");
+    assert!(
+        dm["text"]
+            .as_str()
+            .unwrap()
+            .contains("https://stroma.acme.example/_stroma/channels/connect/cht_")
+    );
+    assert!(ops.iter().any(|o| o["op"] == "send" && o["place"] == "p9"));
+    // `link` in private when already linked: said so, no new link.
+    connector::inbound(
+        &w.ch,
+        "fake",
+        Inbound::Message {
+            place: None,
+            id: "m4".into(),
+            author: anna,
+            text: "lier".into(),
+            mentions: vec![],
+            reply_to: None,
+            attachments: vec![],
+        },
+    )
+    .await
+    .unwrap();
+    assert!(
+        w.fake.ops(0).last().unwrap()["text"]
+            .as_str()
+            .unwrap()
+            .contains("déjà lié")
+    );
+}
+
+#[tokio::test]
+async fn the_agent_of_a_node_is_named_by_the_configuration() {
+    let w = world(Caps::default());
+    let k = NodeKey::parse("k3x9a2").unwrap();
+    assert_eq!(
+        w.ch.agent_of(&k).unwrap().as_str(),
+        "@glia-k3x9a2:agents.example"
+    );
+    assert_eq!(
+        w.ch.page("/_stroma/channels/link", None, "t"),
+        "https://stroma.acme.example/_stroma/channels/link/t"
+    );
+    assert_eq!(
+        w.ch.page(
+            "/x",
+            Some(&"https://app.example/link/{token}".to_owned()),
+            "t"
+        ),
+        "https://app.example/link/t"
+    );
+}

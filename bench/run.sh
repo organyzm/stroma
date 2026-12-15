@@ -19,6 +19,9 @@
 #                members here, space.join, proposals, entries, kinds that stay put, oz-stroma-02; model = series/model.py,
 #                the tests of the bench's model (bench/config/model.tests.yaml) played on the live daemon, Postgres and
 #                OpenFGA, oz-stroma-03: only where that file exists, where `all` includes it)
+#   --series discord  series/discord_real.py, DISCORD-REAL (stroma-20): a real Discord test bot in a real server; with
+#                --deploy sends STROMA_BENCH_DISCORD_ENV (default ~/.config/stroma-test/discord.env: APP_ID, BOT_TOKEN,
+#                GUILD_ID, CLIENT_SECRET optional; never committed) to the server, skipped without it, never in `all`
 #   --series <name>  any other name: a developer's series brought by the overlay (series/<name>.py), e.g. Organyzm's caps
 #   --overlay <dir>  (or STROMA_BENCH_OVERLAY) with --deploy: a developer's bench files laid over the deployed copy of
 #                bench/ (e.g. config/model.yaml, config/model.tests.yaml, config/stroma.patch.toml): the bench then runs
@@ -38,10 +41,10 @@ while [ $# -gt 0 ]; do
     --conf) shift; CONF=${1:-} ;;
     --deploy) DEPLOY=1 ;; --reset) RESET=1 ;; --no-series) SERIES=0 ;;
     --overlay) shift; OVERLAY=${1:-} ;;
-    --series) shift; WHICH=${1:-}; case "$WHICH" in bench|graph|authz|requests|approval|capabilities|widgets|sdk|mcp|import|socle|model|all) ;;
+    --series) shift; WHICH=${1:-}; case "$WHICH" in bench|graph|authz|requests|approval|capabilities|widgets|sdk|mcp|import|socle|model|channels|discord|all) ;;
       *) [[ "$WHICH" =~ ^[a-z][a-z0-9_]{0,39}$ ]] && OWN=$WHICH \
-           || { echo "--series bench|graph|authz|requests|approval|capabilities|widgets|sdk|mcp|import|socle|model|all|<a developer's series>" >&2; exit 2; } ;; esac ;;
-    *) echo "usage: bench/run.sh [--conf <file>] [--overlay <dir>] [--deploy] [--reset] [--no-series] [--series bench|graph|authz|requests|approval|capabilities|widgets|sdk|mcp|import|socle|model|all|<a developer's series>]" >&2; exit 2 ;;
+           || { echo "--series bench|graph|authz|requests|approval|capabilities|widgets|sdk|mcp|import|socle|model|channels|discord|all|<a developer's series>" >&2; exit 2; } ;; esac ;;
+    *) echo "usage: bench/run.sh [--conf <file>] [--overlay <dir>] [--deploy] [--reset] [--no-series] [--series bench|graph|authz|requests|approval|capabilities|widgets|sdk|mcp|import|socle|model|channels|discord|all|<a developer's series>]" >&2; exit 2 ;;
   esac
   shift
 done
@@ -96,6 +99,15 @@ if [ "$DEPLOY" = 1 ]; then
     fi
     echo "overlay: $OVERLAY_SRC"
   fi
+  # DISCORD-REAL: the operator's file of a real Discord test bot goes to the server only for that series (never
+  # committed; absent by default); any other deployment removes it, and the bench's bot leaves the gateway.
+  DISCORD_ENV=${STROMA_BENCH_DISCORD_ENV:-$HOME/.config/stroma-test/discord.env}
+  if [ "$WHICH" = discord ] && [ "$SERIES" = 1 ] && [ -s "$DISCORD_ENV" ]; then
+    $SSH "sudo bash -c 'umask 077; cat > $STROMA_BENCH_HOME/discord.env'" < "$DISCORD_ENV"
+    echo "discord: the test bot's file sent (DISCORD-REAL)"
+  else
+    $SSH "sudo rm -f $STROMA_BENCH_HOME/discord.env"
+  fi
   STEP=install.sh; [ "$RESET" = 1 ] && STEP=reset.sh
   git -C "$ROOT" archive --format=tar HEAD | $SSH "sudo bash -c '
     set -e; H=$STROMA_BENCH_HOME; mkdir -p \$H; chmod 711 \$H; rm -rf \$H/src.new; mkdir -p \$H/src.new
@@ -136,6 +148,9 @@ if [ "$SERIES" = 1 ]; then
   if [ "$WHICH" = sdk ] || [ "$WHICH" = all ]; then $SSH "sudo python3 $REMOTE/bench/series/sdk.py" || rc=1; fi
   if [ "$WHICH" = mcp ] || [ "$WHICH" = all ]; then $SSH "sudo python3 $REMOTE/bench/series/mcp.py" || rc=1; fi
   if [ "$WHICH" = socle ] || [ "$WHICH" = all ]; then $SSH "sudo python3 $REMOTE/bench/series/socle.py" || rc=1; fi
+  if [ "$WHICH" = channels ] || [ "$WHICH" = all ]; then $SSH "sudo python3 $REMOTE/bench/series/channels.py" || rc=1; fi
+  # DISCORD-REAL touches a real server: only when asked by name (never in all), skipped without the operator's file.
+  if [ "$WHICH" = discord ]; then $SSH "sudo python3 $REMOTE/bench/series/discord_real.py" || rc=1; fi
   if [ "$WHICH" = import ] || { [ "$WHICH" = all ] && [ "${STROMA_SENDER_MAS:-}" = 1 ]; }; then
     $SSH "sudo python3 $REMOTE/bench/series/import.py" || rc=1
   fi

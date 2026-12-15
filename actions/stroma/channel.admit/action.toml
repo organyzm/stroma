@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: Apache-2.0
+id = "channel.admit"
+version = 1
+command = "admit"
+category = "internal"
+label = "Let someone of a place in"
+done = "An entry into a connected place is declared."
+summary = "Someone of a connected place enters (or asks to): a linked member writes as herself, a linked person who is not a member asks for access, someone not linked takes part as a guest. Declared by the connector, for the person who connected the place; filtered when the connector administers the place."
+executor = "builtin"
+mutates = true
+input = "input.schema.json"

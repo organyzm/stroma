@@ -23,6 +23,7 @@ stroma-requests.workspace = true
 stroma-approval.workspace = true
 stroma-capabilities.workspace = true
 stroma-mcp.workspace = true
+stroma-channels.workspace = true
 async-trait.workspace = true
 axum.workspace = true
 hex.workspace = true

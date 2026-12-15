@@ -113,6 +113,27 @@ retention_days = 30
 refresh_secs = 5
 stale_after_secs = 30
 
+# Channels (stroma-20, CHANNELS series): two fake services in memory, driven by the series through the loopback port
+# (their routes need the token). "fake" posts under people's names and edits; "fakehost" has hosts, private places and
+# its own sign-in, like Discord. Eve plays the agent every node calls; a person's own space is a "myspace".
+[channels]
+agent = "@eve:${STROMA_BENCH_DOMAIN}"
+private_kind = "myspace"
+
+[[channels.accounts]]
+id = "fake"
+adapter = "fake"
+name = "Fake"
+token_file = "/config/channels_fake_token"
+caps = { impersonate = true, edit = true }
+
+[[channels.accounts]]
+id = "fakehost"
+adapter = "fake"
+name = "Fakehost"
+token_file = "/config/channels_fake_token"
+caps = { impersonate = true, edit = true, create_place = true, host = "required", place_acl = true, oauth_identity = true, commands = "slash" }
+
 [graph]
 kinds = "organyzm"
 reconcile_interval_secs = 300

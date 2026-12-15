@@ -73,6 +73,18 @@ bearer tokens (no cookies); widgets run on their capability's own origin, CORS a
 call, then checked against a live delegation the person sent from their device. MCP tokens (OAuth 2.1, PKCE S256 only,
 one hour) are valid on `/_stroma/mcp` only, and API sessions are refused there.
 
+### Channels (stroma-20)
+
+- A person's outside account writes in her name only after she signed in at the authentication service **and** confirmed
+  `identity.bind` from her own verified device: someone who tricks her into opening his linking link cannot write as her
+  without that confirmation. The session the connector keeps is a device of hers ("<Channel> (connector)"), sealed in
+  Postgres (ChaCha20-Poly1305, bound to its row), never journaled, never readable back; she ends it from her devices or
+  with `identity.unbind`.
+- A space of an encrypted kind is never connected. People of a connected place who are not members see everything said
+  in the space's room: the page of choice counts them before linking; they enter as guests (no right).
+- signal-cli (GPL-3.0) runs as its own process, reached over a socket; it is never linked into the daemon (AGPL-3.0).
+- The fake channels' routes (tests) answer only with their token; a production configuration has no fake account.
+
 ## What Stroma does not guarantee
 
 **Against a malicious homeserver, only device-only actions and approvals hold.** The homeserver can mint OpenID tokens

@@ -95,6 +95,8 @@ struct RawConfig {
     setup: SetupConfig,
     #[serde(default)]
     log: LogConfig,
+    #[serde(default)]
+    channels: crate::channels::RawChannels,
 }
 
 /// The installation (stroma-17): the owners the administrator names (`stroma init --owner`). At the
@@ -780,6 +782,8 @@ pub struct Config {
     pub remote: crate::remote::RemoteSettings,
     pub setup: SetupConfig,
     pub log: LogConfig,
+    /// Channels (stroma-20): the connector's accounts; `enabled` false without any.
+    pub channels: crate::channels::ChannelsSettings,
 }
 
 /// The authorization model (stroma-authz).
@@ -1176,6 +1180,10 @@ impl Config {
         }
         let capabilities = raw.capabilities.resolve(env)?;
         let mcp = raw.mcp.resolve(env)?;
+        let channels = raw.channels.resolve(env)?;
+        if channels.enabled && api.public_url.is_none() {
+            return err("channels need api.public_url (the pages of linking and choice)");
+        }
         let r = raw.requests;
         let requests = if r.enabled {
             validate_localpart("requests.device_localpart", &r.device_localpart)?;
@@ -1237,6 +1245,7 @@ impl Config {
             raw.widgets
         };
         Ok(Self {
+            channels,
             http: raw.http,
             matrix,
             database: DatabaseConfig {
@@ -1315,6 +1324,17 @@ impl Config {
 }
 
 /// Environment, then file, then inline value.
+/// A secret from the environment, a file or inline (for the other modules of the daemon).
+pub(crate) fn secret_of(
+    env: &dyn Env,
+    var: &str,
+    key: &str,
+    inline: Option<Secret>,
+    file: Option<PathBuf>,
+) -> Result<Option<Secret>, ConfigError> {
+    secret(env, var, key, inline, file)
+}
+
 fn secret(
     env: &dyn Env,
     var: &str,

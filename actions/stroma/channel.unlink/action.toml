@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: Apache-2.0
+id = "channel.unlink"
+version = 1
+command = "unlink-place"
+aliases = ["delier-salon"]
+category = "expert"
+label = "Disconnect an outside place"
+done = "The outside places of {node} are disconnected."
+summary = "Disconnect the outside places connected to this space (all of them, or those of one channel, or one place): both sides are told, the connector leaves the place (a place it made is kept read-only)."
+widget = "widget/screen.js"
+executor = "builtin"
+mutates = true
+input = "input.schema.json"
+args = ["node", "channel", "place"]
+
+[targets]
+node = "manage"
