@@ -701,6 +701,18 @@ before any code. Each line: what changed, why, and where it is decided.
   (another webhook of the same application, e.g. a test's, is not its own). Not proven for real: a linked person (no
   second Discord account, no client secret: R6 calls the agent's rendering, not a linked person's call) and the OAuth
   installation.
+- **Channels for an application's own screens** (complement, 2026-12-15, Organyzm's connectors): `[channels] done_page`
+  (the end of a sign-in, MAS's or the service's way back, redirected to the application with `outcome`, `channel`,
+  `call` and `reason` instead of Stroma's raw page; the outcome is read from what the raw page would have said),
+  `GET /channels/link/{token}` (what a linking page shows, without a session, nothing used), `GET /channels/hosts?node=`
+  (the hosts attached to a space or above), `GET /channels/links/{id}/invite` (a place's invitation again: an adapter's
+  `invite`, Signal's group link, a week's Discord invitation; for who sees the space) and each account's `contact` in
+  `GET /channels` (the adapter's: Signal's number and its signal.me link; or the account's `contact` of the
+  configuration). No migration: an invitation is asked to the service again rather than kept.
+- **The private conversation answered** (found by Organyzm's bench, 2026-12-15): the agent's answers in a person's own
+  space went nowhere outside (only links carried messages out); they now go back to her private conversation with the
+  channel she last wrote from there, once unchanged for 5 s (followed 5 min at most), prefixed with the agent's name.
+  A fake account may play a service (`platform`); the room's notices of a connection speak `[channels] language`.
 
 ## oz-stroma-25 (one term: capability)
 

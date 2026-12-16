@@ -965,14 +965,7 @@ impl Adapter for DiscordAdapter {
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_owned();
-        let inv = self
-            .rest(
-                reqwest::Method::POST,
-                &format!("/channels/{id}/invites"),
-                Some(&json!({ "max_age": 604800 })),
-            )
-            .await
-            .ok();
+        let invite = self.invite(&id).await.ok().flatten();
         Ok(Created {
             place: id,
             name: c
@@ -980,12 +973,22 @@ impl Adapter for DiscordAdapter {
                 .and_then(Value::as_str)
                 .unwrap_or_default()
                 .to_owned(),
-            invite: inv.and_then(|i| {
-                i.get("code")
-                    .and_then(Value::as_str)
-                    .map(|c| format!("https://discord.gg/{c}"))
-            }),
+            invite,
         })
+    }
+
+    async fn invite(&self, place: &str) -> AdapterResult<Option<String>> {
+        // A week's invitation into the server, landing in the channel (who sees it: its overwrites).
+        let i = self
+            .rest(
+                reqwest::Method::POST,
+                &format!("/channels/{place}/invites"),
+                Some(&json!({ "max_age": 604800, "unique": false })),
+            )
+            .await?;
+        Ok(i.get("code")
+            .and_then(Value::as_str)
+            .map(|c| format!("https://discord.gg/{c}")))
     }
 
     async fn describe(&self, place: &str, text: &str) -> AdapterResult<()> {

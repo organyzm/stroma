@@ -827,6 +827,43 @@
         ],
         "type": "object"
       },
+      "ChannelHosts": {
+        "properties": {
+          "hosts": {
+            "items": {
+              "properties": {
+                "channel": {
+                  "type": "string"
+                },
+                "created_at_ms": {
+                  "type": "integer"
+                },
+                "here": {
+                  "type": "boolean"
+                },
+                "host": {
+                  "type": "string"
+                },
+                "node": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "channel",
+                "host",
+                "node",
+                "here"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "hosts"
+        ],
+        "type": "object"
+      },
       "ChannelIdentities": {
         "properties": {
           "identities": {
@@ -864,6 +901,50 @@
         },
         "required": [
           "identities"
+        ],
+        "type": "object"
+      },
+      "ChannelInvite": {
+        "properties": {
+          "channel": {
+            "type": "string"
+          },
+          "invite": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "link": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "link",
+          "channel",
+          "invite"
+        ],
+        "type": "object"
+      },
+      "ChannelLinkToken": {
+        "properties": {
+          "channel": {
+            "type": "string"
+          },
+          "expires_at_ms": {
+            "type": "integer"
+          },
+          "label": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "channel",
+          "label",
+          "name"
         ],
         "type": "object"
       },
@@ -937,6 +1018,13 @@
                 "caps": {
                   "description": "The sheet of capabilities: impersonate, edit, edit_secs, commands, create_place, host, place_acl, oauth_identity, history_import, join_approval, max_len, markdown, rate, coalesce_ms",
                   "type": "object"
+                },
+                "contact": {
+                  "description": "How people reach the account in private (a number and its link: number, url), as configured or as the service says",
+                  "type": [
+                    "object",
+                    "null"
+                  ]
                 },
                 "id": {
                   "type": "string"
@@ -2405,7 +2493,7 @@
             "session": []
           }
         ],
-        "summary": "The connector's accounts (stroma-20): each channel's id, platform, label and sheet of capabilities"
+        "summary": "The connector's accounts (stroma-20): each channel's id, platform, label, sheet of capabilities and how people reach it in private (contact)"
       }
     },
     "/_stroma/v1/channels/connect/{token}": {
@@ -2520,6 +2608,59 @@
         "summary": "Connects the place of a one-time link of !connect to a space (channel.link, as its person; once)"
       }
     },
+    "/_stroma/v1/channels/hosts": {
+      "get": {
+        "operationId": "listChannelHosts",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "node",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelHosts"
+                }
+              }
+            },
+            "description": "ok"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "an error with a stable code"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "an error with a stable code"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "The hosts (a Discord server) attached to a space or a space above it, where channel.create_place makes its place"
+      }
+    },
     "/_stroma/v1/channels/identities": {
       "get": {
         "operationId": "listChannelIdentities",
@@ -2551,6 +2692,44 @@
           }
         ],
         "summary": "The outside accounts linked to the signed-in account (never their sessions)"
+      }
+    },
+    "/_stroma/v1/channels/link/{token}": {
+      "get": {
+        "operationId": "getChannelLink",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelLinkToken"
+                }
+              }
+            },
+            "description": "ok"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "an error with a stable code"
+          }
+        },
+        "summary": "What an application's linking page shows before its button: the channel and the outside account's name behind a one-time link of `link` (nothing is used)"
       }
     },
     "/_stroma/v1/channels/links": {
@@ -2604,6 +2783,69 @@
           }
         ],
         "summary": "The live links of outside places to spaces the person sees (all, or one space's)"
+      }
+    },
+    "/_stroma/v1/channels/links/{id}/invite": {
+      "get": {
+        "operationId": "getChannelInvite",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelInvite"
+                }
+              }
+            },
+            "description": "ok"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "an error with a stable code"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "an error with a stable code"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "an error with a stable code"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Where people join a live linked place again (an invitation link; null when the service gives none), for who sees its space"
       }
     },
     "/_stroma/v1/channels/{channel}/identity": {

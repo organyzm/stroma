@@ -51,7 +51,9 @@ other servers with their own server's token (`signInWithMatrix`).
 | `GET /approvals/{call_id}` | one held call with its `history` and `may_decide`, for who asked it or may decide it (else 404) |
 | `GET /calls?cursor=&limit=` | the person's own journal, newest first; pages of `limit` (50, at most 500), `next_cursor` |
 | `GET /calls/{call_id}` | one of the person's calls, with `held` (its approval) when it waited |
-| `GET /channels`, `GET /channels/links?node=`, `GET /channels/identities` | the connector's accounts (id, platform, label, sheet of capabilities), the live links of outside places to spaces the person sees, her linked outside accounts (stroma-20, [channels.md](channels.md)) |
+| `GET /channels`, `GET /channels/links?node=`, `GET /channels/identities` | the connector's accounts (id, platform, label, sheet of capabilities, contact), the live links of outside places to spaces the person sees, her linked outside accounts (stroma-20, [channels.md](channels.md)) |
+| `GET /channels/hosts?node=`, `GET /channels/links/{id}/invite` | the hosts attached to a space or above it; a linked place's invitation link again (for who sees its space) |
+| `GET /channels/link/{token}` | without a session (the one-time link is the proof): the channel and the outside account's name an application's linking page shows; nothing used |
 | `GET /channels/connect/{token}`, `POST /channels/connect/{token} {node}` | without a session (the one-time link is the proof): the spaces a person who wrote `!connect` may connect the place to, each with who would see it without being a member; then `channel.link` as her |
 | `POST /channels/{channel}/install {node}`, `POST /channels/{channel}/identity` | `{url}`: the service's installation in a host (its way back attaches the host) or its own sign-in (its way back links the person) |
 | `GET /delegations?all=` | `{given, received}`: the delegations the account gave to agents and received as an agent, newest first; live ones unless `all=true` (stroma-12, [mcp.md](mcp.md)) |

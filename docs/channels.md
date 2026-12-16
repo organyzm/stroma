@@ -85,7 +85,9 @@ Out of Matrix: with `impersonate` (a Discord webhook) under the author's name an
 "@<agent_name>" in a place (or a command of `[channels] agent_commands`, `/glia`) from a linked member: the message carries
 `m.mentions` of the space's own agent (`[channels] agent`, else `[agents] node_agent` with the node's key), as an
 application would. A private conversation with the connector goes to the person's own space (`[channels] private_kind`) in
-the organisation she chose (`!org <name>`, needed when she has several), the agent always mentioned. With `edit`, the
+the organisation she chose (`!org <name>`, needed when she has several), the agent always mentioned; the agent's answers
+there come back to her in that private conversation (their last state, once unchanged for a few seconds, prefixed with
+the agent's name: a direct message is never edited). With `edit`, the
 agent's answer and its edits (`m.replace`) become one message edited in place; without, only its last state goes, after
 `coalesce_ms`.
 
@@ -134,6 +136,8 @@ unlinked = "guest"                  # guest | refuse
 guest_role = "guest"
 link_page = "https://app.acme.example/link/{token}"       # optional: the application's pages
 connect_page = "https://app.acme.example/connect/{token}"
+done_page = "https://app.acme.example/channels/done"      # where a sign-in ends: ?outcome=done|held|expired|failed
+                                                          # &channel=..&call=..(held)&reason=..(failed)
 secrets_key_file = "/run/secrets/channels_key"             # 64 hex; default: a key derived from [capabilities] secrets_key
 
 [[channels.accounts]]               # as many as needed: each is a "channel"
@@ -148,6 +152,8 @@ client_secret_file = "/run/secrets/discord_oauth"         # the installation and
 #                                   # heard outside it (no other channel, no private message)
 # slash_commands = "global"         # global | guilds (declared server by server, nothing global) | off
 # test_person_prefix = "[test] "    # tests only: a webhook posting under this prefix is a person (see below)
+# contact = { url = "https://discord.gg/abc" }   # any account: how people reach it in private, told to applications
+# (a fake account, adapter = "fake", may play a service: platform = "signal" names its identities and guests after it)
 
 [[channels.accounts]]
 id = "signal"
@@ -197,11 +203,22 @@ message of a webhook whose posting name starts with that prefix is a person's (t
 webhook, and the bot itself, are never read (no loop). Never set it in production: whoever may manage webhooks there
 could speak as a person.
 
+## For applications
+
+An application shows the connectors with its own screens: `GET /channels` (each account with its sheet and its
+`contact`: Signal's number and its signal.me link, or the account's `contact` of the configuration),
+`GET /channels/hosts?node=` (the hosts attached to a space or above it: is a Discord server connected?),
+`GET /channels/links?node=` and `GET /channels/links/{id}/invite` (a place's invitation link again, for who sees its
+space: a Signal group's link, a week's Discord invitation), `GET /channels/link/{token}` (what its linking page says
+before its button, which posts the form of `/_stroma/channels/link/{token}`), `GET`/`POST /channels/connect/{token}` (its
+page of choice). With `done_page`, the end of a sign-in (MAS's way back, the service's way back) goes to the application
+with its outcome instead of Stroma's raw page.
+
 ## Routes
 
 `/_stroma/channels/link/{token}` (GET page, POST go), `/_stroma/channels/mas/callback`, `/_stroma/channels/connect/{token}`
-(GET page, POST form), `/_stroma/channels/oauth/callback`; `/_stroma/v1/channels`, `/channels/links`,
-`/channels/identities`, `/channels/connect/{token}`, `/channels/{channel}/install`, `/channels/{channel}/identity` (see
+(GET page, POST form), `/_stroma/channels/oauth/callback`; `/_stroma/v1/channels`, `/channels/links`, `/channels/links/{id}/invite`,
+`/channels/hosts`, `/channels/link/{token}`, `/channels/identities`, `/channels/connect/{token}`, `/channels/{channel}/install`, `/channels/{channel}/identity` (see
 [api.md](api.md)). A fake account adds `/_stroma/channels/fake/{account}/{inject,ops,caps,place,authorize}` behind its token
 (tests only).
 

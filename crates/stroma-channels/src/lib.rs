@@ -115,6 +115,8 @@ pub struct ChannelsConfig {
     /// Pages of an application instead of Stroma's raw ones (`{token}`).
     pub link_page: Option<String>,
     pub connect_page: Option<String>,
+    /// The application's page where a sign-in ends (the outcome in its query) instead of Stroma's own.
+    pub done_page: Option<String>,
     pub unlinked: Unlinked,
     /// The roles whose holders may manage a node (candidates of the page of choice; the Authorizer decides).
     pub manager_roles: Vec<String>,
@@ -134,6 +136,9 @@ pub struct Account {
     /// Hosts where the operator installed the connector himself (`[[channels.accounts]] hosts`): one
     /// of them is attached to a space without an installation's proof (the right to manage still decides).
     pub hosts: Vec<String>,
+    /// How people reach the account in private, said by the operator (`[[channels.accounts]] contact`);
+    /// else the adapter's own ([`Adapter::contact`]).
+    pub contact: Option<serde_json::Value>,
 }
 
 /// The trunk: the accounts, the stores, the way into Matrix, and the write path (set once built).
@@ -154,6 +159,11 @@ pub struct Channels {
     pub(crate) flows: Mutex<BTreeMap<String, web::Flow>>,
     /// Messages from Matrix waiting for their edits (services without edits).
     pub(crate) waiting: Mutex<BTreeMap<String, connector::Waiting>>,
+    /// The agent's answers in a person's own space, waiting to go back to her in private.
+    pub(crate) quiet: Mutex<BTreeMap<String, connector::Quiet>>,
+    /// Who last wrote into a room from a private conversation (room: channel and outside account): her
+    /// answers go back to that account (a person may have linked several of one service).
+    pub(crate) private_last: Mutex<BTreeMap<String, (String, String)>>,
     /// Entries already declared (link, outside account): `channel.admit` once per person and place.
     pub(crate) admitted: Mutex<std::collections::HashSet<String>>,
     /// Events the connector wrote itself (never sent back outside), the most recent ones.
@@ -188,6 +198,8 @@ impl Channels {
             pipeline: OnceLock::new(),
             flows: Mutex::new(BTreeMap::new()),
             waiting: Mutex::new(BTreeMap::new()),
+            quiet: Mutex::new(BTreeMap::new()),
+            private_last: Mutex::new(BTreeMap::new()),
             admitted: Mutex::new(std::collections::HashSet::new()),
             own: Mutex::new(std::collections::VecDeque::new()),
         }

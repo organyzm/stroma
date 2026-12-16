@@ -29,6 +29,18 @@ pub struct Waiting {
     pub body: String,
 }
 
+/// An answer of the agent in a person's own space, waiting until it stops changing before it goes back
+/// to her private conversation (a direct message is never edited).
+#[derive(Debug, Clone)]
+pub struct Quiet {
+    pub body: String,
+    pub at: std::time::Instant,
+}
+
+/// How long an answer must stay unchanged before it goes back in private, and how long it is followed.
+const PRIVATE_QUIET: Duration = Duration::from_secs(5);
+const PRIVATE_FOLLOW: Duration = Duration::from_secs(300);
+
 /// How many events the connector remembers having written.
 const OWN_KEPT: usize = 2048;
 /// How long a message waits for its writer's invitation into the room (seconds).
@@ -1013,6 +1025,10 @@ async fn private_message(
         render::origin(&acc.id, None, id, false),
     );
     let w = Writer::Person(i.clone(), s);
+    ch.private_last
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(room.clone(), (acc.id.clone(), author.id.clone()));
     let event_id = write(
         ch,
         &w,
@@ -1296,7 +1312,7 @@ pub async fn from_matrix(ch: &Arc<Channels>, ev: &Value) -> Result<(), String> {
         .filter(|l| l.node == node.key)
         .collect();
     if links.is_empty() {
-        return Ok(());
+        return private_answer(ch, &node, &room, ev).await;
     }
     if kind == "m.room.member" {
         // Who sees a private place follows who is in the room (roles given or taken away).
@@ -1325,6 +1341,131 @@ pub async fn from_matrix(ch: &Arc<Channels>, ev: &Value) -> Result<(), String> {
         if let Err(e) = out_one(ch, &acc, &l, sender, event_id, room.as_str(), &what).await {
             tracing::warn!(link = %l.id, error = %e, "a message could not go outside");
         }
+    }
+    Ok(())
+}
+
+/// The agent's answers in a person's own space (`private_kind`) go back to her private conversation with
+/// the channel she last wrote from there: its last state once it stays unchanged a few seconds (Glia
+/// edits its answer while it works; a direct message cannot be edited), prefixed with the agent's name.
+async fn private_answer(
+    ch: &Arc<Channels>,
+    node: &stroma_graph::Node,
+    room: &RoomId,
+    ev: &Value,
+) -> Result<(), String> {
+    if ch.cfg.private_kind.as_deref() != Some(node.kind.as_str())
+        || ev.get("type").and_then(Value::as_str) != Some("m.room.message")
+    {
+        return Ok(());
+    }
+    let sender = ev.get("sender").and_then(Value::as_str).unwrap_or_default();
+    let event_id = ev
+        .get("event_id")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    if ch.agent_of(&node.key).map(|a| a.as_str().to_owned()) != Some(sender.to_owned()) {
+        return Ok(());
+    }
+    let (key, body) = match render::from_matrix(ev) {
+        FromMatrix::Message { body, .. } => (event_id, body),
+        FromMatrix::Edit { of, body } => {
+            if let Some(q) = ch
+                .quiet
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get_mut(&of)
+            {
+                q.body = body;
+                q.at = std::time::Instant::now();
+            }
+            return Ok(());
+        }
+        _ => return Ok(()),
+    };
+    let author = author_of(ch, sender).await;
+    ch.quiet.lock().unwrap_or_else(|e| e.into_inner()).insert(
+        key.clone(),
+        Quiet {
+            body,
+            at: std::time::Instant::now(),
+        },
+    );
+    let (c, room) = (ch.clone(), room.as_str().to_owned());
+    tokio::spawn(async move {
+        let start = std::time::Instant::now();
+        let q = loop {
+            tokio::time::sleep(PRIVATE_QUIET).await;
+            let mut m = c.quiet.lock().unwrap_or_else(|e| e.into_inner());
+            match m.get(&key) {
+                Some(q) if q.at.elapsed() >= PRIVATE_QUIET || start.elapsed() >= PRIVATE_FOLLOW => {
+                    if let Some(q) = m.remove(&key) {
+                        break q;
+                    }
+                    return;
+                }
+                Some(_) => {}
+                None => return,
+            }
+        };
+        // Where it goes, read once it is quiet (the person's own message is mapped by then).
+        if let Err(e) = private_send(&c, &room, &author, &q.body).await {
+            tracing::warn!(room, error = %e, "an answer could not go back in private");
+        }
+    });
+    Ok(())
+}
+
+/// Sends an answer to the person whose private conversation last wrote into this room.
+async fn private_send(
+    ch: &Channels,
+    room: &str,
+    author: &ExtUser,
+    body: &str,
+) -> Result<(), String> {
+    let known = ch
+        .private_last
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(room)
+        .cloned();
+    if let Some((channel, to)) = known
+        && let Some(acc) = ch.account(&channel).cloned()
+    {
+        let caps = acc.adapter.caps();
+        for t in render::outgoing_text(&caps, Some(author.name.as_str()), body) {
+            direct(&acc, &to, &t).await;
+        }
+        return Ok(());
+    }
+    // After a restart: the last private message mapped there, and the person's account on that service.
+    let Some(last) = ch
+        .store
+        .map_last_private(room)
+        .await
+        .map_err(|e| e.to_string())?
+    else {
+        return Ok(());
+    };
+    let Some(acc) = ch.account(&last.channel).cloned() else {
+        return Ok(());
+    };
+    let person = UserId::parse(&last.sender).map_err(|e| e.to_string())?;
+    let Some(to) = ch
+        .store
+        .identities_of(&person)
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .find(|i| i.platform == acc.adapter.platform())
+        .map(|i| i.external_id)
+    else {
+        return Ok(());
+    };
+    let caps = acc.adapter.caps();
+    for t in render::outgoing_text(&caps, Some(author.name.as_str()), body) {
+        direct(&acc, &to, &t).await;
     }
     Ok(())
 }
@@ -1685,10 +1826,16 @@ pub async fn after_link(ch: Arc<Channels>, l: Link, by: UserId) {
     notice(
         &ch,
         &l.node,
-        &format!(
-            "This space is now connected to {place} on {}, by {by_name}.",
-            acc.adapter.label()
-        ),
+        &match ch.cfg.language {
+            crate::commands::Lang::Fr => format!(
+                "Cet espace est maintenant relié à {place} sur {}, par {by_name}.",
+                acc.adapter.label()
+            ),
+            crate::commands::Lang::En => format!(
+                "This space is now connected to {place} on {}, by {by_name}.",
+                acc.adapter.label()
+            ),
+        },
     )
     .await;
     sync_acl(&ch, &l).await;
@@ -1729,10 +1876,16 @@ pub async fn after_unlink(ch: Arc<Channels>, l: Link, by: UserId, archived: bool
         notice(
             &ch,
             &l.node,
-            &format!(
-                "This space is no longer connected to {place} on {} ({by_name}).",
-                acc.adapter.label()
-            ),
+            &match lang {
+                crate::commands::Lang::Fr => format!(
+                    "Cet espace n'est plus relié à {place} sur {} ({by_name}).",
+                    acc.adapter.label()
+                ),
+                crate::commands::Lang::En => format!(
+                    "This space is no longer connected to {place} on {} ({by_name}).",
+                    acc.adapter.label()
+                ),
+            },
         )
         .await;
     }

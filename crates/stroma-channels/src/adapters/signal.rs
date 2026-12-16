@@ -582,16 +582,26 @@ impl Adapter for SignalAdapter {
             json!({ "groupId": gid, "link": "enabled-with-approval" }),
         )
         .await?;
-        let invite = self.group(&gid).await.ok().and_then(|g| {
-            g.get("groupInviteLink")
-                .and_then(Value::as_str)
-                .map(str::to_owned)
-        });
+        let invite = self.invite(&gid).await.ok().flatten();
         Ok(Created {
             place: gid,
             name: spec.name.clone(),
             invite,
         })
+    }
+
+    async fn invite(&self, place: &str) -> AdapterResult<Option<String>> {
+        Ok(self
+            .group(place)
+            .await?
+            .get("groupInviteLink")
+            .and_then(Value::as_str)
+            .map(str::to_owned))
+    }
+
+    fn contact(&self) -> Option<Value> {
+        let n = self.cfg.number.trim();
+        (!n.is_empty()).then(|| json!({ "number": n, "url": format!("https://signal.me/#p/{n}") }))
     }
 
     async fn describe(&self, place: &str, text: &str) -> AdapterResult<()> {

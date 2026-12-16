@@ -85,6 +85,9 @@ pub fn router(ch: Arc<Channels>, sessions: Sessions) -> Router {
         Router::new()
             .route("/channels", get(api_channels))
             .route("/channels/links", get(api_links))
+            .route("/channels/links/{id}/invite", get(api_invite))
+            .route("/channels/hosts", get(api_hosts))
+            .route("/channels/link/{token}", get(api_link_peek))
             .route("/channels/identities", get(api_identities))
             .route(
                 "/channels/connect/{token}",
@@ -116,6 +119,29 @@ fn page(status: StatusCode, title: &str, body: &str) -> Response {
         header::HeaderValue::from_static("no-store"),
     );
     r
+}
+
+/// The words of a small page (its tags dropped, its entities back), for an application's query.
+fn plain(html: &str) -> String {
+    let mut out = String::new();
+    let mut tag = false;
+    for c in html.chars() {
+        match c {
+            '<' => tag = true,
+            '>' => tag = false,
+            _ if !tag => out.push(c),
+            _ => {}
+        }
+    }
+    out.replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&amp;", "&")
+        .trim()
+        .chars()
+        .take(300)
+        .collect()
 }
 
 fn redirect(url: &str) -> Response {
@@ -153,6 +179,46 @@ impl Web {
         )
     }
 
+    /// The end of a sign-in: the application's page when it has one (`[channels] done_page`, the outcome
+    /// in its query: `outcome` done | held | expired | failed, `channel`, `call` of a held call,
+    /// `reason` in plain words), else Stroma's own page.
+    fn done(&self, channel: &str, status: StatusCode, title: &str, body: &str) -> Response {
+        let Some(mut u) = self
+            .ch
+            .cfg
+            .done_page
+            .as_deref()
+            .and_then(|p| reqwest::Url::parse(p).ok())
+        else {
+            return page(status, title, body);
+        };
+        let outcome = match status {
+            StatusCode::OK => "done",
+            StatusCode::ACCEPTED => "held",
+            StatusCode::BAD_REQUEST if title.contains("expired") => "expired",
+            _ => "failed",
+        };
+        let call = body
+            .split("<!-- call:")
+            .nth(1)
+            .and_then(|r| r.split(" -->").next())
+            .unwrap_or_default()
+            .to_owned();
+        {
+            let mut q = u.query_pairs_mut();
+            q.append_pair("outcome", outcome);
+            if !channel.is_empty() {
+                q.append_pair("channel", channel);
+            }
+            if !call.is_empty() {
+                q.append_pair("call", &call);
+            }
+            if outcome == "failed" {
+                q.append_pair("reason", &plain(body));
+            }
+        }
+        redirect(u.as_str())
+    }
     fn put_flow(&self, state: &str, f: Flow) {
         let mut m = self.ch.flows.lock().unwrap_or_else(|e| e.into_inner());
         m.retain(|_, f| match f {
@@ -314,21 +380,28 @@ async fn mas_callback(State(w): State<Web>, Query(q): Query<HashMap<String, Stri
         ..
     }) = w.take_flow(&state)
     else {
-        return page(
+        return w.done(
+            "",
             StatusCode::BAD_REQUEST,
             "Sign-in expired",
             "<p>Start again from the connector.</p>",
         );
     };
     if let Some(e) = q.get("error") {
-        return page(
+        return w.done(
+            &channel,
             StatusCode::FORBIDDEN,
             "Sign-in refused",
             &format!("<p>{}</p>", esc(e)),
         );
     }
     let (Some(mas), Some(code)) = (&w.ch.mas, q.get("code")) else {
-        return page(StatusCode::BAD_REQUEST, "Sign-in failed", "<p>No code.</p>");
+        return w.done(
+            &channel,
+            StatusCode::BAD_REQUEST,
+            "Sign-in failed",
+            "<p>No code.</p>",
+        );
     };
     let now = Channels::now_ms();
     let session: Session = match mas
@@ -337,7 +410,8 @@ async fn mas_callback(State(w): State<Web>, Query(q): Query<HashMap<String, Stri
     {
         Ok(s) => s,
         Err(e) => {
-            return page(
+            return w.done(
+                &channel,
                 StatusCode::BAD_GATEWAY,
                 "Sign-in failed",
                 &format!("<p>{}</p>", esc(&e)),
@@ -348,7 +422,8 @@ async fn mas_callback(State(w): State<Web>, Query(q): Query<HashMap<String, Stri
         Ok(x) => x,
         Err(e) => {
             let _ = mas.revoke(&session).await;
-            return page(
+            return w.done(
+                &channel,
                 StatusCode::BAD_GATEWAY,
                 "Sign-in failed",
                 &format!("<p>{}</p>", esc(&e.to_string())),
@@ -357,14 +432,15 @@ async fn mas_callback(State(w): State<Web>, Query(q): Query<HashMap<String, Stri
     };
     if expected.as_ref().is_some_and(|u| u != &user) {
         let _ = mas.revoke(&session).await;
-        return page(
+        return w.done(
+            &channel,
             StatusCode::FORBIDDEN,
             "Another account",
             "<p>Sign in with the account that started.</p>",
         );
     }
     let Some(acc) = w.ch.account(&channel).cloned() else {
-        return page(StatusCode::NOT_FOUND, "Unknown channel", "");
+        return w.done(&channel, StatusCode::NOT_FOUND, "Unknown channel", "");
     };
     let label = acc.adapter.label().to_owned();
     let device_id = if dev.is_empty() { device } else { dev };
@@ -386,7 +462,8 @@ async fn mas_callback(State(w): State<Web>, Query(q): Query<HashMap<String, Stri
     ) {
         Ok(s) => s,
         Err(e) => {
-            return page(
+            return w.done(
+                &channel,
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Sign-in failed",
                 &format!("<p>{}</p>", esc(&e.to_string())),
@@ -405,14 +482,15 @@ async fn mas_callback(State(w): State<Web>, Query(q): Query<HashMap<String, Stri
     };
     if let Err(e) = w.ch.store.pending_put(&pending).await {
         let _ = mas.revoke(&session).await;
-        return page(
+        return w.done(
+            &channel,
             StatusCode::SERVICE_UNAVAILABLE,
             "Sign-in failed",
             &format!("<p>{}</p>", esc(&e.to_string())),
         );
     }
     let Some(pipeline) = w.ch.pipeline() else {
-        return page(StatusCode::SERVICE_UNAVAILABLE, "Not ready", "");
+        return w.done(&channel, StatusCode::SERVICE_UNAVAILABLE, "Not ready", "");
     };
     let r = pipeline
         .call(CallRequest {
@@ -422,7 +500,7 @@ async fn mas_callback(State(w): State<Web>, Query(q): Query<HashMap<String, Stri
         })
         .await;
     match r {
-        Ok(CallOutcome::Done { .. }) => page(
+        Ok(CallOutcome::Done { .. }) => w.done(&channel,
             StatusCode::OK,
             "Linked",
             &format!(
@@ -431,7 +509,7 @@ async fn mas_callback(State(w): State<Web>, Query(q): Query<HashMap<String, Stri
                 esc(user.as_str())
             ),
         ),
-        Ok(CallOutcome::Held { call_id, .. }) => page(
+        Ok(CallOutcome::Held { call_id, .. }) => w.done(&channel,
             StatusCode::ACCEPTED,
             "Confirm from your device",
             &format!(
@@ -443,7 +521,7 @@ async fn mas_callback(State(w): State<Web>, Query(q): Query<HashMap<String, Stri
         ),
         Err(f) => {
             let _ = mas.revoke(&session).await;
-            page(
+            w.done(&channel,
                 StatusCode::FORBIDDEN,
                 "Not linked",
                 &format!("<p>{}</p>", esc(&f.error.to_string())),
@@ -716,7 +794,8 @@ async fn api_channels(State(w): State<Web>, headers: HeaderMap) -> Response {
         .ch
         .accounts
         .values()
-        .map(|a| json!({ "id": a.id, "platform": a.adapter.platform(), "label": a.adapter.label(), "caps": a.adapter.caps() }))
+        .map(|a| json!({ "id": a.id, "platform": a.adapter.platform(), "label": a.adapter.label(), "caps": a.adapter.caps(),
+                         "contact": a.contact.clone().or_else(|| a.adapter.contact()) }))
         .collect();
     Json(json!({ "channels": list })).into_response()
 }
@@ -761,6 +840,118 @@ async fn api_links(
         .map(|l| l.view())
         .collect();
     Json(json!({ "links": out })).into_response()
+}
+
+/// `GET /channels/links/{id}/invite`: where people join a live linked place again (an invitation link),
+/// for who sees its space.
+async fn api_invite(State(w): State<Web>, headers: HeaderMap, Path(id): Path<String>) -> Response {
+    let Some(actor) = w.actor(&headers) else {
+        return error(StatusCode::UNAUTHORIZED, "unauthorized", "sign in first");
+    };
+    let links = match w.ch.store.live_links().await {
+        Ok(l) => l,
+        Err(e) => return error(StatusCode::SERVICE_UNAVAILABLE, "store", e.to_string()),
+    };
+    let Some(link) = links.into_iter().find(|l| l.id == id) else {
+        return error(StatusCode::NOT_FOUND, "not_found", "no such live link");
+    };
+    let seen =
+        w.ch.access
+            .visible(&actor.user, std::slice::from_ref(&link.node))
+            .await
+            .unwrap_or_default();
+    if !seen.contains(&link.node) {
+        return error(StatusCode::NOT_FOUND, "not_found", "no such live link");
+    }
+    let Some(acc) = w.ch.account(&link.channel) else {
+        return error(StatusCode::NOT_FOUND, "not_found", "no such channel");
+    };
+    match acc.adapter.invite(&link.place).await {
+        Ok(invite) => Json(json!({ "link": link.id, "channel": link.channel, "invite": invite }))
+            .into_response(),
+        Err(e) => error(StatusCode::BAD_GATEWAY, "channel", e.to_string()),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct HostsQuery {
+    node: String,
+}
+
+/// `GET /channels/hosts?node=`: the hosts attached to the space or a space above it (where
+/// `channel.create_place` would make its place), for who sees the space.
+async fn api_hosts(
+    State(w): State<Web>,
+    headers: HeaderMap,
+    Query(q): Query<HostsQuery>,
+) -> Response {
+    let Some(actor) = w.actor(&headers) else {
+        return error(StatusCode::UNAUTHORIZED, "unauthorized", "sign in first");
+    };
+    let Some(key) = w.ch.resolve(&q.node).await else {
+        return error(
+            StatusCode::NOT_FOUND,
+            "not_found",
+            format!("no space {}", q.node),
+        );
+    };
+    let seen =
+        w.ch.access
+            .visible(&actor.user, std::slice::from_ref(&key))
+            .await
+            .unwrap_or_default();
+    if !seen.contains(&key) {
+        return error(
+            StatusCode::NOT_FOUND,
+            "not_found",
+            format!("no space {}", q.node),
+        );
+    }
+    let mut line = w.ch.ancestors(&key).await;
+    line.push(key.clone());
+    let mut out = Vec::new();
+    for id in w.ch.accounts.keys() {
+        if let Ok(hosts) = w.ch.store.hosts(id).await {
+            for h in hosts.into_iter().filter(|h| line.contains(&h.node)) {
+                out.push(
+                    json!({ "channel": h.channel, "host": h.host, "node": h.node.as_str(),
+                                 "here": h.node == key, "created_at_ms": h.created_at_ms }),
+                );
+            }
+        }
+    }
+    Json(json!({ "hosts": out })).into_response()
+}
+
+/// `GET /channels/link/{token}` (no session: the one-time link is the proof): what an application's
+/// linking page shows before its button (the channel, the outside account's name); nothing is used.
+async fn api_link_peek(State(w): State<Web>, Path(token): Path<String>) -> Response {
+    match w
+        .ch
+        .store
+        .token_peek(&hash(&token), Channels::now_ms())
+        .await
+    {
+        Ok(Some(t)) if t.kind == "link" => {
+            let label =
+                w.ch.account(&t.channel)
+                    .map(|a| a.adapter.label().to_owned())
+                    .unwrap_or_default();
+            let name = t
+                .data
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            Json(json!({ "channel": t.channel, "label": label, "name": name,
+                         "expires_at_ms": t.expires_at_ms }))
+            .into_response()
+        }
+        _ => error(
+            StatusCode::NOT_FOUND,
+            "expired",
+            "this link is unknown, used or expired",
+        ),
+    }
 }
 
 async fn api_identities(State(w): State<Web>, headers: HeaderMap) -> Response {
@@ -870,21 +1061,23 @@ async fn oauth_callback(
         ..
     }) = w.take_flow(&state)
     else {
-        return page(
+        return w.done(
+            "",
             StatusCode::BAD_REQUEST,
             "Sign-in expired",
             "<p>Start again from the application.</p>",
         );
     };
     if let Some(e) = q.get("error") {
-        return page(
+        return w.done(
+            &channel,
             StatusCode::FORBIDDEN,
             "Refused",
             &format!("<p>{}</p>", esc(e)),
         );
     }
     let Some(acc) = w.ch.account(&channel).cloned() else {
-        return page(StatusCode::NOT_FOUND, "Unknown channel", "");
+        return w.done(&channel, StatusCode::NOT_FOUND, "Unknown channel", "");
     };
     let code = q.get("code").cloned().unwrap_or_default();
     let proof = match acc
@@ -894,7 +1087,8 @@ async fn oauth_callback(
     {
         Ok(p) => p,
         Err(e) => {
-            return page(
+            return w.done(
+                &channel,
                 StatusCode::BAD_GATEWAY,
                 "Sign-in failed",
                 &format!("<p>{}</p>", esc(&e.to_string())),
@@ -905,7 +1099,8 @@ async fn oauth_callback(
     let mut said = String::new();
     if let Some(node) = install {
         let Some(host) = proof.host.clone() else {
-            return page(
+            return w.done(
+                &channel,
                 StatusCode::BAD_REQUEST,
                 "Not installed",
                 "<p>The service gave no host.</p>",
@@ -923,7 +1118,8 @@ async fn oauth_callback(
         {
             Ok(t) => t,
             Err(e) => {
-                return page(
+                return w.done(
+                    &channel,
                     StatusCode::SERVICE_UNAVAILABLE,
                     "Not installed",
                     &format!("<p>{}</p>", esc(&e)),
@@ -931,7 +1127,7 @@ async fn oauth_callback(
             }
         };
         let Some(pipeline) = w.ch.pipeline() else {
-            return page(StatusCode::SERVICE_UNAVAILABLE, "Not ready", "");
+            return w.done(&channel, StatusCode::SERVICE_UNAVAILABLE, "Not ready", "");
         };
         let r = pipeline
             .call(CallRequest {
@@ -949,7 +1145,8 @@ async fn oauth_callback(
                 said.push_str(&format!("<p>{}</p>", esc(&reason)))
             }
             Err(f) => {
-                return page(
+                return w.done(
+                    &channel,
                     StatusCode::FORBIDDEN,
                     "Not installed",
                     &format!("<p>{}</p>", esc(&f.error.to_string())),
@@ -960,7 +1157,8 @@ async fn oauth_callback(
     // The person who signs in with the service is linked too, unless she already is.
     let platform = acc.adapter.platform().to_owned();
     match w.ch.store.identity(&platform, &proof.user.id).await {
-        Ok(Some((i, _))) if i.user == user => page(
+        Ok(Some((i, _))) if i.user == user => w.done(
+            &channel,
             StatusCode::OK,
             "Done",
             &format!(
@@ -1101,4 +1299,18 @@ async fn fake_authorize(
         }
     }
     redirect(u.as_str())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::plain;
+
+    #[test]
+    fn a_page_in_plain_words_for_an_application() {
+        assert_eq!(
+            plain("<p>Sign in with the account that <b>started</b> &amp; again.</p>"),
+            "Sign in with the account that started & again."
+        );
+        assert!(plain(&"x".repeat(400)).chars().count() == 300);
+    }
 }
