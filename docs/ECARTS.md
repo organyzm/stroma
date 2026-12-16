@@ -711,3 +711,10 @@ before any code. Each line: what changed, why, and where it is decided.
   delegations, bounded tokens), the journal records the new name. Nothing is migrated: calls journaled under
   `action.*` or `capability.*` stay as written (the bench series count both names). "action" keeps its meaning: an
   entry of the catalog, which a capability serves several of.
+
+## OAuth capability without its provider (Organyzm's production, 2026-12-16)
+
+- **A manifest with `[oauth]` loads without `[capabilities.services.oauth]`**: Organyzm lays Notion and GitHub in
+  production before an OAuth application exists at either provider (none given yet). Before, the daemon refused the
+  configuration; now it warns at start, serves the capability's actions, and `POST /accounts/{capability}/connect`
+  answers `503 oauth_not_configured` (distinct from `no_oauth`, a capability whose accounts are API keys).

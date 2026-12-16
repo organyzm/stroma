@@ -236,6 +236,12 @@ pub struct CapabilitiesWiring {
 pub fn registry(config: &crate::config::CapabilitiesConfig) -> Result<Registry, String> {
     let mut r = Registry::new();
     for s in &config.services {
+        if s.manifest.oauth_scopes.is_some() && s.oauth.is_none() {
+            tracing::warn!(
+                capability = %s.manifest.name,
+                "connects accounts by OAuth but has no [oauth]: account connection answers oauth_not_configured"
+            );
+        }
         r.add(stroma_capabilities::Service {
             manifest: s.manifest.clone(),
             url: s.url.clone(),

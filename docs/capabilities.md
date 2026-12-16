@@ -92,6 +92,8 @@ developer, a-trancher D39). A manifest declaring `reads = ["messages"]` is refus
 - **User accounts** (`account = "user"`): each person's own. With `[oauth]`, `POST /_stroma/v1/accounts/{capability}/connect`
   answers the provider's `authorize_url`; the provider sends the person back to `/_stroma/v0/accounts/callback`, where
   Stroma exchanges the code and stores the answer as the person's account (`account.connect`, through the write path).
+  A manifest with `[oauth]` may be loaded before its provider's application exists (no `[capabilities.services.oauth]`
+  yet): the daemon warns at start, its actions are served, and `connect` answers `503 oauth_not_configured` until it is set.
   Without OAuth, a person sets theirs with `account.connect { capability, account, settings? }` (an API key).
   `settings` are her own settings that are not secret (an AI's provider and model): readable back by her
   (`GET /accounts`), never by anyone else. `account.disconnect { capability }` takes her account away.
@@ -179,7 +181,7 @@ url = "http://send-email:8090"
 signing_secret_file = "/run/secrets/mail_signing"           # at least 32 characters, shared with the service
 public_url = "https://mail.acme.example"                    # optional: where browsers reach its widget
 
-[capabilities.services.oauth]                               # only for a manifest with [oauth]
+[capabilities.services.oauth]                               # only for a manifest with [oauth]; absent: connect answers oauth_not_configured
 authorize_url = "https://provider.example/oauth/authorize"
 token_url = "https://provider.example/oauth/token"
 client_id = "…"

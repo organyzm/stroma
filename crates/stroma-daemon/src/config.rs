@@ -503,12 +503,10 @@ impl RawCapabilities {
             }
             let oauth = match (s.oauth, manifest.oauth_scopes.is_some()) {
                 (None, false) => None,
-                (None, true) => {
-                    return err(format!(
-                        "{key}: capability {} connects accounts by OAuth: add [oauth]",
-                        manifest.name
-                    ));
-                }
+                // A capability whose accounts connect by OAuth, loaded before its provider's
+                // application exists: its actions run, POST /accounts/{name}/connect answers
+                // oauth_not_configured until an [oauth] is set (the daemon warns at start).
+                (None, true) => None,
                 (Some(_), false) => {
                     return err(format!(
                         "{key}.oauth: capability {} declares no [oauth]",
@@ -1528,6 +1526,39 @@ mod tests {
             ))
             .is_err()
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_oauth_capability_loads_before_its_provider_is_set() {
+        let dir = std::env::temp_dir().join(format!("stroma-caps-oauth-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let m = dir.join("github.toml");
+        std::fs::write(
+            &m,
+            "name = \"github\"\naccount = \"user\"\n[oauth]\nscopes = [\"repo\"]\n[actions.read]\nrequires = \"contribute\"\n",
+        )
+        .unwrap();
+        let key = "ab".repeat(32);
+        let signing = "s".repeat(40);
+        let svc = format!(
+            "[[capabilities.services]]\nmanifest = {m:?}\nurl = \"http://github:8090\"\nsigning_secret = \"{signing}\"\n"
+        );
+        // No [oauth] yet: loaded, without a provider (connect answers oauth_not_configured).
+        let c = parse(&format!(
+            "{MINIMAL}\n[capabilities]\nsecrets_key = \"{key}\"\n{svc}"
+        ))
+        .unwrap();
+        assert!(c.capabilities.services[0].oauth.is_none());
+        // With one: its URLs are checked and its secret required.
+        let with = format!(
+            "{svc}[capabilities.services.oauth]\nauthorize_url = \"https://github.com/login/oauth/authorize\"\ntoken_url = \"https://github.com/login/oauth/access_token\"\nclient_id = \"x\"\n"
+        );
+        let e = parse(&format!(
+            "{MINIMAL}\n[capabilities]\nsecrets_key = \"{key}\"\n{with}"
+        ))
+        .unwrap_err();
+        assert!(e.0.contains("client_secret"), "{e}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

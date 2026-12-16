@@ -247,6 +247,16 @@ async fn connect(
         );
     };
     let Some(oauth) = &svc.oauth else {
+        if svc.manifest.oauth_scopes.is_some() {
+            // Its accounts connect by OAuth, but the server has no application at the provider yet.
+            return error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "oauth_not_configured",
+                format!(
+                    "{capability} connects accounts by OAuth; this server has no application at its provider yet"
+                ),
+            );
+        }
         return error(
             StatusCode::BAD_REQUEST,
             "no_oauth",

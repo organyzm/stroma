@@ -5,6 +5,11 @@ may change formats, always with a migration and a note here.
 
 ## Unreleased
 
+- **An OAuth capability loads before its provider's application exists** (Organyzm's Notion and GitHub in production,
+  no OAuth application yet): a manifest with `[oauth]` and no `[capabilities.services.oauth]` is no longer a
+  configuration error; the daemon warns at start, its actions are served, and `POST /accounts/{capability}/connect`
+  answers `503 oauth_not_configured` (a client says the connection is not set up on this server). Test `config.rs`.
+
 - **One term: capability** (oz-stroma-25): the actions that enable, disable and copy a capability are
   `capability.enable`, `capability.disable` and `capability.copy` again; `action.enable`/`action.disable`/`action.copy`
   stay accepted as former names (`former_ids`, `stroma_actions::RENAMED`), the journal records the new name. The
