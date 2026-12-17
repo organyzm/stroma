@@ -58,6 +58,14 @@ pub enum AuthzDecision {
 #[async_trait]
 pub trait Authorizer: Send + Sync + fmt::Debug {
     async fn authorize(&self, request: &AuthzRequest) -> AuthzDecision;
+
+    /// Whether the actor may ask this action on these nodes at all (the
+    /// permissions the model asks on each of them: held, or enough to propose
+    /// it), whatever the other fields of an actual call will say: what a list
+    /// of the actions one may ask somewhere shows. By default: not refused.
+    async fn may_offer(&self, request: &AuthzRequest) -> bool {
+        !matches!(self.authorize(request).await, AuthzDecision::Refuse { .. })
+    }
 }
 
 /// Permits everything. For tests and local development only: never wired

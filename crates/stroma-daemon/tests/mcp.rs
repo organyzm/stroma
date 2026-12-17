@@ -91,6 +91,13 @@ fn components_with(present_acts: &[&str]) -> Components {
             }),
             allowed_origins: Vec::new(),
             present_acts: present_acts.iter().map(|a| (*a).to_owned()).collect(),
+            resources: vec![stroma_mcp::Resource {
+                uri: "acme://guide".into(),
+                name: "Guide".into(),
+                description: "How Acme works".into(),
+                mime_type: "text/markdown".into(),
+                path: std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml")),
+            }],
         }),
     }
 }
@@ -746,6 +753,85 @@ async fn an_agent_present_by_its_own_role_acts_there_without_a_delegation() {
         "{who}"
     );
     let call = |action: &str, input: Value, person: &str| json!({"action": action, "input": input, "on_behalf_of": person});
+
+    // Reads without a delegation: a space where its own role holds, as Bob sees it; nowhere else.
+    let r = eve
+        .tool(
+            "get_space",
+            json!({"node": web, "on_behalf_of": "@bob:example.org"}),
+        )
+        .await;
+    assert_eq!(r["isError"], false, "{r}");
+    let r = eve
+        .tool(
+            "get_space",
+            json!({"node": other, "on_behalf_of": "@bob:example.org"}),
+        )
+        .await;
+    assert_eq!(r["structuredContent"]["code"], "out_of_presence", "{r}");
+    let r = eve
+        .tool("get_tree", json!({"on_behalf_of": "@bob:example.org"}))
+        .await;
+    assert_eq!(r["structuredContent"]["code"], "out_of_presence", "{r}");
+
+    // tools/list for a person on a space: what she may ask there (her rights), recalculated.
+    let names = |v: &Value| -> Vec<String> {
+        v["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["name"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let (_, all) = eve.rpc("tools/list", json!({})).await;
+    assert!(!names(&all).contains(&"space_create".to_owned()), "{all}");
+    let (_, al) = eve
+        .rpc(
+            "tools/list",
+            json!({"_meta": {"stroma/on_behalf_of": "@alice:example.org", "stroma/node": web}}),
+        )
+        .await;
+    let (_, bo) = eve
+        .rpc(
+            "tools/list",
+            json!({"on_behalf_of": "@bob:example.org", "node": web}),
+        )
+        .await;
+    let (al, bo) = (names(&al), names(&bo));
+    assert!(al.contains(&"space_create".to_owned()), "{al:?}");
+    assert!(al.contains(&"role_grant".to_owned()), "{al:?}");
+    assert!(bo.contains(&"space_create".to_owned()), "{bo:?}");
+    assert!(!bo.contains(&"space_archive".to_owned()), "{bo:?}");
+    assert!(al.contains(&"space_archive".to_owned()), "{al:?}");
+    assert!(!al.contains(&"approval_decide".to_owned()), "{al:?}");
+    let (_, dan) = eve
+        .rpc(
+            "tools/list",
+            json!({"on_behalf_of": "@dan:example.org", "node": web}),
+        )
+        .await;
+    assert!(dan.get("error").is_some(), "{dan}");
+
+    // The deployment's documents, to every MCP client.
+    let (_, res) = eve.rpc("resources/list", json!({})).await;
+    assert_eq!(
+        res["result"]["resources"][0]["uri"], "acme://guide",
+        "{res}"
+    );
+    let (_, doc) = eve
+        .rpc("resources/read", json!({"uri": "acme://guide"}))
+        .await;
+    assert!(
+        doc["result"]["contents"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("stroma-daemon"),
+        "{doc}"
+    );
+    let (_, none) = eve
+        .rpc("resources/read", json!({"uri": "acme://nothing"}))
+        .await;
+    assert!(none.get("error").is_some(), "{none}");
 
     // Where its own role holds: done for Bob at once, journaled in his name with the agent; no delegation anywhere.
     let r = eve

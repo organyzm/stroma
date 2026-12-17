@@ -67,6 +67,34 @@ pub struct Tools {
     /// `[agents] present_acts`: what an agent present by its own role runs for
     /// a person without her delegation (the delegation Gate decides each call).
     present_acts: Arc<Vec<String>>,
+    /// Who may see what: under presence (no delegation), a read names a space
+    /// the agent itself may view (its own role there), as the person sees it.
+    presence_access: Option<Arc<dyn stroma_actions::Access>>,
+    /// `[[mcp.resources]]`: documents served to every MCP client.
+    resources: Arc<Vec<Resource>>,
+}
+
+/// A document the MCP server serves (`resources/list`, `resources/read`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Resource {
+    /// e.g. `organyzm://guide`.
+    pub uri: String,
+    pub name: String,
+    pub description: String,
+    /// e.g. `text/markdown`.
+    pub mime_type: String,
+    /// The file it is read from, at each read.
+    pub path: std::path::PathBuf,
+}
+
+/// What `tools/list` knows of the space it filters for.
+#[derive(Debug, Clone)]
+struct Here {
+    key: String,
+    kind: Option<String>,
+    kinds: Vec<String>,
+    loaded: BTreeSet<String>,
+    enabled: BTreeSet<String>,
 }
 
 fn text_result(v: &Value, is_error: bool) -> Value {
@@ -118,7 +146,18 @@ impl Tools {
             openapi: Arc::new(openapi),
             secrets: Arc::new(secrets),
             present_acts: Arc::new(Vec::new()),
+            presence_access: None,
+            resources: Arc::new(Vec::new()),
         }
+    }
+
+    /// Reads under presence: with `[agents] present_acts` set, an agent that
+    /// holds no delegation from the person reads (get_tree, search_spaces,
+    /// get_space, capabilities_at) a space it may itself view by a role of its
+    /// own there, as the person sees it (both: her visibility, its role).
+    pub fn with_presence_reads(mut self, access: Arc<dyn stroma_actions::Access>) -> Self {
+        self.presence_access = Some(access);
+        self
     }
 
     /// `[agents] present_acts`: an agent may name in `on_behalf_of` a person
@@ -248,8 +287,27 @@ impl Tools {
     }
 
     /// Every tool this agent may see now.
-    pub async fn list(&self, agent: &UserId) -> Result<Vec<Value>, String> {
+    /// `tools/list`. With `on_behalf_of` (in the params or their `_meta`,
+    /// `stroma/on_behalf_of`): the actions this agent may ask for that person
+    /// (delegated by her, or any, held for her, when it may be present by its
+    /// own role: `[agents] present_acts`). With `node` too (`stroma/node`):
+    /// only those she may ask there, as the model says (her rights, the kinds,
+    /// the capabilities enabled there), recalculated at each call. Without:
+    /// the actions delegated to the agent by anyone, as before.
+    pub async fn list(&self, agent: &UserId, params: &Value) -> Result<Vec<Value>, String> {
         let now = now_ms();
+        let meta = |k: &str| {
+            params
+                .get(k)
+                .or_else(|| params.pointer(&format!("/_meta/stroma~1{k}")))
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+        };
+        let person = match meta(ON_BEHALF) {
+            Some(p) => Some(UserId::parse(&p).map_err(|e| format!("{ON_BEHALF}: {e}"))?),
+            None => None,
+        };
         let live: Vec<Delegation> = self
             .store
             .delegations_to(agent)
@@ -257,14 +315,26 @@ impl Tools {
             .map_err(|e| e.to_string())?
             .into_iter()
             .filter(|d| d.live(now))
+            .filter(|d| person.as_ref().is_none_or(|p| &d.delegator == p))
             .collect();
+        let present = person.is_some() && !self.present_acts.is_empty();
+        let mut here = None;
+        if let (Some(p), Some(node)) = (&person, meta("node")) {
+            here = Some(self.here(agent, p, &node).await?);
+        }
         let mut tools = self.fixed_tools();
         let mut names: BTreeSet<String> = tools
             .iter()
             .filter_map(|t| t.get("name").and_then(Value::as_str).map(str::to_owned))
             .collect();
         for d in self.pipeline.catalog().list() {
-            if !self.offered(&d.name) || !live.iter().any(|l| l.covers_action(&d.name)) {
+            if !self.offered(&d.name) || !(present || live.iter().any(|l| l.covers_action(&d.name)))
+            {
+                continue;
+            }
+            if let (Some(h), Some(p)) = (&here, &person)
+                && !self.may_here(agent, p, h, &d).await
+            {
                 continue;
             }
             let name = tool_name(&d.name);
@@ -282,15 +352,169 @@ impl Tools {
                     props.insert(ON_BEHALF.into(), on_behalf_schema());
                 }
             }
+            let how = if live.iter().any(|l| l.covers_action(&d.name)) {
+                "delegated to you"
+            } else {
+                "held for the person's approval unless your own role there covers it"
+            };
             tools.push(json!({
                 "name": name,
                 "title": d.name,
-                "description": format!("{} (Stroma action {}, delegated to you. A call may wait for an approval: follow it with get_call.)", d.summary, d.name),
+                "description": format!("{} (Stroma action {}, {how}. A call may wait for an approval: follow it with get_call.)", d.summary, d.name),
                 "inputSchema": schema,
                 "annotations": { "readOnlyHint": !d.mutates, "openWorldHint": d.kind == stroma_actions::ExecutorKind::Http },
+                "_meta": { "stroma/action": d.name, "stroma/label": d.label, "stroma/category": d.category.as_str(),
+                           "stroma/executor": d.executor.0, "stroma/mutates": d.mutates },
             }));
         }
         Ok(tools)
+    }
+
+    /// What `tools/list` needs to know of a space to filter for a person: its
+    /// key, its kind, the kinds of the model, the capabilities loaded and those
+    /// enabled there (read as her, through the agent: she must see it).
+    async fn here(&self, agent: &UserId, person: &UserId, node: &str) -> Result<Here, String> {
+        let actor = Actor::agent_for(person.clone(), agent.clone());
+        let (s, n) = self
+            .api(&actor, Method::GET, &format!("/nodes/{}", enc(node)), None)
+            .await;
+        if s != StatusCode::OK {
+            return Err(format!("node {node}: not found for {person}"));
+        }
+        let key = n
+            .get("key")
+            .and_then(Value::as_str)
+            .unwrap_or(node)
+            .to_owned();
+        let kind = n.get("kind").and_then(Value::as_str).map(str::to_owned);
+        let (_, k) = self.api(&actor, Method::GET, "/kinds", None).await;
+        let kinds: Vec<String> = match k.get("kinds") {
+            Some(Value::Object(m)) => m.keys().cloned().collect(),
+            Some(Value::Array(a)) => a
+                .iter()
+                .filter_map(|x| x.get("name").and_then(Value::as_str).map(str::to_owned))
+                .collect(),
+            _ => Vec::new(),
+        };
+        let (s, l) = self.api(&actor, Method::GET, "/capabilities", None).await;
+        let loaded: BTreeSet<String> = if s == StatusCode::OK {
+            l.get("capabilities")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|c| c.get("name").and_then(Value::as_str).map(str::to_owned))
+                .collect()
+        } else {
+            BTreeSet::new()
+        };
+        let (s, a) = self
+            .api(
+                &actor,
+                Method::GET,
+                &format!("/capabilities/at/{}", enc(&key)),
+                None,
+            )
+            .await;
+        let enabled: BTreeSet<String> = if s == StatusCode::OK {
+            a.get("capabilities")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter(|c| c.get("enabled").and_then(Value::as_bool) != Some(false))
+                .filter_map(|c| {
+                    c.get("capability")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned)
+                })
+                .collect()
+        } else {
+            BTreeSet::new()
+        };
+        Ok(Here {
+            key,
+            kind,
+            kinds,
+            loaded,
+            enabled,
+        })
+    }
+
+    /// Whether the person may ask this action on the space, as the model says:
+    /// its kinds, a capability enabled there, her rights with every space the
+    /// action names being this one (an input field `kind` tried with each kind
+    /// of the model: creating may depend on what is created).
+    async fn may_here(
+        &self,
+        agent: &UserId,
+        person: &UserId,
+        h: &Here,
+        d: &stroma_actions::ActionDescriptor,
+    ) -> bool {
+        if let (Some(ks), Some(k)) = (&d.kinds, &h.kind)
+            && !ks.iter().any(|x| x.as_str() == k)
+        {
+            return false;
+        }
+        if h.loaded.contains(&d.executor.0) && !h.enabled.contains(&d.executor.0) {
+            return false;
+        }
+        if d.targets.is_empty() {
+            return true;
+        }
+        let actor = Actor::agent_for(person.clone(), agent.clone());
+        let mut input = Map::new();
+        for t in &d.targets {
+            input.insert(t.field.clone(), json!(h.key));
+        }
+        let has_kind = d.input_schema.pointer("/properties/kind").is_some();
+        if !has_kind {
+            return self
+                .pipeline
+                .authorized(&actor, &d.name, &Value::Object(input))
+                .await
+                .unwrap_or(false);
+        }
+        for k in &h.kinds {
+            let mut i = input.clone();
+            i.insert("kind".into(), json!(k));
+            if self
+                .pipeline
+                .authorized(&actor, &d.name, &Value::Object(i))
+                .await
+                .unwrap_or(false)
+            {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// `resources/list`: the documents the deployment serves to every MCP
+    /// client (`[[mcp.resources]]`, e.g. what an application is and how it is
+    /// used), read from their files at each read.
+    pub fn resources(&self) -> Vec<Value> {
+        self.resources
+            .iter()
+            .map(|r| json!({ "uri": r.uri, "name": r.name, "description": r.description, "mimeType": r.mime_type }))
+            .collect()
+    }
+
+    /// `resources/read`: one of them, by its URI.
+    pub fn read_resource(&self, uri: &str) -> Result<Value, String> {
+        let r = self
+            .resources
+            .iter()
+            .find(|r| r.uri == uri)
+            .ok_or_else(|| format!("unknown resource {uri}"))?;
+        let text = std::fs::read_to_string(&r.path)
+            .map_err(|e| format!("resource {uri} cannot be read: {e}"))?;
+        Ok(json!({ "contents": [{ "uri": r.uri, "mimeType": r.mime_type, "text": text }] }))
+    }
+
+    /// `[[mcp.resources]]`: the documents served to MCP clients.
+    pub fn with_resources(mut self, resources: Vec<Resource>) -> Self {
+        self.resources = Arc::new(resources);
+        self
     }
 
     fn openapi_op(&self, op: &str) -> Option<(String, Value)> {
@@ -315,7 +539,7 @@ impl Tools {
                 "description": "The agent account you are signed in as, and the delegations you hold: who delegated, which actions, on which space and below, until when.",
                 "inputSchema": { "type": "object", "properties": {} }, "annotations": { "readOnlyHint": true } }),
             json!({ "name": "list_actions", "title": "Actions",
-                "description": "Every action offered to agents (built-in and capabilities), with its input schema and whether the person delegated it to you. Others can still be asked with call_action: they wait for the person's approval.",
+                "description": "Every action offered to agents (built-in and capabilities), with its input schema, label, category, executor (builtin, or the capability that serves it), the kinds it is offered in, and whether the person delegated it to you. Others can still be asked with call_action: they wait for the person's approval.",
                 "inputSchema": { "type": "object", "properties": { ON_BEHALF: on_behalf_schema() } }, "annotations": { "readOnlyHint": true } }),
             json!({ "name": "call_action", "title": "Call an action",
                 "description": "Call any Stroma action for the person: run at once if delegated, else held for the person's approval from their own device (follow it with get_call). Refused beyond the person's rights.",
@@ -451,6 +675,8 @@ impl Tools {
             .filter(|d| self.offered(&d.name))
             .map(|d| {
                 json!({ "name": d.name, "summary": d.summary, "mutates": d.mutates,
+                        "label": d.label, "category": d.category.as_str(),
+                        "executor": d.executor.0, "kinds": d.kinds,
                         "delegated": delegated.iter().any(|l| l.covers_action(&d.name)),
                         "input_schema": d.input_schema })
             })
@@ -614,7 +840,12 @@ impl Tools {
         };
         let now = now_ms();
         let live: Vec<&Delegation> = ds.iter().filter(|d| d.live(now)).collect();
-        if live.is_empty() {
+        let presence = if live.is_empty() && !self.present_acts.is_empty() {
+            self.presence_access.clone()
+        } else {
+            None
+        };
+        if live.is_empty() && presence.is_none() {
             let why = crate::delegation::why_none(&ds, &person, agent, now);
             return Ok(text_result(
                 &json!({ "code": "denied", "error": why }),
@@ -644,7 +875,29 @@ impl Tools {
         }
         // The space named must be one delegated to this agent, or below one.
         let mut roots: Vec<Option<String>> = vec![None];
-        if let Some(np) = node_param {
+        if let (Some(np), Some(access)) = (node_param, &presence) {
+            // Present by its own role, without a delegation: a space it may view itself.
+            let Some(raw) = params.get(np).cloned() else {
+                return Ok(text_result(
+                    &json!({ "code": "out_of_presence", "error": format!("name the space ({np}): without a delegation you read only where a role of your own holds") }),
+                    true,
+                ));
+            };
+            let own = match self.key_of(&raw).await {
+                Some(k) => access
+                    .explain(agent, "view", &k)
+                    .await
+                    .map(|e| e.allowed)
+                    .unwrap_or(false),
+                None => false,
+            };
+            if !own {
+                return Ok(text_result(
+                    &json!({ "code": "out_of_presence", "error": format!("{raw} is not a space where a role of your own holds (and {person} delegated nothing to you)") }),
+                    true,
+                ));
+            }
+        } else if let Some(np) = node_param {
             match params.get(np).cloned() {
                 Some(raw) => {
                     let key = self.key_of(&raw).await;

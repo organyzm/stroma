@@ -748,6 +748,31 @@ impl Pipeline {
         Ok(desc)
     }
 
+    /// Whether `actor` may ask `action` with this input as far as the model
+    /// says (targets resolved, kinds offered, the Authorizer: permitted, or
+    /// only proposed), without the schema, the Gates nor anything run: what a
+    /// list of the actions one may ask somewhere (MCP `tools/list`) shows.
+    /// `None`: no such action.
+    pub async fn authorized(&self, actor: &Actor, action: &str, input: &Value) -> Option<bool> {
+        let desc = self.catalog.get(action)?;
+        let Ok(targets) = self.resolve_targets(desc.as_ref(), input).await else {
+            return Some(false);
+        };
+        if let (Some(allowed), Some(main)) =
+            (&desc.kinds, targets.first().and_then(|t| t.kind.as_ref()))
+            && !allowed.contains(main)
+        {
+            return Some(false);
+        }
+        let request = AuthzRequest {
+            actor: actor.clone(),
+            action: desc.name.clone(),
+            targets,
+            input: input.clone(),
+        };
+        Some(self.authorizer.may_offer(&request).await)
+    }
+
     /// Targets resolved, kinds, Authorizer; with why the actor may only
     /// propose the call (`AuthzDecision::Propose`), if so.
     async fn authorize(

@@ -35,6 +35,55 @@ use crate::store::AuthzError;
 pub const ADOPT_LEVEL: i64 = 50;
 
 impl Authz {
+    /// The permissions the model asks on each node of the call (a kind's own `create:` for what is created): held,
+    /// or enough to propose it (`ask`). Nothing else of the input (which role is given, one per person...): what a
+    /// list of the actions one may ask somewhere shows (`Authorizer::may_offer`).
+    pub async fn offered(&self, req: &AuthzRequest) -> Result<bool, AuthzError> {
+        let user = &req.actor.user;
+        let kind_create = if matches!(req.action.as_str(), "space.create" | "space.adopt") {
+            req.input
+                .get("kind")
+                .and_then(Value::as_str)
+                .and_then(|k| stroma_graph::KindName::parse(k).ok())
+                .and_then(|k| self.engine.kind_def(&k))
+                .and_then(|d| d.create)
+        } else {
+            None
+        };
+        for t in &req.targets {
+            let permission = match (&kind_create, t.role.as_str()) {
+                (Some(p), "parent") => p.clone(),
+                _ => self
+                    .model()
+                    .permission_for(&req.action, &t.role)
+                    .unwrap_or(&t.permission)
+                    .to_owned(),
+            };
+            if req.actor.is_agent() && permission == "approve" {
+                return Ok(false);
+            }
+            let Some(node) = &t.node else {
+                continue;
+            };
+            if self.engine.explain(user, &permission, node).await?.allowed {
+                continue;
+            }
+            let proposable = match self.model().approval_for(&req.action) {
+                Some(spec) => match &spec.ask {
+                    Some(ask) if spec.ask_on() == t.role => {
+                        ask == ANYONE || self.engine.explain(user, ask, node).await?.allowed
+                    }
+                    _ => false,
+                },
+                None => false,
+            };
+            if !proposable {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
     /// Permitted, refused (with the reason), or only proposed (`ask`).
     pub async fn decide(&self, req: &AuthzRequest) -> Result<AuthzDecision, AuthzError> {
         let refuse = |reason: String| Ok(AuthzDecision::Refuse { reason });
@@ -428,6 +477,10 @@ impl Authz {
 
 #[async_trait]
 impl Authorizer for Authz {
+    async fn may_offer(&self, request: &AuthzRequest) -> bool {
+        self.offered(request).await.unwrap_or(false)
+    }
+
     async fn authorize(&self, request: &AuthzRequest) -> AuthzDecision {
         match self.decide(request).await {
             Ok(d) => d,

@@ -67,6 +67,11 @@ outside a delegation, instead of being denied; beyond her rights it is refused. 
 the agent, as under a delegation, and `get_call` reads it for the person named. Never `*` (`prefix.*` at most):
 the actions never offered to an agent stay denied.
 
+A **device-only** action (the model's `device:`) asked by an agent for a person (through a delegation or its presence) is
+held until that person confirms it from her own verified device, as when she asks it from a session (when
+`[requests]` confirms such calls); never `approval.decide` nor `member.vouch`, never for an agent calling for itself,
+and denied, with the reason, when the model would also make it wait for someone else.
+
 ```toml
 [agents]
 present_acts = ["memory.read", "memory.write", "ai.*"]
@@ -88,13 +93,25 @@ own origin and `[mcp] allowed_origins`).
 **Tools**, generated from the catalog and the OpenAPI description, for the signed-in agent:
 
 - one tool per action that is delegated to it (by anyone, live) and offered to agents (`space.create` → `space_create`),
-  with the action's input schema plus `on_behalf_of` (needed only when several people delegated to it);
+  with the action's input schema plus `on_behalf_of` (needed only when several people delegated to it), and in its
+  `_meta`: `stroma/action`, `stroma/label`, `stroma/category`, `stroma/executor`, `stroma/mutates`;
+- **for a person, on a space**: `tools/list` with `on_behalf_of` and `node` (in its params, or in their `_meta` as
+  `stroma/on_behalf_of`, `stroma/node`) lists the actions the agent may ask for her (delegated by her, or any when
+  `present_acts` is set: held for her outside them), only those she may ask there as the model says: the
+  permission it asks on each space the action names (that space; for an action with a `kind` field, any kind),
+  enough to propose it counts, the action's kinds, a capability enabled there; recalculated at each call. A space she
+  does not see: an error. What a real call says (which role is given, one per person...) is still checked when it runs;
 - `call_action` / `preview_action` `{action, input}`: any other action (what was not delegated waits for the person),
   `list_actions` (with `delegated` per action);
 - reads from the OpenAPI description, limited to the delegated spaces and below, as the person sees them: `get_tree`,
-  `search_spaces`, `get_space`, `capabilities_at`, `get_kinds`;
+  `search_spaces`, `get_space`, `capabilities_at`, `get_kinds`; without a delegation, under presence, a space the
+  agent may view by a role of its own (named: `node`, `root`), as she sees it;
 - `get_call` `{call_id, wait_seconds}` and `list_calls`: the agent's own calls (a held call is followed until done);
   `whoami`: the agent and its live delegations. No tool lists or decides approvals.
+
+**Resources** (`resources/list`, `resources/read`): the documents the deployment serves to every MCP client,
+`[[mcp.resources]]` (e.g. what the application built on Stroma is and how it is used), read from their file at each
+read; none by default.
 
 Every tool runs through `/_stroma/v1` in-process, with a one-minute session of the person marked as this agent: the same
 routes, answers (`200 done`, `202 held`, `4xx code`), write path and journal as any client.
@@ -138,6 +155,13 @@ refresh_ttl_days = 30
 matrix_sso = true           # accounts of other homeservers (SSO + OpenID)
 allowed_origins = []        # browser origins besides [api] public_url
 # client_urls = { "other.example" = "https://matrix.other.example" }   # instead of .well-known/matrix/client
+
+[[mcp.resources]]           # documents for every MCP client (or resources = [{...}, ...] on one line)
+uri = "acme://guide"
+name = "Acme guide"
+description = "What Acme is and where each gesture is."
+mime_type = "text/markdown" # the default
+path = "/etc/stroma/acme/guide.md"
 
 [mcp.mas]                   # local accounts: a static client of MAS
 issuer = "https://auth.acme.example/"

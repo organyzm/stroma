@@ -220,6 +220,8 @@ pub struct McpWiring {
     /// `[agents] present_acts`: what an agent present by its own role runs
     /// for a person without her delegation (empty: nothing).
     pub present_acts: Vec<String>,
+    /// `[[mcp.resources]]`: documents served to every MCP client.
+    pub resources: Vec<stroma_mcp::Resource>,
 }
 
 /// The parts of stroma-capabilities chosen by the daemon.
@@ -856,7 +858,9 @@ pub fn assemble(c: &Components, authorizer: Arc<dyn Authorizer>) -> Result<Assem
             internal,
             stroma_api::openapi::document(),
         )
-        .with_presence(m.present_acts.clone());
+        .with_presence(m.present_acts.clone())
+        .with_presence_reads(c.authz.clone())
+        .with_resources(m.resources.clone());
         api = api.merge(stroma_mcp::router(stroma_mcp::McpServer::new(
             tools,
             m.allowed_origins.clone(),

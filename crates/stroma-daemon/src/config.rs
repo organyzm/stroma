@@ -217,6 +217,25 @@ struct RawMcp {
     #[serde(default)]
     client_urls: std::collections::BTreeMap<String, String>,
     mas: Option<RawMas>,
+    #[serde(default)]
+    resources: Vec<RawResource>,
+}
+
+/// `[[mcp.resources]]`: a document served to every MCP client.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawResource {
+    uri: String,
+    name: String,
+    #[serde(default)]
+    description: String,
+    #[serde(default = "default_resource_mime")]
+    mime_type: String,
+    path: PathBuf,
+}
+
+fn default_resource_mime() -> String {
+    "text/markdown".into()
 }
 
 #[derive(Debug, Deserialize)]
@@ -240,6 +259,7 @@ impl Default for RawMcp {
             matrix_sso: true,
             client_urls: std::collections::BTreeMap::new(),
             mas: None,
+            resources: Vec::new(),
         }
     }
 }
@@ -266,6 +286,8 @@ pub struct McpConfig {
     pub client_urls: std::collections::BTreeMap<String, String>,
     /// Sign-in of local accounts by MAS (Stroma a client of MAS).
     pub mas: Option<MasClientConfig>,
+    /// `[[mcp.resources]]`: documents served to every MCP client (`resources/read`).
+    pub resources: Vec<stroma_mcp::Resource>,
 }
 
 #[derive(Debug, Clone)]
@@ -285,6 +307,7 @@ impl Default for McpConfig {
             access_ttl_secs: default_mcp_access_ttl(),
             refresh_ttl_days: default_mcp_refresh_days(),
             matrix_sso: true,
+            resources: Vec::new(),
             client_urls: std::collections::BTreeMap::new(),
             mas: None,
         }
@@ -302,6 +325,28 @@ impl RawMcp {
         }
         if self.access_ttl_secs == 0 || self.refresh_ttl_days == 0 {
             return err("mcp.access_ttl_secs and mcp.refresh_ttl_days must be at least 1");
+        }
+        let mut resources = Vec::new();
+        for r in self.resources {
+            if !r.uri.contains("://") || r.name.trim().is_empty() {
+                return Err(ConfigError(format!(
+                    "mcp.resources: {} needs a URI (scheme://...) and a name",
+                    r.uri
+                )));
+            }
+            if resources
+                .iter()
+                .any(|x: &stroma_mcp::Resource| x.uri == r.uri)
+            {
+                return Err(ConfigError(format!("mcp.resources: {} twice", r.uri)));
+            }
+            resources.push(stroma_mcp::Resource {
+                uri: r.uri,
+                name: r.name,
+                description: r.description,
+                mime_type: r.mime_type,
+                path: r.path,
+            });
         }
         let mas = match self.mas {
             None => None,
@@ -338,6 +383,7 @@ impl RawMcp {
             matrix_sso: self.matrix_sso,
             client_urls: self.client_urls,
             mas,
+            resources,
         })
     }
 }
@@ -1593,6 +1639,28 @@ mod tests {
         assert_eq!(c.approval.params["expire_after"], "5m");
         assert_eq!(c.agents.users, vec!["@eve:other.example".to_owned()]);
         assert!(c.agents.node_agent.is_none() && c.agents.present_acts.is_empty());
+        assert!(c.mcp.resources.is_empty());
+        let res = format!(
+            "{MINIMAL}\n[[mcp.resources]]\nuri = \"acme://guide\"\nname = \"Guide\"\npath = \"/etc/acme/guide.md\"\n"
+        );
+        let r = &parse(&res).unwrap().mcp.resources[0];
+        assert_eq!(
+            (r.uri.as_str(), r.mime_type.as_str()),
+            ("acme://guide", "text/markdown")
+        );
+        let inline = format!(
+            "{MINIMAL}\n[mcp]\nresources = [{{uri = \"acme://guide\", name = \"G\", path = \"/g.md\"}}]\n"
+        );
+        assert_eq!(parse(&inline).unwrap().mcp.resources.len(), 1);
+        for bad in [
+            "uri = \"guide\", name = \"G\", path = \"/g\"",
+            "uri = \"a://b\", name = \" \", path = \"/g\"",
+        ] {
+            assert!(
+                parse(&format!("{MINIMAL}\n[mcp]\nresources = [{{{bad}}}]\n")).is_err(),
+                "{bad}"
+            );
+        }
         let present = format!("{MINIMAL}\n[agents]\npresent_acts = [\"memory.write\", \"ai.*\"]\n");
         assert_eq!(
             parse(&present).unwrap().agents.present_acts,

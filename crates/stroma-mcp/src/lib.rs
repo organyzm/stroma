@@ -38,7 +38,7 @@ pub use gate::DelegationGate;
 pub use oauth::{MCP_PATH, MasConfig, OAUTH_PATH, OAuth, OAuthConfig};
 pub use server::McpServer;
 pub use store::{McpStore, MemMcpStore, PgMcpStore};
-pub use tools::Tools;
+pub use tools::{Resource, Tools};
 
 /// The routes of MCP: the server, its OAuth metadata and authorization server.
 pub fn router(server: McpServer) -> Router {

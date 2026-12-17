@@ -8,10 +8,14 @@
 //! With [`DeviceGate::confirm_with`] (stroma-08: widgets and API clients),
 //! such a call from a person is not refused but **held until the person
 //! confirms it from their own verified device** (their command center):
-//! the device proof comes later, before anything runs. Never for an agent,
-//! never for the actions whose executor needs the proof itself
-//! ([`NEVER_CONFIRMED`]), and never when the call would also wait for
+//! the device proof comes later, before anything runs. Never for an agent
+//! calling for itself, never for the actions whose executor needs the proof
+//! itself ([`NEVER_CONFIRMED`]), and never when the call would also wait for
 //! someone's approval (one wait at a time: send it from a device instead).
+//! An agent acting for a person (`Actor::agent_for`: a delegation, or its
+//! presence in a space) asks it for her like a session would: held until she
+//! confirms it from her own device (the model's `by: self, when: agent` wait
+//! for the same person is that same wait); an agent never decides it.
 
 use std::sync::Arc;
 
@@ -91,8 +95,38 @@ impl Gate for DeviceGate {
             let Some(c) = &self.confirm else {
                 return refuse;
             };
-            if request.actor.is_agent() || NEVER_CONFIRMED.contains(&request.action.as_str()) {
+            if NEVER_CONFIRMED.contains(&request.action.as_str())
+                || (request.actor.is_agent() && request.actor.agent.is_none())
+            {
                 return refuse;
+            }
+            let person = request.actor.user.clone();
+            if let Some(agent) = request.actor.agent.clone() {
+                let reason = format!(
+                    "asked by the agent {agent} for you; needs your own device: confirm it in Impulse (answer its poll, or reply approve)"
+                );
+                return match self.inner.check(request).await {
+                    GateDecision::Allow => GateDecision::Hold(Hold {
+                        reason,
+                        by: Approver::User(person),
+                        node: None,
+                        expires_at_ms: c.clock.now_ms() + c.ttl_ms,
+                        flow: c.flow.clone(),
+                    }),
+                    GateDecision::Hold(h) if h.by == Approver::User(person.clone()) => {
+                        GateDecision::Hold(Hold {
+                            reason: format!("{}; {reason}", h.reason),
+                            ..h
+                        })
+                    }
+                    GateDecision::Deny { reason } => GateDecision::Deny { reason },
+                    GateDecision::Hold(h) => GateDecision::Deny {
+                        reason: format!(
+                            "{} would also wait for {} ({}): asked by an agent, a device-only action waits for its person only; send it from your own device",
+                            request.action, h.by, h.reason
+                        ),
+                    },
+                };
             }
             return match self.inner.check(request).await {
                 GateDecision::Allow => GateDecision::Hold(Hold {
@@ -184,6 +218,23 @@ mod tests {
         }
     }
 
+    /// The model's wait for the person herself (by: self, when: agent).
+    #[derive(Debug)]
+    struct HoldSelf;
+
+    #[async_trait]
+    impl Gate for HoldSelf {
+        async fn check(&self, r: &GateRequest) -> GateDecision {
+            GateDecision::Hold(Hold {
+                reason: "an agent waits for its person".into(),
+                by: Approver::User(r.actor.user.clone()),
+                node: None,
+                expires_at_ms: 1,
+                flow: "f".into(),
+            })
+        }
+    }
+
     fn confirm() -> Confirm {
         Confirm {
             flow: "stroma/default/approval".into(),
@@ -229,11 +280,35 @@ mod tests {
                 "{a}"
             );
         }
-        let eve = Actor::agent(UserId::parse("@eve:acme.example").unwrap());
+        let eve = UserId::parse("@eve:acme.example").unwrap();
         assert!(matches!(
-            g.check(&req("role.grant", eve)).await,
+            g.check(&req("role.grant", Actor::agent(eve.clone()))).await,
             GateDecision::Deny { .. }
         ));
+        // An agent acting for Bob: held for Bob's own device, never for the agent.
+        let for_bob = Actor::agent_for(bob.user.clone(), eve);
+        match g.check(&req("role.grant", for_bob.clone())).await {
+            GateDecision::Hold(h) => {
+                assert_eq!(h.by, Approver::User(bob.user.clone()));
+                assert!(h.reason.contains("@eve:acme.example"), "{}", h.reason);
+            }
+            other => panic!("held for Bob, got {other:?}"),
+        }
+        for a in NEVER_CONFIRMED {
+            assert!(
+                matches!(
+                    g.check(&req(a, for_bob.clone())).await,
+                    GateDecision::Deny { .. }
+                ),
+                "{a}"
+            );
+        }
+        // The model's own wait for Bob (by: self, when: agent) is that same wait.
+        let g2 = DeviceGate::new(Arc::new(HoldSelf), vec!["role.*".into()]).confirm_with(confirm());
+        match g2.check(&req("role.grant", for_bob.clone())).await {
+            GateDecision::Hold(h) => assert_eq!(h.by, Approver::User(bob.user.clone())),
+            other => panic!("held for Bob, got {other:?}"),
+        }
         // One wait at a time: when the call would also wait for an approval, refused.
         let g = DeviceGate::new(Arc::new(HoldAll), vec!["role.*".into()]).confirm_with(confirm());
         assert!(matches!(

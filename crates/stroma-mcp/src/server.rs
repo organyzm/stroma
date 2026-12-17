@@ -269,7 +269,7 @@ async fn handle(s: &McpServer, headers: &HeaderMap, body: &[u8]) -> Response {
                 id,
                 json!({
                     "protocolVersion": version,
-                    "capabilities": { "tools": { "listChanged": false } },
+                    "capabilities": { "tools": { "listChanged": false }, "resources": { "listChanged": false } },
                     "serverInfo": { "name": "stroma", "title": "Stroma", "version": env!("CARGO_PKG_VERSION") },
                     "instructions": INSTRUCTIONS,
                 }),
@@ -281,7 +281,7 @@ async fn handle(s: &McpServer, headers: &HeaderMap, body: &[u8]) -> Response {
             return res;
         }
         "ping" => rpc_result(id, json!({})),
-        "tools/list" => match s.tools.list(&agent).await {
+        "tools/list" => match s.tools.list(&agent, &params).await {
             Ok(tools) => rpc_result(id, json!({ "tools": tools })),
             Err(e) => rpc_error(id, -32603, e),
         },
@@ -299,7 +299,17 @@ async fn handle(s: &McpServer, headers: &HeaderMap, body: &[u8]) -> Response {
                 Err(e) => rpc_error(id, -32602, e),
             }
         }
-        "resources/list" => rpc_result(id, json!({ "resources": [] })),
+        "resources/list" => rpc_result(id, json!({ "resources": s.tools.resources() })),
+        "resources/read" => {
+            let uri = params
+                .get("uri")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            match s.tools.read_resource(uri) {
+                Ok(v) => rpc_result(id, v),
+                Err(e) => rpc_error(id, -32002, e),
+            }
+        }
         "prompts/list" => rpc_result(id, json!({ "prompts": [] })),
         other => rpc_error(id, -32601, format!("unknown method {other}")),
     };
