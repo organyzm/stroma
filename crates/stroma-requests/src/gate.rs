@@ -14,8 +14,10 @@
 //! someone's approval (one wait at a time: send it from a device instead).
 //! An agent acting for a person (`Actor::agent_for`: a delegation, or its
 //! presence in a space) asks it for her like a session would: held until she
-//! confirms it from her own device (the model's `by: self, when: agent` wait
-//! for the same person is that same wait); an agent never decides it.
+//! confirms it from her own device; when the model makes it wait anyway (its
+//! approvals: the person herself, or who holds a permission there), that wait
+//! alone, decided from a verified device (`approval.decide`); an agent never
+//! decides it.
 
 use std::sync::Arc;
 
@@ -113,19 +115,16 @@ impl Gate for DeviceGate {
                         expires_at_ms: c.clock.now_ms() + c.ttl_ms,
                         flow: c.flow.clone(),
                     }),
-                    GateDecision::Hold(h) if h.by == Approver::User(person.clone()) => {
-                        GateDecision::Hold(Hold {
-                            reason: format!("{}; {reason}", h.reason),
-                            ..h
-                        })
-                    }
-                    GateDecision::Deny { reason } => GateDecision::Deny { reason },
-                    GateDecision::Hold(h) => GateDecision::Deny {
+                    // The model's own wait (the person, or who holds a permission there): that one wait;
+                    // its decision comes from a verified device (approval.decide), never from the agent.
+                    GateDecision::Hold(h) => GateDecision::Hold(Hold {
                         reason: format!(
-                            "{} would also wait for {} ({}): asked by an agent, a device-only action waits for its person only; send it from your own device",
-                            request.action, h.by, h.reason
+                            "{}; asked by the agent {agent}, decided from a device",
+                            h.reason
                         ),
-                    },
+                        ..h
+                    }),
+                    GateDecision::Deny { reason } => GateDecision::Deny { reason },
                 };
             }
             return match self.inner.check(request).await {
@@ -303,11 +302,17 @@ mod tests {
                 "{a}"
             );
         }
-        // The model's own wait for Bob (by: self, when: agent) is that same wait.
+        // The model's own wait for Bob (by: self, when: agent) is that same wait; a wait for who holds a
+        // permission (an agent's call always waits where a rule applies) too, decided from a device.
         let g2 = DeviceGate::new(Arc::new(HoldSelf), vec!["role.*".into()]).confirm_with(confirm());
         match g2.check(&req("role.grant", for_bob.clone())).await {
             GateDecision::Hold(h) => assert_eq!(h.by, Approver::User(bob.user.clone())),
             other => panic!("held for Bob, got {other:?}"),
+        }
+        let g3 = DeviceGate::new(Arc::new(HoldAll), vec!["role.*".into()]).confirm_with(confirm());
+        match g3.check(&req("role.grant", for_bob.clone())).await {
+            GateDecision::Hold(h) => assert_eq!(h.by, Approver::Permission("manage".into())),
+            other => panic!("held for the approvers, got {other:?}"),
         }
         // One wait at a time: when the call would also wait for an approval, refused.
         let g = DeviceGate::new(Arc::new(HoldAll), vec!["role.*".into()]).confirm_with(confirm());

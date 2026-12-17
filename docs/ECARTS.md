@@ -587,7 +587,8 @@ before any code. Each line: what changed, why, and where it is decided.
   (all taken as that space), not at its other fields: an action listed may still be refused when it runs (a role one
   does not hold, one per person...), with Stroma's reason. Enough to propose counts as may ask.
 - A device-only action (role.*, member.invite, member.remove in Organyzm's model) asked by an agent for a person is held
-  for her own device instead of refused: the rule R3 holds (her decision is an `approval.decide` from her device, and
-  the call runs only then); an agent still never decides.
+  for her own device instead of refused, or for the model's own wait when it has one (e.g. role.grant: who holds grant,
+  as an agent's call always waits where a rule applies): the rule R3 holds as for a proposal (the decision is an
+  `approval.decide` from a verified device, and the call runs only then); an agent still never decides.
 - Reads without a delegation under presence: only a space the agent itself may view (its own role), as the person sees
   it; no read of the whole organisation.

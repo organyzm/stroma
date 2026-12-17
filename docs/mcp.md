@@ -69,8 +69,9 @@ the actions never offered to an agent stay denied.
 
 A **device-only** action (the model's `device:`) asked by an agent for a person (through a delegation or its presence) is
 held until that person confirms it from her own verified device, as when she asks it from a session (when
-`[requests]` confirms such calls); never `approval.decide` nor `member.vouch`, never for an agent calling for itself,
-and denied, with the reason, when the model would also make it wait for someone else.
+`[requests]` confirms such calls); when the model makes it wait anyway (its `approvals:`, for her or for who holds a
+permission there), that one wait, decided from a verified device; never `approval.decide` nor `member.vouch`, never
+for an agent calling for itself.
 
 ```toml
 [agents]

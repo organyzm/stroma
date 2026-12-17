@@ -13,7 +13,8 @@ may change formats, always with a migration and a note here.
   `Authorizer::may_offer` (default: not refused; `Authz`: the permissions only). `[[mcp.resources]]`
   (uri, name, description, mime_type, path): `resources/list` and `resources/read`. Reads (`get_space`, `get_tree`…)
   under presence, without a delegation, on a space the agent may view by its own role. A device-only action asked by
-  an agent for a person is held for her confirmation from her own device (as from a session) instead of denied.
+  an agent for a person is held for her confirmation from her own device (as from a session), or for the model's own
+  wait when it has one (decided from a verified device), instead of denied.
   `list_actions` gives `label`, `category`, `executor`, `kinds`. No migration. Tests `tests/mcp.rs`,
   `stroma-requests` `gate.rs`.
 - **An agent present by its own role acts there without a delegation** (oz-stroma-28, Organyzm's Glia as a switch in
