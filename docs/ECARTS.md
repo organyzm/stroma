@@ -730,3 +730,17 @@ before any code. Each line: what changed, why, and where it is decided.
   production before an OAuth application exists at either provider (none given yet). Before, the daemon refused the
   configuration; now it warns at start, serves the capability's actions, and `POST /accounts/{capability}/connect`
   answers `503 oauth_not_configured` (distinct from `no_oauth`, a capability whose accounts are API keys).
+
+## oz-stroma-28 (an agent present by its own role, Organyzm's Glia switch)
+
+- `[agents] present_acts` lets an agent act for a person without her delegation where a role of its own holds: the
+  rule "delegation ≤ rights" still holds (her rights and the agent's are both checked at each call), "an agent never
+  approves" and "every call journaled" too; what changes is that the person does not sign a delegation first. Asked by
+  Organyzm (Julien 2026-12-17: Glia a switch in the Capabilities, on by default, option B), off by default here.
+- Stroma does not check that the person named in `on_behalf_of` asked the agent anything (e.g. the message that
+  called it): it checks her rights and the agent's. A misbehaving agent present in a space could act there for any
+  person present, within both rights, for the configured actions only; with a delegation it could already act for
+  everyone who delegated to it. Checking the calling message (its event, its sender, its mention of the agent) is left
+  for later (a-trancher of Organyzm).
+- Without a delegation, a call outside `present_acts` is held for the person named rather than denied (when presence is
+  configured): she sees it in her command center and refuses it if she did not ask.

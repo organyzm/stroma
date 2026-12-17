@@ -13,6 +13,15 @@
 //!   (`by: self`, the default flow), unless the inner Gate denies it, or would
 //!   hold it for someone else (one wait at a time: Deny with the reason).
 //!
+//! Presence (`[agents] present_acts`, unset by default): an agent present in a
+//! space by a role of its own there (e.g. each space's assistant) runs these
+//! actions there for a person without her delegation, when **both** the
+//! person (the Authorizer, before any Gate) and the agent itself (asked here
+//! as `Actor::agent`, its own roles) may; the call is journaled in the
+//! person's name with the agent, as under a delegation. Anything else, or
+//! where its own role does not hold, waits for the person (`by: self`) as
+//! outside a delegation, instead of being denied for want of one.
+//!
 //! The Authorizer runs before any Gate, as the person: an agent never exceeds
 //! the person's rights, whatever was delegated. `check` has no side effect
 //! (also asked for previews).
@@ -21,13 +30,16 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use stroma_actions::{Clock, Gate, GateDecision, GateRequest, Hold};
-use stroma_graph::NodeKey;
+use stroma_actions::{
+    Authorizer, AuthzDecision, AuthzRequest, Clock, Gate, GateDecision, GateRequest, Hold,
+};
 use stroma_graph::ports::held::Approver;
 use stroma_graph::ports::store::GraphStore;
+use stroma_graph::{Actor, NodeKey, UserId};
 
 use crate::delegation::{Delegation, never_for_agents, why_none};
 use crate::store::McpStore;
+use crate::util::matches;
 
 #[derive(Debug, Clone)]
 pub struct DelegationGate {
@@ -41,6 +53,17 @@ pub struct DelegationGate {
     flow: String,
     /// How long the person has to approve a call outside the delegation.
     hold_ms: i64,
+    /// `[agents] present_acts`: what an agent present by its own role runs
+    /// for a person without her delegation (`None`: nothing).
+    presence: Option<Presence>,
+}
+
+/// What an agent present in a space by a role of its own runs there for a
+/// person without her delegation, and the Authorizer that judges its own rights.
+#[derive(Debug, Clone)]
+pub struct Presence {
+    acts: Vec<String>,
+    authorizer: Arc<dyn Authorizer>,
 }
 
 impl DelegationGate {
@@ -61,7 +84,37 @@ impl DelegationGate {
             clock,
             flow,
             hold_ms,
+            presence: None,
         }
+    }
+
+    /// `[agents] present_acts` (names or `prefix.*`): an agent present in a
+    /// space by its own role runs these actions there for a person without her
+    /// delegation, within both their rights (`authorizer` judges the agent's).
+    /// Empty: nothing (every call of an agent needs a delegation).
+    pub fn with_presence(mut self, acts: Vec<String>, authorizer: Arc<dyn Authorizer>) -> Self {
+        self.presence = (!acts.is_empty()).then_some(Presence { acts, authorizer });
+        self
+    }
+
+    /// The call is one of `present_acts`, names a space, and the agent itself
+    /// (its own roles, as `Actor::agent`) may make it on every node it names.
+    async fn present(&self, agent: &UserId, r: &GateRequest) -> bool {
+        let Some(p) = &self.presence else {
+            return false;
+        };
+        if !p.acts.iter().any(|a| matches(a, &r.action))
+            || !r.targets.iter().any(|t| t.node.is_some())
+        {
+            return false;
+        }
+        let own = AuthzRequest {
+            actor: Actor::agent(agent.clone()),
+            action: r.action.clone(),
+            targets: r.targets.clone(),
+            input: r.input.clone(),
+        };
+        matches!(p.authorizer.authorize(&own).await, AuthzDecision::Permit)
     }
 
     /// `node` is `top` or below it.
@@ -137,15 +190,22 @@ impl Gate for DelegationGate {
             }
         };
         let live: Vec<&Delegation> = all.iter().filter(|d| d.live(now)).collect();
-        if live.is_empty() {
+        if live.is_empty() && self.presence.is_none() {
             return GateDecision::Deny {
                 reason: why_none(&all, &person, &agent, now),
             };
         }
-        if self.covered(&live, r).await {
+        if !live.is_empty() && self.covered(&live, r).await {
             return self.inner.check(r).await;
         }
-        let outside = format!("outside what {person} delegated to {agent}");
+        if self.present(&agent, r).await {
+            return self.inner.check(r).await;
+        }
+        let outside = if live.is_empty() {
+            format!("outside what {agent} does for {person} where it is present")
+        } else {
+            format!("outside what {person} delegated to {agent}")
+        };
         match self.inner.check(r).await {
             GateDecision::Deny { reason } => GateDecision::Deny { reason },
             GateDecision::Hold(h) if h.by == Approver::User(person.clone()) => {

@@ -389,6 +389,7 @@ async fn serve(config: Config) -> std::io::Result<()> {
             server_name: config.matrix.server_name.clone(),
             oauth: mcp_oauth,
             allowed_origins: config.mcp.allowed_origins.clone(),
+            present_acts: config.agents.present_acts.clone(),
         }),
         store: store.clone(),
         feed: store.clone(),

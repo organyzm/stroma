@@ -41,6 +41,11 @@ const PUBLIC: &str = "https://stroma.example.org";
 const EVE: &str = "@stroma_agent_eve:example.org";
 
 fn components() -> Components {
+    components_with(&[])
+}
+
+/// The components, `[agents] present_acts` given.
+fn components_with(present_acts: &[&str]) -> Components {
     let store = MemStore::new();
     let matrix = Arc::new(FakeMatrix::new("@stroma:example.org"));
     let authz = Arc::new(stroma_authz::Authz::new(
@@ -85,6 +90,7 @@ fn components() -> Components {
                 client_urls: Default::default(),
             }),
             allowed_origins: Vec::new(),
+            present_acts: present_acts.iter().map(|a| (*a).to_owned()).collect(),
         }),
     }
 }
@@ -667,4 +673,197 @@ async fn oauth_code_flow_with_pkce_and_refresh_rotation() {
         (s, e["error"].as_str()),
         (StatusCode::BAD_REQUEST, Some("unsupported_grant_type"))
     );
+}
+
+/// `[agents] present_acts` (option B of Organyzm's Glia): an agent present in a space by a role of its own runs those
+/// actions there for a person without her delegation, within both their rights; elsewhere, or another action, it waits
+/// for the person (`by: self`); beyond her rights it is refused; its role taken back, it waits again.
+#[tokio::test]
+async fn an_agent_present_by_its_own_role_acts_there_without_a_delegation() {
+    let c = components_with(&["space.create"]);
+    let a = wiring::assemble(&c, wiring::authorizer(&c)).unwrap();
+    let app = a.api.clone();
+    let alice = login(&app, "alice").await;
+    let _bob = login(&app, "bob").await;
+    let create = |name: &str, kind: &str, parent: Option<&str>| {
+        let mut v = json!({"name": name, "kind": kind});
+        if let Some(p) = parent {
+            v["parent"] = json!(p);
+        }
+        v
+    };
+    let node = |b: Value| b["node"].as_str().unwrap().to_owned();
+    let (_, b) = send(
+        &app,
+        "POST",
+        "/_stroma/v1/actions/space.create",
+        Some(&alice),
+        create("Acme", "organization", None),
+    )
+    .await;
+    let acme = node(b);
+    let (_, b) = send(
+        &app,
+        "POST",
+        "/_stroma/v1/actions/space.create",
+        Some(&alice),
+        create("Website", "project", Some(&acme)),
+    )
+    .await;
+    let web = node(b);
+    let (_, b) = send(
+        &app,
+        "POST",
+        "/_stroma/v1/actions/space.create",
+        Some(&alice),
+        create("Intranet", "project", Some(&acme)),
+    )
+    .await;
+    let other = node(b);
+    for (n, user) in [(&acme, "@bob:example.org"), (&web, EVE)] {
+        let (s, b) = send(
+            &app,
+            "POST",
+            "/_stroma/v1/actions/role.grant",
+            Some(&alice),
+            json!({"node": n, "user": user, "role": "member"}),
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK, "{b}");
+    }
+    let (_, t) = exchange(&app, "stroma_agent_eve").await;
+    let mut eve = Mcp {
+        app: app.clone(),
+        token: t["access_token"].as_str().unwrap().to_owned(),
+        session: None,
+    };
+    eve.rpc("initialize", json!({"protocolVersion": "2025-11-25"}))
+        .await;
+    let who = eve.tool("whoami", json!({})).await;
+    assert_eq!(
+        who["structuredContent"]["present_acts"],
+        json!(["space.create"]),
+        "{who}"
+    );
+    let call = |action: &str, input: Value, person: &str| json!({"action": action, "input": input, "on_behalf_of": person});
+
+    // Where its own role holds: done for Bob at once, journaled in his name with the agent; no delegation anywhere.
+    let r = eve
+        .tool(
+            "call_action",
+            call(
+                "space.create",
+                json!({"name": "Homepage", "kind": "deliverable", "parent": web}),
+                "@bob:example.org",
+            ),
+        )
+        .await;
+    assert_eq!(r["structuredContent"]["status"], "done", "{r}");
+    let done = r["structuredContent"]["call_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let g = eve
+        .tool(
+            "get_call",
+            json!({"call_id": done, "on_behalf_of": "@bob:example.org"}),
+        )
+        .await;
+    assert_eq!(g["structuredContent"]["actor"]["agent"], EVE, "{g}");
+    assert_eq!(
+        g["structuredContent"]["actor"]["user"], "@bob:example.org",
+        "{g}"
+    );
+
+    // Where it has no role (Intranet): held for Bob (by: self), nothing done.
+    let r = eve
+        .tool(
+            "call_action",
+            call(
+                "space.create",
+                json!({"name": "Wiki", "kind": "deliverable", "parent": other}),
+                "@bob:example.org",
+            ),
+        )
+        .await;
+    assert_eq!(r["structuredContent"]["status"], "held", "{r}");
+    let held = r["structuredContent"]["call_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let g = eve
+        .tool(
+            "get_call",
+            json!({"call_id": held, "on_behalf_of": "@bob:example.org"}),
+        )
+        .await;
+    assert_eq!(g["structuredContent"]["status"], "held", "{g}");
+
+    // Another action, on its own space, within Alice's rights: held for Alice.
+    let r = eve
+        .tool(
+            "call_action",
+            call(
+                "space.rename",
+                json!({"node": web, "name": "Site"}),
+                "@alice:example.org",
+            ),
+        )
+        .await;
+    assert_eq!(r["structuredContent"]["status"], "held", "{r}");
+
+    // Beyond the person's rights (Dan has none): refused by the model, before any Gate.
+    let r = eve
+        .tool(
+            "call_action",
+            call(
+                "space.create",
+                json!({"name": "X", "kind": "deliverable", "parent": web}),
+                "@dan:example.org",
+            ),
+        )
+        .await;
+    assert_eq!(
+        (
+            r["isError"].as_bool(),
+            r["structuredContent"]["code"].as_str()
+        ),
+        (Some(true), Some("refused")),
+        "{r}"
+    );
+
+    // Never for an agent, present or not.
+    let r = eve
+        .tool(
+            "call_action",
+            call(
+                "approval.decide",
+                json!({"call": held, "decision": "approve"}),
+                "@bob:example.org",
+            ),
+        )
+        .await;
+    assert_eq!(r["structuredContent"]["code"], "denied", "{r}");
+
+    // Its role taken back (the switch off): it waits for Bob again.
+    let (s, b) = send(
+        &app,
+        "POST",
+        "/_stroma/v1/actions/role.revoke",
+        Some(&alice),
+        json!({"node": web, "user": EVE}),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    let r = eve
+        .tool(
+            "call_action",
+            call(
+                "space.create",
+                json!({"name": "Late", "kind": "deliverable", "parent": web}),
+                "@bob:example.org",
+            ),
+        )
+        .await;
+    assert_eq!(r["structuredContent"]["status"], "held", "{r}");
 }

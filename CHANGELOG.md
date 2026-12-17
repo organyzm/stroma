@@ -5,6 +5,14 @@ may change formats, always with a migration and a note here.
 
 ## Unreleased
 
+- **An agent present by its own role acts there without a delegation** (oz-stroma-28, Organyzm's Glia as a switch in
+  the Capabilities, on by default): `[agents] present_acts = ["memory.write", "ai.*", …]` (names or `prefix.*`, never
+  `*`; empty by default: nothing changes). An agent holding a role on a space runs those actions there for the person
+  it names in `on_behalf_of` without her delegation, when **both** she (the Authorizer) and the agent itself (its own
+  roles, `Actor::agent`) may, on every node the call names; anything else, without a delegation, is held for her
+  (`by: self`) instead of denied; `get_call` and `whoami` follow (`present_acts`). Taking the agent's role back
+  switches it off. `DelegationGate::with_presence`, `Tools::with_presence`. No migration. Tests `config.rs`,
+  `tests/mcp.rs`.
 - **An OAuth capability loads before its provider's application exists** (Organyzm's Notion and GitHub in production,
   no OAuth application yet): a manifest with `[oauth]` and no `[capabilities.services.oauth]` is no longer a
   configuration error; the daemon warns at start, its actions are served, and `POST /accounts/{capability}/connect`

@@ -638,6 +638,13 @@ pub struct AgentsConfig {
     /// of a kind never shared (`share: false`), a person's own space.
     #[serde(default)]
     pub node_agent: Option<String>,
+    /// Actions (names or `prefix.*`) an agent present in a space by a role
+    /// of its own there runs for a person without her delegation, within both
+    /// their rights (the delegation Gate of stroma-mcp); anything else waits
+    /// for the person. Empty (the default): every call of an agent needs a
+    /// delegation.
+    #[serde(default)]
+    pub present_acts: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1176,6 +1183,18 @@ impl Config {
             stroma_graph::UserId::parse(&t.replace("{key}", "k"))
                 .map_err(|e| ConfigError(format!("agents.node_agent: {e}")))?;
         }
+        for a in &raw.agents.present_acts {
+            let name = a.strip_suffix(".*").unwrap_or(a);
+            if name.is_empty()
+                || !name
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+            {
+                return Err(ConfigError(format!(
+                    "agents.present_acts: {a} is not an action name nor prefix.* (never \"*\")"
+                )));
+            }
+        }
         let capabilities = raw.capabilities.resolve(env)?;
         let mcp = raw.mcp.resolve(env)?;
         let channels = raw.channels.resolve(env)?;
@@ -1573,7 +1592,16 @@ mod tests {
         let c = parse(&on).unwrap();
         assert_eq!(c.approval.params["expire_after"], "5m");
         assert_eq!(c.agents.users, vec!["@eve:other.example".to_owned()]);
-        assert!(c.agents.node_agent.is_none());
+        assert!(c.agents.node_agent.is_none() && c.agents.present_acts.is_empty());
+        let present = format!("{MINIMAL}\n[agents]\npresent_acts = [\"memory.write\", \"ai.*\"]\n");
+        assert_eq!(
+            parse(&present).unwrap().agents.present_acts,
+            vec!["memory.write".to_owned(), "ai.*".to_owned()]
+        );
+        for bad in ["\"*\"", "\"\"", "\"a b\""] {
+            let e = parse(&format!("{MINIMAL}\n[agents]\npresent_acts = [{bad}]\n")).unwrap_err();
+            assert!(e.0.contains("present_acts"), "{e}");
+        }
         let own = format!("{MINIMAL}\n[agents]\nnode_agent = \"@glia-{{key}}:other.example\"\n");
         assert_eq!(
             parse(&own).unwrap().agents.node_agent.as_deref(),

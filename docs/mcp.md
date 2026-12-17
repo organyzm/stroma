@@ -58,6 +58,20 @@ as for anyone; the **delegation Gate** sits outermost:
 | within a live delegation: the action, and every node it names under that delegation's node | the model decides: runs, or waits where the model's `approvals:` apply (an agent always waits there) |
 | outside the delegations (another action, another space) | **held for the person** (`by: self`, the default flow: asked in their command center, approved from their verified device); denied instead when the model would also make it wait for someone else (one wait at a time) |
 
+**Presence** (`[agents] present_acts`, empty by default): an agent present in a space by a role of its own there (an
+assistant per space, given its role by the space's admins and taken back to switch it off) runs those actions there for
+the person it names in `on_behalf_of`, **without her delegation**, when both she (the Authorizer, before any Gate) and
+the agent itself (its own roles, asked as `Actor::agent`) may, on every node the call names. Without a delegation,
+anything else (another action, a space where its own role does not hold) is held for that person (`by: self`) as
+outside a delegation, instead of being denied; beyond her rights it is refused. The call is journaled in her name with
+the agent, as under a delegation, and `get_call` reads it for the person named. Never `*` (`prefix.*` at most):
+the actions never offered to an agent stay denied.
+
+```toml
+[agents]
+present_acts = ["memory.read", "memory.write", "ai.*"]
+```
+
 Every call is journaled: `action_calls.actor` is the person, `actor_agent` the agent; `GET /calls` shows the person's
 journal with `actor.agent` on their agents' calls. The person's command center says *"your agent @… asks …"*.
 

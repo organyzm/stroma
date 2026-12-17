@@ -64,6 +64,9 @@ pub struct Tools {
     /// `docs/openapi-v1.json`, as served.
     openapi: Arc<Value>,
     secrets: Arc<BTreeSet<String>>,
+    /// `[agents] present_acts`: what an agent present by its own role runs for
+    /// a person without her delegation (the delegation Gate decides each call).
+    present_acts: Arc<Vec<String>>,
 }
 
 fn text_result(v: &Value, is_error: bool) -> Value {
@@ -114,7 +117,17 @@ impl Tools {
             api,
             openapi: Arc::new(openapi),
             secrets: Arc::new(secrets),
+            present_acts: Arc::new(Vec::new()),
         }
+    }
+
+    /// `[agents] present_acts`: an agent may name in `on_behalf_of` a person
+    /// who delegated nothing to it; the delegation Gate then runs these actions
+    /// where the agent is present by its own role (and both may), and holds
+    /// anything else for that person.
+    pub fn with_presence(mut self, acts: Vec<String>) -> Self {
+        self.present_acts = Arc::new(acts);
+        self
     }
 
     fn offered(&self, action: &str) -> bool {
@@ -183,7 +196,7 @@ impl Tools {
         if let Some(p) = args.get(ON_BEHALF).and_then(Value::as_str) {
             let p = UserId::parse(p).map_err(|e| e.to_string())?;
             let mine: Vec<Delegation> = all.into_iter().filter(|d| d.delegator == p).collect();
-            if mine.is_empty() {
+            if mine.is_empty() && self.present_acts.is_empty() {
                 return Err(format!("{p} delegated nothing to {agent}"));
             }
             return Ok((p, mine));
@@ -318,7 +331,8 @@ impl Tools {
             json!({ "name": "get_call", "title": "A call of mine",
                 "description": "One of your calls: done, held (waiting for an approval), failed, refused. wait_seconds (up to 60) waits while it is held.",
                 "inputSchema": { "type": "object", "required": ["call_id"], "properties": {
-                    "call_id": { "type": "string" }, "wait_seconds": { "type": "integer", "minimum": 0, "maximum": MAX_WAIT_SECS } } },
+                    "call_id": { "type": "string" }, "wait_seconds": { "type": "integer", "minimum": 0, "maximum": MAX_WAIT_SECS },
+                    ON_BEHALF: on_behalf_schema() } },
                 "annotations": { "readOnlyHint": true } }),
             json!({ "name": "list_calls", "title": "My calls",
                 "description": "Your recent calls for the person, newest first.",
@@ -381,9 +395,14 @@ impl Tools {
                     .filter(|d| d.live(now))
                     .map(|d| d.view(now))
                     .collect();
+                let note = if self.present_acts.is_empty() {
+                    "You act only within these delegations; anything else waits for the person's approval."
+                } else {
+                    "You act within these delegations, and for the person you name in on_behalf_of where a role of your own holds (present_acts, within both your rights); anything else waits for the person's approval."
+                };
                 Ok(text_result(
                     &json!({ "agent": agent.as_str(), "delegations": views,
-                             "note": "You act only within these delegations; anything else waits for the person's approval." }),
+                             "present_acts": self.present_acts.as_slice(), "note": note }),
                     false,
                 ))
             }
@@ -496,7 +515,7 @@ impl Tools {
             .and_then(Value::as_u64)
             .unwrap_or(0)
             .min(MAX_WAIT_SECS);
-        let people: BTreeSet<UserId> = self
+        let mut people: BTreeSet<UserId> = self
             .store
             .delegations_to(agent)
             .await
@@ -504,6 +523,12 @@ impl Tools {
             .into_iter()
             .map(|d| d.delegator)
             .collect();
+        // Present by its own role (present_acts): the person named, her journal read as for her.
+        if !self.present_acts.is_empty()
+            && let Some(p) = args.get(ON_BEHALF).and_then(Value::as_str)
+        {
+            people.insert(UserId::parse(p).map_err(|e| e.to_string())?);
+        }
         let deadline = std::time::Instant::now() + Duration::from_secs(wait);
         loop {
             let mut found = None;

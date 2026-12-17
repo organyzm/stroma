@@ -217,6 +217,9 @@ pub struct McpWiring {
     /// `/_stroma/mcp`: no `[api] public_url`, or `[mcp] enabled = false`).
     pub oauth: Option<stroma_mcp::OAuthConfig>,
     pub allowed_origins: Vec<String>,
+    /// `[agents] present_acts`: what an agent present by its own role runs
+    /// for a person without her delegation (empty: nothing).
+    pub present_acts: Vec<String>,
 }
 
 /// The parts of stroma-capabilities chosen by the daemon.
@@ -565,15 +568,18 @@ pub fn assemble(c: &Components, authorizer: Arc<dyn Authorizer>) -> Result<Assem
         let hold_ms = flow
             .deadline_ms(&approval.policy.params(flow, None))
             .unwrap_or(7 * 86_400_000);
-        gate = Arc::new(stroma_mcp::DelegationGate::new(
-            gate,
-            m.store.clone(),
-            c.store.clone(),
-            stroma_mcp::with_secrets(&catalog),
-            clock.clone(),
-            flow.name.clone(),
-            hold_ms,
-        ));
+        gate = Arc::new(
+            stroma_mcp::DelegationGate::new(
+                gate,
+                m.store.clone(),
+                c.store.clone(),
+                stroma_mcp::with_secrets(&catalog),
+                clock.clone(),
+                flow.name.clone(),
+                hold_ms,
+            )
+            .with_presence(m.present_acts.clone(), authorizer.clone()),
+        );
         delegation_executor = Some(Arc::new(stroma_mcp::DelegationExecutor::new(
             m.store.clone(),
             c.store.clone(),
@@ -849,7 +855,8 @@ pub fn assemble(c: &Components, authorizer: Arc<dyn Authorizer>) -> Result<Assem
             sessions.clone(),
             internal,
             stroma_api::openapi::document(),
-        );
+        )
+        .with_presence(m.present_acts.clone());
         api = api.merge(stroma_mcp::router(stroma_mcp::McpServer::new(
             tools,
             m.allowed_origins.clone(),
