@@ -187,6 +187,57 @@
         ],
         "type": "object"
       },
+      "Always": {
+        "properties": {
+          "always": {
+            "items": {
+              "properties": {
+                "action": {
+                  "type": "string"
+                },
+                "at_ms": {
+                  "type": "integer"
+                },
+                "call_id": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "node": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "node_name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "action",
+                "at_ms"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "always"
+        ],
+        "type": "object"
+      },
       "ApprovalDetail": {
         "properties": {
           "action": {
@@ -261,6 +312,13 @@
             "type": "array"
           },
           "input": {},
+          "level": {
+            "description": "What a decision needs: a verified device, or the session",
+            "enum": [
+              "device",
+              "server"
+            ]
+          },
           "may_decide": {
             "type": "boolean"
           },
@@ -1210,6 +1268,13 @@
             "type": "integer"
           },
           "input": {},
+          "level": {
+            "description": "What a decision needs: a verified device, or the session",
+            "enum": [
+              "device",
+              "server"
+            ]
+          },
           "node": {
             "type": [
               "string",
@@ -2113,6 +2178,49 @@
           }
         ],
         "summary": "The held calls the person may decide (decisions are sent from their own device)"
+      }
+    },
+    "/_stroma/v1/approvals/always": {
+      "get": {
+        "operationId": "listAlways",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "node",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Always"
+                }
+              }
+            },
+            "description": "ok"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "an error with a stable code"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "The person's agreements given for good (always allow here), on a space and above it with node; taken back by approval.forget"
       }
     },
     "/_stroma/v1/approvals/{call_id}": {

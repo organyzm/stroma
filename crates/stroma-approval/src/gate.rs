@@ -16,7 +16,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use stroma_actions::{Access, Clock, Gate, GateDecision, GateRequest, Hold};
 use stroma_graph::NodeKey;
-use stroma_graph::ports::held::Approver;
+use stroma_graph::ports::held::{Approver, Level};
 
 use crate::rules::{By, Policy, Rule, When};
 
@@ -107,6 +107,11 @@ impl Gate for ApprovalGate {
                     flow: a.flow,
                     params: a.params,
                     on: a.on,
+                    level: if a.confirm.as_deref() == Some("server") {
+                        Level::Server
+                    } else {
+                        Level::Device
+                    },
                 };
                 &declared
             }
@@ -198,7 +203,68 @@ impl Gate for ApprovalGate {
             node,
             expires_at_ms,
             flow: flow.name.clone(),
+            level: rule.level,
         })
+    }
+}
+
+/// Agreements given for good ("always allow here", oz-confirmations), outermost: a wait of level
+/// `server` for the very person an agent asks for (`by: self`) on a space she allowed that action on
+/// for good (there or above it, down to a barrier: `Access::reach`) runs without waiting. Whatever
+/// held it (the model's rule, a delegation's edge); never a wait of level `device`, never someone
+/// else's.
+#[derive(Debug, Clone)]
+pub struct StandingGate {
+    inner: Arc<dyn Gate>,
+    standings: Arc<dyn stroma_actions::Standings>,
+    access: Arc<dyn Access>,
+}
+
+impl StandingGate {
+    pub fn new(
+        inner: Arc<dyn Gate>,
+        standings: Arc<dyn stroma_actions::Standings>,
+        access: Arc<dyn Access>,
+    ) -> Self {
+        Self {
+            inner,
+            standings,
+            access,
+        }
+    }
+}
+
+#[async_trait]
+impl Gate for StandingGate {
+    async fn check(&self, r: &GateRequest) -> GateDecision {
+        let d = self.inner.check(r).await;
+        let GateDecision::Hold(h) = &d else {
+            return d;
+        };
+        if h.level != Level::Server || !r.actor.is_agent() {
+            return d;
+        }
+        let Approver::User(u) = &h.by else {
+            return d;
+        };
+        if u != &r.actor.user {
+            return d;
+        }
+        let Some(n) = h.node.clone().or_else(|| main_node(r, None)) else {
+            return d;
+        };
+        let reach = self
+            .access
+            .reach(&n)
+            .await
+            .unwrap_or_else(|_| vec![n.clone()]);
+        match self.standings.covering(u, &r.action, &reach).await {
+            Ok(Some(s)) => {
+                tracing::info!(action = %r.action, user = %u, standing = %s.id, "allowed for good by the person");
+                GateDecision::Allow
+            }
+            _ => d,
+        }
     }
 }
 
@@ -260,6 +326,7 @@ mod tests {
                 flow: None,
                 params: BTreeMap::new(),
                 on: None,
+                level: Level::Device,
             },
         );
         rules.insert(
@@ -270,6 +337,7 @@ mod tests {
                 flow: None,
                 params: BTreeMap::from([("expire_after".to_owned(), "1h".to_owned())]),
                 on: None,
+                level: Level::Server,
             },
         );
         let policy = Policy::new(rules, Flows::with_default(), BTreeMap::new()).unwrap();
@@ -337,5 +405,50 @@ mod tests {
         assert_eq!(h.by, Approver::User(who("@alice:acme.example")));
         let in_1_hour = SystemClock.now_ms() + 3_600_000;
         assert!((h.expires_at_ms - in_1_hour).abs() < 60_000);
+        assert_eq!(h.level, Level::Server);
+    }
+
+    #[tokio::test]
+    async fn allowed_for_good_releases_only_the_server_level_of_its_person() {
+        use stroma_graph::ports::held::Standing;
+        let st = Arc::new(stroma_actions::MemStandings::default());
+        let g = StandingGate::new(Arc::new(gate()), st.clone(), Arc::new(AliceOwns));
+        let agent = Actor::agent(who("@alice:acme.example"));
+        let other = Actor::agent(who("@bob:acme.example"));
+        assert!(matches!(
+            g.check(&req("github.createIssue", agent.clone())).await,
+            GateDecision::Hold(_)
+        ));
+        let node = NodeKey::parse("k3x9a2").unwrap();
+        let s = Standing {
+            id: "std_1".into(),
+            user: who("@alice:acme.example"),
+            action: "github.createIssue".into(),
+            node,
+            call_id: "c0".into(),
+            at_ms: 1,
+        };
+        stroma_actions::Standings::add(&*st, &s).await.unwrap();
+        assert_eq!(
+            g.check(&req("github.createIssue", agent.clone())).await,
+            GateDecision::Allow
+        );
+        // Another action, another person, or a device level: still held.
+        assert!(matches!(
+            g.check(&req("github.mergePull", agent.clone())).await,
+            GateDecision::Hold(_)
+        ));
+        assert!(matches!(
+            g.check(&req("github.createIssue", other)).await,
+            GateDecision::Hold(_)
+        ));
+        let mut device = s.clone();
+        device.id = "std_2".into();
+        device.action = "space.archive".into();
+        stroma_actions::Standings::add(&*st, &device).await.unwrap();
+        let GateDecision::Hold(h) = g.check(&req("space.archive", agent)).await else {
+            panic!()
+        };
+        assert_eq!(h.level, Level::Device);
     }
 }

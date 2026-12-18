@@ -42,6 +42,8 @@ pub struct Hold {
     pub expires_at_ms: i64,
     /// The flow that orchestrates the wait (its name).
     pub flow: String,
+    /// What a decision needs (`device`, or `server` where the model says `confirm: server`).
+    pub level: stroma_graph::ports::held::Level,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

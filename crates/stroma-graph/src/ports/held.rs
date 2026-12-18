@@ -40,6 +40,60 @@ impl fmt::Display for Approver {
     }
 }
 
+/// What a decision on a held call needs (oz-confirmations).
+///
+/// - `device` (the default): a person's own device, its identity verified (rule R3): the server's word
+///   is never enough. Every device-only action (the model's `device:`) and every rule without
+///   `confirm: server` stays here.
+/// - `server`: the person's session is enough (an application without a verified device, or a linked
+///   channel answering for her): what an agent asked for her and the model marks `confirm: server`.
+///   Only this level may be answered from outside (Signal, Discord), and only this level may be
+///   allowed for good ("always allow here").
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Level {
+    #[default]
+    Device,
+    Server,
+}
+
+impl Level {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Device => "device",
+            Self::Server => "server",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "device" => Some(Self::Device),
+            "server" => Some(Self::Server),
+            _ => None,
+        }
+    }
+}
+
+impl fmt::Display for Level {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// An agreement given for good ("always allow here", oz-confirmations): what `user`'s agent may do
+/// for her without asking again, `action` on `node` and below it (down to a barrier). Only for
+/// calls of level `server`; she takes it back when she wants.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Standing {
+    pub id: String,
+    pub user: UserId,
+    pub action: String,
+    pub node: NodeKey,
+    /// The decision that gave it (`approval.decide` with `always`).
+    pub call_id: String,
+    pub at_ms: i64,
+}
+
 /// Where a held call stands.
 ///
 /// pending → approved → running → done | failed; pending → rejected |
@@ -129,6 +183,9 @@ pub struct HeldCall {
     pub flow: String,
     pub flow_state: Value,
     pub updated_at_ms: i64,
+    /// What a decision needs (`device` when absent: rows written before this level existed).
+    #[serde(default)]
+    pub level: Level,
 }
 
 /// One line of the history of a held call (`held_log`).

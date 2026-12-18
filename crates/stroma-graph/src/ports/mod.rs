@@ -5,4 +5,5 @@ pub mod held;
 pub mod impacts;
 pub mod kinds;
 pub mod packages;
+pub mod standing;
 pub mod store;

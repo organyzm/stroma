@@ -24,6 +24,10 @@
       "type": "string",
       "maxLength": 500,
       "description": "Why, for the person who asked."
+    },
+    "always": {
+      "type": "boolean",
+      "description": "Approve, and let the agent do this action on this space (and below it) without asking again: only for a call that waits for you alone and does not need your device."
     }
   }
 }

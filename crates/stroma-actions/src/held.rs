@@ -29,7 +29,9 @@
 //! expire a call whose deadline passed.
 
 use serde_json::{Value, json};
-use stroma_graph::ports::held::{Approver, HeldCall, HeldEvent, HeldState, Solicitation};
+use stroma_graph::ports::held::{
+    Approver, HeldCall, HeldEvent, HeldState, Level, Solicitation, Standing,
+};
 use stroma_graph::ports::store::{CallStatus, StoreError};
 use stroma_graph::{Actor, IdentityTrust, NodeId, NodeKey, Proof, UserId};
 
@@ -42,12 +44,14 @@ use crate::pipeline::{CallError, CallFailure, CallOutcome, CallRequest, Pipeline
 pub const CORE_EXECUTOR: &str = "core";
 /// The decision on a held call.
 pub const APPROVAL_DECIDE: &str = "approval.decide";
+/// Takes back an agreement given for good (`approval.decide` with `always`).
+pub const APPROVAL_FORGET: &str = "approval.forget";
 /// Deadline of a held call when the Gate gives none: 7 days.
 pub const DEFAULT_EXPIRY_MS: i64 = 7 * 24 * 3600 * 1000;
 /// A call still `running` after this long was interrupted (the daemon stopped).
 pub const STALE_RUNNING_MS: i64 = 10 * 60 * 1000;
 
-pub const SCHEMAS: [&str; 1] = [APPROVAL_DECIDE];
+pub const SCHEMAS: [&str; 2] = [APPROVAL_DECIDE, APPROVAL_FORGET];
 
 /// Adds the core's actions to a catalog (once).
 pub fn register(catalog: &Catalog) -> Result<(), CatalogError> {
@@ -133,6 +137,9 @@ impl Pipeline {
         call_id: &str,
         now: i64,
     ) -> Result<CallOutcome, CallError> {
+        if req.action == APPROVAL_FORGET {
+            return self.forget(req, call_id, now).await;
+        }
         if req.action != APPROVAL_DECIDE {
             return Err(CallError::Executor(format!(
                 "no core action {}",
@@ -145,14 +152,39 @@ impl Pipeline {
             .and_then(Decision::parse)
             .ok_or_else(|| CallError::InvalidInput("decision: approve or reject".into()))?;
         let note = input_str(&req.input, "note").map(str::to_owned);
+        let always = req.input.get("always").and_then(Value::as_bool) == Some(true)
+            && decision == Decision::Approve;
+        if always {
+            let h = self
+                .held_call(target)
+                .await?
+                .ok_or_else(|| HeldError::NotFound(target.to_owned()))?;
+            self.may_always(&h, &req.actor)
+                .map_err(|r| CallError::Denied(r.to_owned()))?;
+        }
         let held = self
             .decide(target, decision, Decider::Person(req.actor.clone()), note)
             .await?;
+        let mut standing = None;
+        if always && let (Some(st), Some(node)) = (&self.standings, &held.node) {
+            let s = Standing {
+                id: format!("std_{}", uuid::Uuid::now_v7().simple()),
+                user: req.actor.user.clone(),
+                action: held.action.clone(),
+                node: node.clone(),
+                call_id: call_id.to_owned(),
+                at_ms: now,
+            };
+            standing = Some(st.add(&s).await?);
+        }
         let node = self.node_id(held.node.as_ref()).await;
         let mut output = json!({
             "call": held.call_id, "action": held.action, "requester": held.actor.user.as_str(),
             "decision": decision.as_str(), "state": held.state.as_str(),
         });
+        if let Some(s) = &standing {
+            output["always"] = json!({ "id": s.id, "action": s.action, "node": node.as_ref().map(ToString::to_string) });
+        }
         let mut changes = Vec::new();
         if decision == Decision::Approve {
             match self.resume(&held.call_id).await {
@@ -290,6 +322,61 @@ impl Pipeline {
         Ok(h)
     }
 
+    /// `approval.forget {id}`: the person takes back one of her agreements given for good.
+    async fn forget(
+        &self,
+        req: &CallRequest,
+        call_id: &str,
+        now: i64,
+    ) -> Result<CallOutcome, CallError> {
+        if req.actor.is_agent() {
+            return Err(CallError::Denied(
+                "an agent never touches the agreements of its person".into(),
+            ));
+        }
+        let id = input_str(&req.input, "id")
+            .ok_or_else(|| CallError::InvalidInput("id is required".into()))?;
+        let Some(st) = &self.standings else {
+            return Err(CallError::NotFound(format!("agreement {id}")));
+        };
+        if !st.remove(&req.actor.user, id).await? {
+            return Err(CallError::NotFound(format!("agreement {id}")));
+        }
+        let output = json!({ "id": id, "forgotten": true });
+        let mut e = journal::entry(call_id, &req.action, &req.actor, &req.input, now);
+        e.output = Some(output.clone());
+        journal::record(self.store.as_ref(), &e).await?;
+        Ok(CallOutcome::Done {
+            call_id: call_id.to_owned(),
+            node: None,
+            changes: Vec::new(),
+            output,
+        })
+    }
+
+    /// The agreements given for good, when the deployment keeps them.
+    pub fn standings(&self) -> Option<&std::sync::Arc<dyn crate::Standings>> {
+        self.standings.as_ref()
+    }
+
+    /// Whether `actor` may approve `held` for good (`always`): a call of level `server` waiting for
+    /// her alone (`by: self`), on a space, where the deployment keeps such agreements.
+    fn may_always(&self, held: &HeldCall, actor: &Actor) -> Result<(), &'static str> {
+        if self.standings.is_none() {
+            return Err("this Stroma keeps no agreement given for good");
+        }
+        if held.level != Level::Server {
+            return Err("only what does not need your device may be allowed for good");
+        }
+        if !matches!(&held.by, Approver::User(u) if u == &actor.user) {
+            return Err("only the person a call waits for may allow it for good");
+        }
+        if held.node.is_none() {
+            return Err("this call names no space to allow it on");
+        }
+        Ok(())
+    }
+
     /// The invariants a decider must meet (`Err`: why not).
     async fn may_decide(&self, held: &HeldCall, actor: &Actor) -> Result<(), String> {
         if actor.is_agent() {
@@ -297,6 +384,11 @@ impl Pipeline {
                 "{} is an agent: an agent never approves",
                 actor.user
             ));
+        }
+        // Level server (oz-confirmations): the person's session is enough (an application without a
+        // verified device, or a linked channel answering for her); never a capability's token.
+        if held.level == Level::Server && actor.proof.is_server() {
+            return self.decider_holds(held, actor).await;
         }
         match &actor.proof {
             Proof::Device {
@@ -317,6 +409,11 @@ impl Pipeline {
                 return Err("a decision must come from your own device: reply in your Impulse room or command center with Stroma (the homeserver alone cannot vouch for it)".into());
             }
         }
+        self.decider_holds(held, actor).await
+    }
+
+    /// The decider is who the call waits for (`by`).
+    async fn decider_holds(&self, held: &HeldCall, actor: &Actor) -> Result<(), String> {
         match &held.by {
             Approver::User(u) => {
                 if &actor.user == u {

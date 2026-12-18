@@ -117,8 +117,56 @@ pub struct Mapped {
     pub at_ms: i64,
 }
 
+/// What the connector asked in the outside service and waits an answer to (oz-confirmations): a held
+/// call put to a linked person in her private conversation (`confirm`), or the choices of a message
+/// with buttons (`choice`), in a place or in private.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Ask {
+    pub id: String,
+    /// `confirm` or `choice`.
+    pub kind: String,
+    /// The held call (`confirm`).
+    pub call_id: Option<String>,
+    pub platform: String,
+    pub channel: String,
+    /// `` for a private conversation.
+    pub place: String,
+    /// Who is asked (her outside account); `` for anyone of a place.
+    pub external_id: String,
+    pub user: Option<UserId>,
+    /// The outside message that asked (as [`crate::Adapter::message_key`] reads it), when the service
+    /// gives it.
+    pub message_key: Option<String>,
+    /// The Matrix event a choice answers (a poll, a message with choices) and its room.
+    pub room_id: Option<String>,
+    pub event_id: Option<String>,
+    /// The choices: `{label, value}`.
+    pub options: Value,
+    /// `device` or `server` (`confirm`).
+    pub level: Option<String>,
+    /// `open`, then `answered` or `closed`.
+    pub state: String,
+    pub at_ms: i64,
+}
+
 #[async_trait]
 pub trait ChannelStore: Send + Sync + fmt::Debug {
+    /// Records a question; `false` when that held call was already put to that outside account.
+    async fn ask_put(&self, a: &Ask) -> Result<bool, StoreError>;
+    /// The open questions of a conversation (a place, or the private one with `external_id`), newest
+    /// first; those to anyone of the place too.
+    async fn asks_open(
+        &self,
+        channel: &str,
+        place: &str,
+        external_id: &str,
+    ) -> Result<Vec<Ask>, StoreError>;
+    /// The open questions about held calls (to close those decided elsewhere).
+    async fn asks_open_calls(&self) -> Result<Vec<Ask>, StoreError>;
+    async fn ask_close(&self, id: &str, state: &str) -> Result<(), StoreError>;
+    /// The outside messages that asked (their keys, separated by spaces).
+    async fn ask_set_key(&self, id: &str, key: &str) -> Result<(), StoreError>;
+
     async fn link_insert(&self, link: &Link, journal: &JournalEntry) -> Result<(), StoreError>;
     /// Ends a link (`journal`: none when the node was archived: the archive is the call).
     async fn link_end(
@@ -216,6 +264,7 @@ struct Mem {
     maps: Vec<Mapped>,
     orgs: HashMap<String, NodeKey>,
     journal: Vec<JournalEntry>,
+    asks: Vec<Ask>,
 }
 
 /// Memory store (tests).
@@ -235,6 +284,60 @@ impl MemChannelStore {
 
 #[async_trait]
 impl ChannelStore for MemChannelStore {
+    async fn ask_put(&self, a: &Ask) -> Result<bool, StoreError> {
+        let mut m = self.lock();
+        if a.call_id.is_some()
+            && m.asks.iter().any(|x| {
+                x.call_id == a.call_id && x.platform == a.platform && x.external_id == a.external_id
+            })
+        {
+            return Ok(false);
+        }
+        m.asks.push(a.clone());
+        Ok(true)
+    }
+    async fn asks_open(
+        &self,
+        channel: &str,
+        place: &str,
+        external_id: &str,
+    ) -> Result<Vec<Ask>, StoreError> {
+        let mut out: Vec<Ask> = self
+            .lock()
+            .asks
+            .iter()
+            .filter(|a| {
+                a.state == "open"
+                    && a.channel == channel
+                    && a.place == place
+                    && (a.external_id == external_id || a.external_id.is_empty())
+            })
+            .cloned()
+            .collect();
+        out.sort_by(|a, b| b.at_ms.cmp(&a.at_ms).then(b.id.cmp(&a.id)));
+        Ok(out)
+    }
+    async fn asks_open_calls(&self) -> Result<Vec<Ask>, StoreError> {
+        Ok(self
+            .lock()
+            .asks
+            .iter()
+            .filter(|a| a.state == "open" && a.call_id.is_some())
+            .cloned()
+            .collect())
+    }
+    async fn ask_close(&self, id: &str, state: &str) -> Result<(), StoreError> {
+        for a in self.lock().asks.iter_mut().filter(|a| a.id == id) {
+            a.state = state.to_owned();
+        }
+        Ok(())
+    }
+    async fn ask_set_key(&self, id: &str, key: &str) -> Result<(), StoreError> {
+        for a in self.lock().asks.iter_mut().filter(|a| a.id == id) {
+            a.message_key = Some(key.to_owned());
+        }
+        Ok(())
+    }
     async fn link_insert(&self, link: &Link, journal: &JournalEntry) -> Result<(), StoreError> {
         let mut m = self.lock();
         if m.links
@@ -583,8 +686,108 @@ fn token_of(r: &sqlx::postgres::PgRow) -> Result<Token, StoreError> {
     })
 }
 
+const ASK_COLUMNS: &str = "id, kind, call_id, platform, channel, place, external_id, user_id, message_key, room_id, event_id, options, level, state, at_ms";
+
+fn ask_of(r: &sqlx::postgres::PgRow) -> Result<Ask, StoreError> {
+    let u: Option<String> = r.try_get("user_id").map_err(db)?;
+    Ok(Ask {
+        id: r.try_get("id").map_err(db)?,
+        kind: r.try_get("kind").map_err(db)?,
+        call_id: r.try_get("call_id").map_err(db)?,
+        platform: r.try_get("platform").map_err(db)?,
+        channel: r.try_get("channel").map_err(db)?,
+        place: r.try_get("place").map_err(db)?,
+        external_id: r.try_get("external_id").map_err(db)?,
+        user: u.map(user).transpose()?,
+        message_key: r.try_get("message_key").map_err(db)?,
+        room_id: r.try_get("room_id").map_err(db)?,
+        event_id: r.try_get("event_id").map_err(db)?,
+        options: r.try_get("options").map_err(db)?,
+        level: r.try_get("level").map_err(db)?,
+        state: r.try_get("state").map_err(db)?,
+        at_ms: r.try_get("at_ms").map_err(db)?,
+    })
+}
+
 #[async_trait]
 impl ChannelStore for PgChannelStore {
+    async fn ask_put(&self, a: &Ask) -> Result<bool, StoreError> {
+        let done = sqlx::query(
+            "INSERT INTO channel_asks (id, kind, call_id, platform, channel, place, external_id, user_id, message_key,
+               room_id, event_id, options, level, state, at_ms)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) ON CONFLICT DO NOTHING",
+        )
+        .bind(&a.id)
+        .bind(&a.kind)
+        .bind(&a.call_id)
+        .bind(&a.platform)
+        .bind(&a.channel)
+        .bind(&a.place)
+        .bind(&a.external_id)
+        .bind(a.user.as_ref().map(UserId::as_str))
+        .bind(&a.message_key)
+        .bind(&a.room_id)
+        .bind(&a.event_id)
+        .bind(&a.options)
+        .bind(&a.level)
+        .bind(&a.state)
+        .bind(a.at_ms)
+        .execute(self.store.pool())
+        .await
+        .map_err(db)?;
+        Ok(done.rows_affected() > 0)
+    }
+
+    async fn asks_open(
+        &self,
+        channel: &str,
+        place: &str,
+        external_id: &str,
+    ) -> Result<Vec<Ask>, StoreError> {
+        let sql = format!(
+            "SELECT {ASK_COLUMNS} FROM channel_asks WHERE state = 'open' AND channel = $1 AND place = $2
+               AND (external_id = $3 OR external_id = '') ORDER BY at_ms DESC, id DESC LIMIT 50"
+        );
+        let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
+            .bind(channel)
+            .bind(place)
+            .bind(external_id)
+            .fetch_all(self.store.pool())
+            .await
+            .map_err(db)?;
+        rows.iter().map(ask_of).collect()
+    }
+
+    async fn asks_open_calls(&self) -> Result<Vec<Ask>, StoreError> {
+        let sql = format!(
+            "SELECT {ASK_COLUMNS} FROM channel_asks WHERE state = 'open' AND call_id IS NOT NULL ORDER BY at_ms LIMIT 500"
+        );
+        let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
+            .fetch_all(self.store.pool())
+            .await
+            .map_err(db)?;
+        rows.iter().map(ask_of).collect()
+    }
+
+    async fn ask_close(&self, id: &str, state: &str) -> Result<(), StoreError> {
+        sqlx::query("UPDATE channel_asks SET state = $2 WHERE id = $1")
+            .bind(id)
+            .bind(state)
+            .execute(self.store.pool())
+            .await
+            .map_err(db)?;
+        Ok(())
+    }
+
+    async fn ask_set_key(&self, id: &str, key: &str) -> Result<(), StoreError> {
+        sqlx::query("UPDATE channel_asks SET message_key = $2 WHERE id = $1")
+            .bind(id)
+            .bind(key)
+            .execute(self.store.pool())
+            .await
+            .map_err(db)?;
+        Ok(())
+    }
     async fn link_insert(&self, l: &Link, journal: &JournalEntry) -> Result<(), StoreError> {
         let mut tx = self.store.begin_pg().await?;
         sqlx::query(

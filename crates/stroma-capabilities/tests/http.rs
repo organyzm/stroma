@@ -352,6 +352,7 @@ impl stroma_actions::Gate for HoldAll {
             node: None,
             expires_at_ms: 0,
             flow: "stroma/default/approval".into(),
+            level: Default::default(),
         })
     }
 }

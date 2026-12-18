@@ -54,6 +54,17 @@ pub trait Adapter: Send + Sync + fmt::Debug {
     async fn react(&self, place: &str, id: &str, key: &str) -> AdapterResult<()>;
     /// A private message to a person.
     async fn direct(&self, user: &str, text: &str) -> AdapterResult<()>;
+    /// The same, with the outside ID of the message when the service gives it (a question whose
+    /// answer may quote it or react to it, oz-confirmations).
+    async fn direct_id(&self, user: &str, text: &str) -> AdapterResult<Option<String>> {
+        self.direct(user, text).await.map(|()| None)
+    }
+    /// What identifies a message whoever names it: the ID the account got when it sent it and the one
+    /// a reply or a reaction names may differ (Signal: `self:<ts>` and `<account's ACI>:<ts>`). By
+    /// default the ID itself.
+    fn message_key(&self, id: &str) -> String {
+        id.to_owned()
+    }
     /// Shows that the account is writing (`on`), or stops showing it, in a place or, without a place,
     /// in the private conversation with `user` (`typing`). A service without a way to stop it lets
     /// it fade by itself (a few seconds).

@@ -42,6 +42,7 @@ pub use ports::gate::{Gate, GateDecision, GateRequest, Hold, OpenGate};
 pub use ports::names::{Names, NoNames, person_name};
 pub use ports::widgets::{CAPABILITY_WIDGET_PREFIX, NoWidgets, WidgetSpec, Widgets};
 pub use stroma_graph;
+pub use stroma_graph::ports::standing::{MemStandings, Standings};
 
 /// Actions renamed since they were first published: (former name, current name).
 /// The catalog resolves the former names (their manifests' `former_ids`); models,

@@ -204,6 +204,33 @@ pub enum Say {
     /// What the person wrote in her own space of the channel from an application, back in her private
     /// conversation (`{body}`: her text).
     FromApp,
+    /// A call held for her, put to her in private (oz-confirmations): `{who}` asks, `{what}` (the action),
+    /// `{where}` (" in “space”" or nothing), `{details}` (a line of its input or nothing).
+    AskServer,
+    /// The message after it: how to answer.
+    AskReply,
+    /// A call that needs her device: told, with where to decide (`{page}`).
+    AskDevice,
+    /// The choices of a message with buttons: `{options}` (« A », « B » ou « C »).
+    AskChoose,
+    /// Approved from here and done.
+    AskDone,
+    /// Approved from here; it runs (or waits for something else).
+    AskApproved,
+    /// Approved from here, and it failed (`{error}`).
+    AskFailed,
+    /// Rejected from here.
+    AskRejected,
+    /// An answer to a call that needs her device: refused, where to decide (`{page}`).
+    AskDeviceOnly,
+    /// An answer the core did not take (`{reason}`).
+    AskRefused,
+    /// A choice taken (`{choice}`).
+    AskChosen,
+    /// The trace in her own space of the channel: a question put to her there (`{channel}`).
+    AskTrace,
+    /// The trace of her answer (`{answer}`).
+    AskTraceAnswer,
 }
 
 impl Say {
@@ -237,10 +264,23 @@ impl Say {
             SpaceReady => "space_ready",
             SpaceReadyNoAgent => "space_ready_no_agent",
             FromApp => "from_app",
+            AskServer => "ask_server",
+            AskReply => "ask_reply",
+            AskDevice => "ask_device",
+            AskChoose => "ask_choose",
+            AskDone => "ask_done",
+            AskApproved => "ask_approved",
+            AskFailed => "ask_failed",
+            AskRejected => "ask_rejected",
+            AskDeviceOnly => "ask_device_only",
+            AskRefused => "ask_refused",
+            AskChosen => "ask_chosen",
+            AskTrace => "ask_trace",
+            AskTraceAnswer => "ask_trace_answer",
         }
     }
 
-    pub const ALL: [Say; 26] = [
+    pub const ALL: [Say; 39] = [
         Say::Hello,
         Say::LinkFirst,
         Say::LinkHere,
@@ -267,6 +307,19 @@ impl Say {
         Say::SpaceReady,
         Say::SpaceReadyNoAgent,
         Say::FromApp,
+        Say::AskServer,
+        Say::AskReply,
+        Say::AskDevice,
+        Say::AskChoose,
+        Say::AskDone,
+        Say::AskApproved,
+        Say::AskFailed,
+        Say::AskRejected,
+        Say::AskDeviceOnly,
+        Say::AskRefused,
+        Say::AskChosen,
+        Say::AskTrace,
+        Say::AskTraceAnswer,
     ];
 }
 
@@ -386,6 +439,40 @@ pub fn say(what: Say, lang: Lang) -> &'static str {
         }
         (FromApp, Lang::En) => "You (app): {body}",
         (FromApp, Lang::Fr) => "Vous (appli) : {body}",
+        (AskServer, Lang::En) => "🔔 {who} asks for your agreement: {what}{where}.{details}",
+        (AskServer, Lang::Fr) => "🔔 {who} attend ton accord : {what}{where}.{details}",
+        (AskReply, Lang::En) => "Reply « yes » or « no » (or 👍 / 👎).",
+        (AskReply, Lang::Fr) => "Réponds « oui » ou « non » (ou 👍 / 👎).",
+        (AskDevice, Lang::En) => {
+            "🔔 {who} asks for your agreement: {what}{where}.{details}\nThis one is decided in {app}, from your device: {page}"
+        }
+        (AskDevice, Lang::Fr) => {
+            "🔔 {who} attend ton accord : {what}{where}.{details}\nCelle-ci se valide dans {app}, depuis ton appareil : {page}"
+        }
+        (AskChoose, Lang::En) => "Reply {options}.",
+        (AskChoose, Lang::Fr) => "Réponds {options}.",
+        (AskDone, Lang::En) => "👍 Done: {what}.",
+        (AskDone, Lang::Fr) => "👍 C'est fait : {what}.",
+        (AskApproved, Lang::En) => "👍 Agreed: {what}.",
+        (AskApproved, Lang::Fr) => "👍 C'est accepté : {what}.",
+        (AskFailed, Lang::En) => "Agreed, but it did not work: {error}",
+        (AskFailed, Lang::Fr) => "Accepté, mais ça n'a pas marché : {error}",
+        (AskRejected, Lang::En) => "👎 Refused: nothing is done.",
+        (AskRejected, Lang::Fr) => "👎 Refusé : rien n'est fait.",
+        (AskDeviceOnly, Lang::En) => {
+            "Your answer here is not enough for this one: decide it in {app}, from your device: {page}"
+        }
+        (AskDeviceOnly, Lang::Fr) => {
+            "Ta réponse ici ne suffit pas pour celle-ci : elle se valide dans {app}, depuis ton appareil : {page}"
+        }
+        (AskRefused, Lang::En) => "Your answer was not taken: {reason}",
+        (AskRefused, Lang::Fr) => "Ta réponse n'a pas été prise : {reason}",
+        (AskChosen, Lang::En) => "Noted: {choice}.",
+        (AskChosen, Lang::Fr) => "C'est noté : {choice}.",
+        (AskTrace, Lang::En) => "🔔 Asked on {channel}: {what}{where}.",
+        (AskTrace, Lang::Fr) => "🔔 Demandé sur {channel} : {what}{where}.",
+        (AskTraceAnswer, Lang::En) => "{answer} on {channel}: {what}.",
+        (AskTraceAnswer, Lang::Fr) => "{answer} sur {channel} : {what}.",
     }
 }
 

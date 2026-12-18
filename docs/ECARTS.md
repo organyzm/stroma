@@ -602,3 +602,19 @@ before any code. Each line: what changed, why, and where it is decided.
 - "Private only" means a place: any group or channel is refused, even one where she is alone with the connector (the
   services do not always say how many people a place holds).
 - The language of a person not linked is remembered in memory only (her last command), lost at a restart.
+
+## oz-confirmations (levels of agreement, questions in the outside service)
+
+- A second level of decision, `server`, for held calls only (`approvals.<a>.confirm: server`): R3 itself is unchanged
+  (a device-only action's wait is always `device`, forced by `DeviceGate` whatever the model says).
+- What an agent asks outside its delegation (`DelegationGate`) and needs no device otherwise waits at the level
+  `server` (the person's session agrees); before, her device.
+- `[approval] agent_enters`: the node's own agent enters a person's own spaces of these kinds without her device
+  (`role.grant` of the agent role to the node's own agent only); a generic option, not a rule of the model.
+- Questions in private are put only for calls waiting for named people (`by: self`, `owners`), never for a
+  permission (`by: manage`…); only for calls held after the connector started.
+- Discord gives no ID for a private message: quoting a question or reacting to it works on Signal (and the fake
+  adapter); on Discord, a bare answer only (the last question).
+- Choices of a message are answered as polls (MSC3381 responses) or replies; Stroma's own Impulse polls (encrypted
+  command rooms) are never repeated outside.
+

@@ -15,6 +15,7 @@
 
 pub mod adapter;
 pub mod adapters;
+pub mod asks;
 pub mod caps;
 pub mod commands;
 pub mod connector;
@@ -149,6 +150,42 @@ pub struct ChannelsConfig {
     /// `private_kind`) goes back to her private conversation with that channel, prefixed
     /// (`[channels] private_mirror`; sentence `from_app`), so that the conversation stays whole.
     pub private_mirror: bool,
+    /// Questions in the outside service (oz-confirmations, `[channels] asks`): a call held for a
+    /// linked person is put to her in her private conversation (answered "yes"/"no", 👍/👎, where its
+    /// level allows it); a message with buttons (a poll, choices) becomes "answer A, B or C".
+    pub asks: Ask,
+}
+
+/// `[channels]` settings of the questions (oz-confirmations).
+#[derive(Debug, Clone)]
+pub struct Ask {
+    pub enabled: bool,
+    /// The application's page where a person decides from her device (`[channels] approvals_page`):
+    /// given for a call that needs it.
+    pub approvals_page: Option<String>,
+    /// How long a bare answer counts for the last question (a quote counts while it is open).
+    pub window_ms: i64,
+    /// Words for actions in the questions (`[channels.labels]` `"<action>.<fr|en>" = "…"`); else the
+    /// action's label.
+    pub labels: BTreeMap<String, String>,
+    /// JSON pointers in a message's content that name a held call (an agent's message saying it waits
+    /// for her): such a message is not repeated in her private conversation, the question is.
+    pub held_pointers: Vec<String>,
+}
+
+impl Default for Ask {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            approvals_page: None,
+            window_ms: 10 * 60 * 1000,
+            labels: BTreeMap::new(),
+            held_pointers: vec![format!(
+                "/{}.approval.v1/call_id",
+                stroma_graph::ns::EVENT_NS
+            )],
+        }
+    }
 }
 
 /// `[channels.private_space]`: when a person links her account, her own space of that channel (its

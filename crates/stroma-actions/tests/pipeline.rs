@@ -202,6 +202,7 @@ async fn rejected_refused_denied_and_failed_calls_are_journaled_and_change_nothi
                     node: None,
                     expires_at_ms: 0,
                     flow: "test".into(),
+                    level: Default::default(),
                 }),
                 _ => GateDecision::Allow,
             }

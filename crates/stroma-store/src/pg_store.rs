@@ -8,7 +8,7 @@ use async_trait::async_trait;
 use sqlx::postgres::{PgPool, PgPoolOptions, PgRow};
 use sqlx::{Postgres, Row, Transaction};
 use stroma_graph::ids::Alias;
-use stroma_graph::ports::held::{HeldCall, HeldEvent, HeldState, Solicitation};
+use stroma_graph::ports::held::{HeldCall, HeldEvent, HeldState, Level, Solicitation};
 use stroma_graph::ports::store::{CallStatus, GraphStore, GraphTx, JournalEntry, StoreError};
 use stroma_graph::{
     Actor, ActorKind, Change, Hydration, KindName, KindSet, Node, NodeId, NodeKey, NodeRef, Proof,
@@ -626,8 +626,8 @@ impl GraphTx for PgTx {
     async fn insert_held(&mut self, held: &HeldCall) -> Result<(), StoreError> {
         sqlx::query(
             "INSERT INTO held_calls (call_id, action, actor, input, node_key, approver, reason, state, held_at_ms,
-               expires_at_ms, decided_by, decided_at_ms, note, output, flow, flow_state, updated_at_ms)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)",
+               expires_at_ms, decided_by, decided_at_ms, note, output, flow, flow_state, updated_at_ms, level)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)",
         )
         .bind(&held.call_id)
         .bind(&held.action)
@@ -646,6 +646,7 @@ impl GraphTx for PgTx {
         .bind(&held.flow)
         .bind(&held.flow_state)
         .bind(held.updated_at_ms)
+        .bind(held.level.as_str())
         .execute(self.conn())
         .await
         .map_err(db_err)?;
@@ -798,7 +799,7 @@ impl GraphTx for PgTx {
 /// Columns of a held call.
 const HELD_COLS: &str = "
     SELECT call_id, action, actor, input, node_key, approver, reason, state, held_at_ms, expires_at_ms, decided_by,
-           decided_at_ms, note, output, flow, flow_state, updated_at_ms
+           decided_at_ms, note, output, flow, flow_state, updated_at_ms, level
       FROM held_calls";
 
 fn to_json<T: serde::Serialize>(v: &T) -> Result<serde_json::Value, StoreError> {
@@ -836,6 +837,10 @@ fn row_to_held(r: &PgRow) -> Result<HeldCall, StoreError> {
         flow: r.try_get("flow").map_err(db_err)?,
         flow_state: r.try_get("flow_state").map_err(db_err)?,
         updated_at_ms: r.try_get("updated_at_ms").map_err(db_err)?,
+        level: {
+            let l: String = r.try_get("level").map_err(db_err)?;
+            Level::parse(&l).ok_or_else(|| decode_err("held level", &l))?
+        },
     })
 }
 

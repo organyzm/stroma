@@ -28,6 +28,12 @@ Alice owns the run's organisation, Bob is a member, Carla and Dan have no role, 
       message that does not call the agent, nor for a guest's call
   K9  a host attached by the installation (fakehost: the install's way back), Carla links by the service's sign-in; a
       place made for a node is private: only the linked members see it; their role revoked, they no longer do
+  K13 (oz-confirmations) a call of level server Eve (MCP) asks for Alice: put to her in private; « yes » decides it, 👎 on
+      the question refuses another; her own space keeps the trace
+  K14 a call of level device: the question says where to decide; her « yes » refused; her session refused
+  K15 always allow here from her session: the next call runs at once, listed, taken back, held again
+  K16 a message with three buttons in a linked place: « Reply A, B or C »; a choice is a poll response; another answer
+      a message
 
 Prints one line per check, then RESUME; exit 0 only when every check passes. Result in
 <STROMA_BENCH_HOME>/state/channels-last.json.
@@ -480,6 +486,117 @@ def main():
               {"install": [s9, trail9, text9[-200:]], "hosts": hosts, "carla": [sc, trailc], "made": made, "acl1": allowed1,
                "later": later})
         alice.call("role.grant", {"node": org, "user": bob.id, "role": "member"})
+
+        # K13-K15 (oz-confirmations): questions in the private conversation, levels of agreement, always allow here,
+        # buttons. Eve (agent, MCP) asks for Alice outside the delegation Alice gave her: held for Alice.
+        import mcp as m  # noqa: E402 - the MCP series' client
+        node13 = g.create(alice, "Ask %s" % RUN, "project", org)
+        devices.send(alice, [{"action": "delegation.grant",
+                              "input": {"agent": eve.id, "node": node13, "actions": ["space.create"]}}])
+        _, _, te = m.exchange(eve)
+        agent13 = m.Mcp((te or {}).get("access_token", ""))
+        agent13.init()
+
+        def eve_asks(action, inp):
+            r_, err_, _ = agent13.call("call_action", {"action": action, "on_behalf_of": alice.id, "input": inp})
+            return r_ if not err_ else {"error": r_}
+
+        def asked(since_, timeout=60):
+            return b.wait_for(lambda: [o for o in ops("fake", since_) if o.get("op") == "direct" and o.get("user") == A["id"]]
+                              if any(o.get("op") == "direct" and o.get("user") == A["id"] for o in ops("fake", since_))
+                              else None, timeout, 1.0) or []
+
+        def state_of(call):
+            return b.sql("SELECT state || ',' || level FROM held_calls WHERE call_id = %s" % b.q(call or "-"))
+
+        # K13: level server: the question then how to answer, in private; « yes » decides it for her (done), 👎 on a
+        # question refuses another; her space keeps the trace.
+        since = last_seq("fake")
+        h1 = eve_asks("space.describe", {"node": node13, "description": "first %s" % RUN})
+        q1 = asked(since)
+        time.sleep(3)
+        q1 = [o for o in ops("fake", since) if o.get("op") == "direct" and o.get("user") == A["id"]]
+        texts1 = [o.get("text", "") for o in q1]
+        st_before = state_of(h1.get("call_id"))
+        say("fake", None, A, "yes")
+        done1 = b.wait_for(lambda: state_of(h1.get("call_id")).startswith("done") or None, 30, 1.0)
+        told1 = wait_op("fake", since, lambda o: o.get("op") == "direct" and o.get("user") == A["id"]
+                        and ("Done" in o.get("text", "") or "C'est fait" in o.get("text", "")), 30)
+        desc1 = b.sql("SELECT coalesce(description, '') FROM nodes WHERE key = %s" % b.q(node13.split("~")[-1]))
+        trace1 = find_event(alice, my_room, lambda e: e.get("sender") == b.STROMA
+                            and ("Asked on" in (e.get("content") or {}).get("body", "")
+                                 or "Demandé sur" in (e.get("content") or {}).get("body", "")), 30)
+        since = last_seq("fake")
+        h2 = eve_asks("space.describe", {"node": node13, "description": "second %s" % RUN})
+        b.wait_for(lambda: next((o for o in ops("fake", since) if o.get("op") == "direct" and o.get("user") == A["id"]), None), 60, 1.0)
+        qid2 = next((o.get("id") for o in ops("fake", since) if o.get("op") == "direct" and o.get("user") == A["id"]), None)
+        inject("fake", {"type": "reaction", "place": None, "id": qid2 or "-", "author": A, "key": "👎"})
+        rej2 = b.wait_for(lambda: state_of(h2.get("call_id")).startswith("rejected") or None, 30, 1.0)
+        check("K13", "a call of level server held for Alice: put to her in private (the request, then how to answer); "
+              "« yes » decides it for her (done, told); 👎 on the question refuses another; her own space keeps the trace",
+              h1.get("status") == "held" and st_before == "pending,server" and len(texts1) >= 2
+              and any(("agreement" in t or "accord" in t) and "Ask %s" % RUN in t for t in texts1)
+              and any("yes" in t or "oui" in t for t in texts1[1:]) and bool(done1) and bool(told1)
+              and desc1 == "first %s" % RUN and bool(rej2) and bool(trace1),
+              {"h1": h1, "before": st_before, "texts": texts1, "done": done1, "told": told1, "desc": desc1, "h2": h2,
+               "qid2": qid2, "rej2": state_of(h2.get("call_id")), "trace": bool(trace1)})
+
+        # K14: level device (a device-only action asked by the agent): the question with where to decide, her « yes »
+        # refused with that sentence, nothing decided; from her session (the API, no device) refused too.
+        since = last_seq("fake")
+        h3 = eve_asks("space.set_visibility", {"node": node13, "visibility": "internal"})
+        b.wait_for(lambda: next((o for o in ops("fake", since) if o.get("op") == "direct" and o.get("user") == A["id"]), None), 60, 1.0)
+        q3 = [o.get("text", "") for o in ops("fake", since) if o.get("op") == "direct" and o.get("user") == A["id"]]
+        since3 = last_seq("fake")
+        say("fake", None, A, "yes")
+        no3 = wait_op("fake", since3, lambda o: o.get("op") == "direct" and o.get("user") == A["id"]
+                      and ("not enough" in o.get("text", "") or "ne suffit pas" in o.get("text", "")), 30)
+        s3a, o3a = alice.call("approval.decide", {"call": h3.get("call_id") or "-", "decision": "approve"})
+        check("K14", "a call of level device (a device-only action) held for Alice: the question says where to decide, no "
+              "« reply yes or no »; her « yes » refused with that sentence, the call still pending; her session refused too",
+              h3.get("status") == "held" and state_of(h3.get("call_id")) == "pending,device" and len(q3) == 1
+              and bool(no3) and s3a >= 400,
+              {"h3": h3, "q3": q3, "no3": no3, "api": [s3a, o3a], "state": state_of(h3.get("call_id"))})
+
+        # K15: always allow here: Alice approves from her session (no device) with always; Eve's next call on that
+        # space runs at once; listed in GET /approvals/always; taken back (approval.forget): held again.
+        h4 = eve_asks("space.describe", {"node": node13, "description": "third %s" % RUN})
+        s4, o4 = alice.call("approval.decide", {"call": h4.get("call_id") or "-", "decision": "approve", "always": True})
+        h5 = eve_asks("space.describe", {"node": node13, "description": "fourth %s" % RUN})
+        sl, lst = alice.api("GET", "/approvals/always?node=%s" % urllib.parse.quote(node13))
+        mine15 = [a for a in (lst or {}).get("always", []) if a.get("action") == "space.describe"]
+        sf, of_ = alice.call("approval.forget", {"id": (mine15[0] if mine15 else {}).get("id", "-")})
+        h6 = eve_asks("space.describe", {"node": node13, "description": "fifth %s" % RUN})
+        s4b, o4b = bob.call("approval.decide", {"call": h6.get("call_id") or "-", "decision": "approve"})
+        check("K15", "always allow here: approved from Alice's session (no device) with always; Eve's next call on that "
+              "space runs at once; listed for Alice; taken back, held again; Bob cannot decide it",
+              h4.get("status") == "held" and s4 == 200 and ((o4 or {}).get("output") or {}).get("always") is not None
+              and h5.get("status") == "done" and sl == 200 and len(mine15) == 1 and sf == 200
+              and h6.get("status") == "held" and s4b >= 400,
+              {"h4": h4, "decide": [s4, o4], "h5": h5, "list": [sl, lst], "forget": [sf, of_], "h6": h6, "bob": [s4b, o4b]})
+
+        # K16: a message with three buttons (Eve's poll in the linked place): « Reply A, B or C »; Bob's « Beta »: his poll
+        # response in the room; an answer outside the choices: an ordinary message.
+        since = last_seq("fake")
+        sp, op_ = eve.mx("PUT", "/rooms/%s/send/org.matrix.msc3381.poll.start/k16%s" % (g.enc(site_room), RUN), {
+            "org.matrix.msc3381.poll.start": {"kind": "org.matrix.msc3381.poll.disclosed", "max_selections": 1,
+                                              "question": {"org.matrix.msc1767.text": "Which one %s?" % RUN},
+                                              "answers": [{"id": "a", "org.matrix.msc1767.text": "Alpha"},
+                                                          {"id": "b", "org.matrix.msc1767.text": "Beta"},
+                                                          {"id": "c", "org.matrix.msc1767.text": "Gamma"}]},
+            "org.matrix.msc1767.text": "Which one %s?" % RUN})
+        choose16 = wait_op("fake", since, lambda o: o.get("op") == "send" and o.get("place") == place
+                           and ("“Alpha”, “Beta” or “Gamma”" in o.get("text", "")
+                                or "« Alpha », « Beta » ou « Gamma »" in o.get("text", "")), 60)
+        say("fake", place, B, "beta")
+        resp16 = b.wait_for(lambda: next((e for e in messages(alice, site_room, 30) if e.get("type", "").endswith("poll.response")
+                                          and e.get("sender") == bob.id), None), 40, 1.0)
+        say("fake", place, B, "something else %s" % RUN)
+        plain16 = find_event(alice, site_room, lambda e: (e.get("content") or {}).get("body") == "something else %s" % RUN, 30)
+        check("K16", "a message with three buttons in a linked place: the question, then « Reply “Alpha”, “Beta” or "
+              "“Gamma” »; Bob's « beta » is his poll response in the room; an answer outside the choices is copied as a message",
+              sp == 200 and bool(choose16) and bool(resp16) and bool(plain16),
+              {"poll": [sp, op_], "choose": choose16, "response": resp16, "plain": bool(plain16)})
 
         # K7: unlink, archive, unbind.
         since = last_seq("fake")

@@ -165,6 +165,16 @@ fn world(caps: Caps) -> World {
 
 /// A world whose configuration and account the test changes, with a homeserver at `hs`.
 fn world_with(caps: Caps, hs: &str, f: impl FnOnce(&mut ChannelsConfig, &mut Account)) -> World {
+    world_gated(caps, hs, Arc::new(stroma_actions::OpenGate), f)
+}
+
+/// The same, with the write path's Gate.
+fn world_gated(
+    caps: Caps,
+    hs: &str,
+    gate: Arc<dyn stroma_actions::Gate>,
+    f: impl FnOnce(&mut ChannelsConfig, &mut Account),
+) -> World {
     let graph = MemStore::new();
     let kinds = Arc::new(StaticKinds::from_yaml(KINDS).unwrap());
     let store = MemChannelStore::default();
@@ -204,6 +214,7 @@ fn world_with(caps: Caps, hs: &str, f: impl FnOnce(&mut ChannelsConfig, &mut Acc
         typing_max_secs: 120,
         read_receipts: true,
         private_mirror: true,
+        asks: Default::default(),
     };
     let mut cfg = cfg;
     let mut account = Account {
@@ -235,6 +246,7 @@ fn world_with(caps: Caps, hs: &str, f: impl FnOnce(&mut ChannelsConfig, &mut Acc
     let p = Arc::new(
         Pipeline::builder(catalog, Arc::new(graph.clone()), kinds)
             .authorizer(Arc::new(PermitAll))
+            .gate(gate)
             .executor(
                 ExecutorRef(stroma_channels::EXECUTOR.into()),
                 Arc::new(ChannelExecutor::new(ch.clone())),
@@ -1358,4 +1370,299 @@ async fn people_linked_before_get_their_own_space_once() {
     assert_eq!(connector::backfill(&w.ch).await, 0);
     assert_eq!(own(&w).await, (1, 1));
     assert_eq!(texts(&w.fake.ops(0), "direct").len(), dm.len());
+}
+
+// ---------------------------------------------------------------- questions (oz-confirmations)
+
+/// An agent's renaming waits for its person at the level server, its description at the level device.
+#[derive(Debug)]
+struct AsksGate;
+
+#[async_trait]
+impl stroma_actions::Gate for AsksGate {
+    async fn check(&self, r: &stroma_actions::GateRequest) -> stroma_actions::GateDecision {
+        use stroma_graph::ports::held::{Approver, Level};
+        if !r.actor.is_agent() {
+            return stroma_actions::GateDecision::Allow;
+        }
+        let level = match r.action.as_str() {
+            "space.rename" => Level::Server,
+            "space.describe" => Level::Device,
+            _ => return stroma_actions::GateDecision::Allow,
+        };
+        stroma_actions::GateDecision::Hold(stroma_actions::Hold {
+            reason: "waits for its person".into(),
+            by: Approver::User(r.actor.user.clone()),
+            node: None,
+            expires_at_ms: 0,
+            flow: "stroma/default/approval".into(),
+            level,
+        })
+    }
+}
+
+fn asks_world(hs: &str) -> World {
+    world_gated(Caps::default(), hs, Arc::new(AsksGate), |c, a| {
+        c.language = Lang::Fr;
+        c.app_name = "Acme".into();
+        c.agent_name = "glia".into();
+        c.asks.approvals_page = Some("https://app.acme.example/#/validate".into());
+        a.private_kind = Some("chat".into());
+    })
+}
+
+/// Bob's agent asks something for him (held for him).
+async fn agent_asks(w: &World, action: &str, input: Value) -> String {
+    let glia = UserId::parse("@glia:agents.example").unwrap();
+    match w
+        .p
+        .call(CallRequest {
+            actor: Actor::agent_for(bob(), glia),
+            action: action.into(),
+            input,
+        })
+        .await
+    {
+        Ok(CallOutcome::Held { call_id, .. }) => call_id,
+        other => panic!("held for Bob, got {other:?}"),
+    }
+}
+
+fn directs_since(w: &World, since: usize) -> Vec<Value> {
+    w.fake.ops(0)[since..]
+        .iter()
+        .filter(|o| o["op"] == "direct")
+        .cloned()
+        .collect()
+}
+
+#[tokio::test]
+async fn a_held_call_is_put_in_private_and_her_answer_decides_it_at_the_level_server_only() {
+    use stroma_channels::asks;
+    use stroma_graph::ports::held::HeldState;
+    let hs = homeserver(r#"{"event_id": "$e"}"#).await;
+    let w = asks_world(&hs);
+    bind(&w, "u-bob").await;
+    let (id, key) = node(&w, "Projet", "organization", None).await;
+    // Level server: the question, then how to answer; asked once.
+    let call = agent_asks(&w, "space.rename", json!({ "node": id, "name": "Nouveau" })).await;
+    let since = w.fake.ops(0).len();
+    assert_eq!(asks::tick(&w.ch, 0).await, 1);
+    assert_eq!(asks::tick(&w.ch, 0).await, 0, "asked once");
+    let d = directs_since(&w, since);
+    assert_eq!(d.len(), 2, "{d:?}");
+    assert_eq!(d[0]["user"], "u-bob");
+    let q = d[0]["text"].as_str().unwrap();
+    assert!(
+        q.contains("attend ton accord") && q.contains("« Projet »") && q.contains("Nouveau"),
+        "{q}"
+    );
+    assert!(
+        d[1]["text"]
+            .as_str()
+            .unwrap()
+            .contains("Réponds « oui » ou « non »")
+    );
+    // « oui »: decided for her, done; the name changed.
+    let since = w.fake.ops(0).len();
+    connector::inbound(&w.ch, "fake", msg(None, "m2", &bob_outside(), "Oui !"))
+        .await
+        .unwrap();
+    let h = w.p.held_call(&call).await.unwrap().unwrap();
+    assert_eq!(h.state, HeldState::Done, "{h:?}");
+    assert_eq!(h.decided_by.unwrap().user, bob());
+    let n = w.ch.node(&key).await.unwrap();
+    assert_eq!(n.name, "Nouveau");
+    let d = directs_since(&w, since);
+    assert!(
+        d.iter()
+            .any(|o| o["text"].as_str().unwrap().starts_with("👍 C'est fait")),
+        "{d:?}"
+    );
+    // 👎 in reaction to the question: refused, nothing done.
+    let call = agent_asks(&w, "space.rename", json!({ "node": id, "name": "Autre" })).await;
+    let since = w.fake.ops(0).len();
+    asks::tick(&w.ch, 0).await;
+    let qid = directs_since(&w, since)[0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    connector::inbound(
+        &w.ch,
+        "fake",
+        Inbound::Reaction {
+            place: None,
+            id: qid,
+            author: bob_outside(),
+            key: "👎🏻".into(),
+            remove: false,
+        },
+    )
+    .await
+    .unwrap();
+    let h = w.p.held_call(&call).await.unwrap().unwrap();
+    assert_eq!(h.state, HeldState::Rejected);
+    assert_eq!(w.ch.node(&key).await.unwrap().name, "Nouveau");
+    // 👍 in reaction to the second message (how to answer): agreed.
+    let call = agent_asks(
+        &w,
+        "space.rename",
+        json!({ "node": id, "name": "Troisième" }),
+    )
+    .await;
+    let since = w.fake.ops(0).len();
+    asks::tick(&w.ch, 0).await;
+    let rid = directs_since(&w, since)[1]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    connector::inbound(
+        &w.ch,
+        "fake",
+        Inbound::Reaction {
+            place: None,
+            id: rid,
+            author: bob_outside(),
+            key: "👍".into(),
+            remove: false,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        w.p.held_call(&call).await.unwrap().unwrap().state,
+        HeldState::Done
+    );
+    // Level device: the link to the application; her answer here is refused with it, nothing decided.
+    let call = agent_asks(
+        &w,
+        "space.describe",
+        json!({ "node": id, "description": "Texte" }),
+    )
+    .await;
+    let since = w.fake.ops(0).len();
+    asks::tick(&w.ch, 0).await;
+    let d = directs_since(&w, since);
+    assert_eq!(d.len(), 1, "no « reply yes or no »: {d:?}");
+    assert!(
+        d[0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("depuis ton appareil : https://app.acme.example/#/validate")
+    );
+    let since = w.fake.ops(0).len();
+    connector::inbound(&w.ch, "fake", msg(None, "m3", &bob_outside(), "oui"))
+        .await
+        .unwrap();
+    assert_eq!(
+        w.p.held_call(&call).await.unwrap().unwrap().state,
+        HeldState::Pending
+    );
+    let d = directs_since(&w, since);
+    assert!(
+        d.iter()
+            .any(|o| o["text"].as_str().unwrap().contains("ne suffit pas")),
+        "{d:?}"
+    );
+    // Someone else's 👍 decides nothing.
+    let carla = ExtUser {
+        id: "u-carla".into(),
+        name: "Carla".into(),
+        avatar: None,
+    };
+    let acc = w.ch.account("fake").unwrap().clone();
+    assert!(!asks::answer(&w.ch, &acc, None, &carla, "oui", None).await);
+}
+
+#[tokio::test]
+async fn the_server_level_needs_no_device_and_the_device_level_still_does() {
+    use stroma_graph::ports::held::HeldState;
+    let w = asks_world("http://127.0.0.1:9");
+    let (id, _) = node(&w, "Projet", "organization", None).await;
+    let server = agent_asks(&w, "space.rename", json!({ "node": id, "name": "N" })).await;
+    let device = agent_asks(
+        &w,
+        "space.describe",
+        json!({ "node": id, "description": "D" }),
+    )
+    .await;
+    // Bob's session (the server's word) decides the first; never the second; never someone else.
+    let r = call(
+        &w,
+        &bob(),
+        "approval.decide",
+        json!({ "call": device, "decision": "approve" }),
+    )
+    .await;
+    assert!(r.is_err(), "{r:?}");
+    let r = call(
+        &w,
+        &alice(),
+        "approval.decide",
+        json!({ "call": server, "decision": "approve" }),
+    )
+    .await;
+    assert!(r.is_err(), "{r:?}");
+    call(
+        &w,
+        &bob(),
+        "approval.decide",
+        json!({ "call": server, "decision": "approve" }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        w.p.held_call(&server).await.unwrap().unwrap().state,
+        HeldState::Done
+    );
+    assert_eq!(
+        w.p.held_call(&device).await.unwrap().unwrap().state,
+        HeldState::Pending
+    );
+}
+
+#[tokio::test]
+async fn a_message_with_three_buttons_becomes_answer_a_b_or_c_and_another_answer_goes_to_the_agent()
+{
+    use stroma_channels::asks;
+    let (w, chat, room) = presence_world().await;
+    connector::inbound(&w.ch, "fake", msg(None, "m1", &bob_outside(), "bonjour"))
+        .await
+        .unwrap();
+    let agent = format!("@glia-{}:agents.example", chat.as_str());
+    let poll = |id: &str| {
+        json!({ "type": "org.matrix.msc3381.poll.start", "event_id": id, "sender": agent, "room_id": room,
+                "content": { "org.matrix.msc3381.poll.start": {
+                    "question": { "org.matrix.msc1767.text": "Quelle IA ?" },
+                    "answers": [ { "id": "a", "org.matrix.msc1767.text": "Alpha" },
+                                 { "id": "b", "org.matrix.msc1767.text": "Beta" },
+                                 { "id": "c", "org.matrix.msc1767.text": "Gamma" } ] } } })
+    };
+    let since = w.fake.ops(0).len();
+    connector::from_matrix(&w.ch, &poll("$p1")).await.unwrap();
+    let d = directs_since(&w, since);
+    assert!(
+        d.iter()
+            .any(|o| o["text"].as_str().unwrap().contains("Quelle IA ?")),
+        "{d:?}"
+    );
+    assert!(
+        d.iter()
+            .any(|o| o["text"] == "Réponds « Alpha », « Beta » ou « Gamma »."),
+        "{d:?}"
+    );
+    // « beta »: her poll response (written as her), then « noted ».
+    let acc = w.ch.account("fake").unwrap().clone();
+    let since = w.fake.ops(0).len();
+    assert!(asks::answer(&w.ch, &acc, None, &bob_outside(), "beta", None).await);
+    assert!(
+        directs_since(&w, since)
+            .iter()
+            .any(|o| o["text"] == "C'est noté : Beta.")
+    );
+    // Another question, and an answer outside its choices: an ordinary message (for the agent).
+    connector::from_matrix(&w.ch, &poll("$p2")).await.unwrap();
+    assert!(!asks::answer(&w.ch, &acc, None, &bob_outside(), "plutôt demain", None).await);
+    // In a place of several people too, anyone of the place answers.
+    assert!(asks::answer(&w.ch, &acc, None, &bob_outside(), "1", None).await);
 }

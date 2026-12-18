@@ -569,6 +569,21 @@ impl Adapter for SignalAdapter {
             .map(|_| ())
     }
 
+    async fn direct_id(&self, user: &str, text: &str) -> AdapterResult<Option<String>> {
+        let v = self
+            .rpc("send", json!({ "recipient": [user], "message": text }))
+            .await?;
+        Ok(v.get("timestamp")
+            .and_then(Value::as_u64)
+            .map(|ts| message_id("self", ts)))
+    }
+
+    /// A message is its timestamp: the account's own is `self:<ts>`, quoted or reacted to it is
+    /// `<its ACI>:<ts>`.
+    fn message_key(&self, id: &str) -> String {
+        split_id(id).map_or_else(|| id.to_owned(), |(_, ts)| ts.to_string())
+    }
+
     async fn members(&self, place: &str) -> AdapterResult<Vec<ExtUser>> {
         let g = self.group(place).await?;
         Ok(uuids(g.get("members"))

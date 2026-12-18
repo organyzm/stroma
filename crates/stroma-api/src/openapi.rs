@@ -255,6 +255,16 @@ fn ops() -> Vec<Op> {
             responses: vec![("200", ok("Approvals"))],
         },
         Op {
+            id: "listAlways",
+            method: "get",
+            path: "/approvals/always",
+            auth: true,
+            summary: "The person's agreements given for good (always allow here), on a space and above it with node; taken back by approval.forget",
+            params: vec![("node", "query", s(), false)],
+            body: None,
+            responses: vec![("200", ok("Always")), ("404", errors())],
+        },
+        Op {
             id: "getApproval",
             method: "get",
             path: "/approvals/{call_id}",
@@ -579,6 +589,7 @@ fn schemas() -> Value {
         "state": json!({ "enum": ["pending", "approved", "running", "done", "failed", "rejected", "expired", "cancelled"] }),
         "held_at_ms": int(), "expires_at_ms": int(), "decided_by": nullable("string"),
         "decided_at_ms": nullable("integer"), "note": nullable("string"), "output": json!({}), "flow": str_(),
+        "level": json!({ "enum": ["device", "server"], "description": "What a decision needs: a verified device, or the session" }),
     });
     let held_req = [
         "call_id",
@@ -751,6 +762,16 @@ fn schemas() -> Value {
     m.insert(
         "Approvals".into(),
         obj(&["approvals"], json!({ "approvals": arr(r("HeldCall")) })),
+    );
+    m.insert(
+        "Always".into(),
+        obj(
+            &["always"],
+            json!({ "always": arr(obj(&["id", "action", "at_ms"], json!({
+                "id": str_(), "action": str_(), "label": nullable("string"), "node": nullable("string"),
+                "node_name": nullable("string"), "call_id": str_(), "at_ms": int(),
+            }))) }),
+        ),
     );
     m.insert("ApprovalDetail".into(), obj(&held_req, extend(&held_props, json!({
             "history": arr(obj(&["at_ms", "event"], json!({

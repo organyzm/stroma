@@ -111,6 +111,9 @@ pub struct ApprovalSpec {
     /// The target (its role in the call) whose node `by` is held on (default: the call's node).
     #[serde(default)]
     pub on: Option<String>,
+    /// What a decision needs: `device` (default) or `server` (the person's session is enough).
+    #[serde(default)]
+    pub confirm: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

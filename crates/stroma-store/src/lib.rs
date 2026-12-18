@@ -16,9 +16,11 @@ pub mod outbox;
 pub mod packages;
 pub mod pg_store;
 pub mod rebuild;
+pub mod standing;
 
 pub use packages::PgPackages;
 pub use pg_store::{MIGRATOR, PgStore, PgTx};
+pub use standing::PgStandings;
 pub use stroma_graph;
 
 use stroma_graph::ports::store::StoreError;

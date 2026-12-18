@@ -52,6 +52,8 @@ pub struct Rule {
     /// The target (its role in the call) whose node `by` is held on (`None`: the call's node). A model's
     /// `approvals.<a>.on`: who may accept on the other side of a joint call (`space.add_parent` on `parent`).
     pub on: Option<String>,
+    /// What a decision needs (`confirm: server`: the person's session; default: her device).
+    pub level: stroma_graph::ports::held::Level,
 }
 
 /// Rules by action name or `prefix.*`.
@@ -179,6 +181,7 @@ mod tests {
             flow: None,
             params: BTreeMap::new(),
             on: None,
+            level: Default::default(),
         }
     }
 

@@ -98,6 +98,7 @@ impl Gate for ArchiveNeedsManage {
             node: None,
             expires_at_ms: START + 7 * DAY,
             flow: "test".into(),
+            level: Default::default(),
         })
     }
 }

@@ -51,6 +51,18 @@ export interface ActionUpload {
   upload: string;
 }
 
+export interface Always {
+  always: Array<{
+    action: string;
+    at_ms: number;
+    call_id?: string;
+    id: string;
+    label?: string | null;
+    node?: string | null;
+    node_name?: string | null;
+  }>;
+}
+
 export interface ApprovalDetail {
   action: string;
   actor: CallActor;
@@ -71,6 +83,8 @@ export interface ApprovalDetail {
     event: string;
   }>;
   input: unknown;
+  /** What a decision needs: a verified device, or the session */
+  level?: "device" | "server";
   may_decide?: boolean;
   node?: string | null;
   note?: string | null;
@@ -326,6 +340,8 @@ export interface HeldCall {
   flow: string;
   held_at_ms: number;
   input: unknown;
+  /** What a decision needs: a verified device, or the session */
+  level?: "device" | "server";
   node?: string | null;
   note?: string | null;
   output?: unknown;
@@ -532,6 +548,13 @@ export interface ActionInputs {
     decision: "approve" | "reject";
     /** Why, for the person who asked. */
     note?: string;
+    /** Approve, and let the agent do this action on this space (and below it) without asking again: only for a call that waits for you alone and does not need your device. */
+    always?: boolean;
+  };
+  /** Takes back an agreement given for good ("always allow here"): your agent asks you again for that action on that space. Yours only; never an agent. */
+  "approval.forget": {
+    /** The ID of the agreement given for good (GET /_stroma/v1/approvals/always). */
+    id: string;
   };
   /** Install on another space a capability as it holds on this one: the same instance, its settings, and its space account sealed again for the other space by Stroma (never readable, never through the client). Needs manage on both. */
   "capability.copy": {
@@ -874,6 +897,7 @@ export const OPERATIONS = {
   getAction: { method: "GET", path: "/actions/{name}", auth: true },
   callAction: { method: "POST", path: "/actions/{name}", auth: true },
   listApprovals: { method: "GET", path: "/approvals", auth: true },
+  listAlways: { method: "GET", path: "/approvals/always", auth: true },
   getApproval: { method: "GET", path: "/approvals/{call_id}", auth: true },
   listCalls: { method: "GET", path: "/calls", auth: true },
   getCall: { method: "GET", path: "/calls/{call_id}", auth: true },
@@ -918,6 +942,7 @@ export interface Operations {
   getAction: { params: { name: string }; body: undefined; response: Action };
   callAction: { params: { name: string }; body: Record<string, unknown>; response: CallDone };
   listApprovals: { params: {}; body: undefined; response: Approvals };
+  listAlways: { params: { node?: string }; body: undefined; response: Always };
   getApproval: { params: { call_id: string }; body: undefined; response: ApprovalDetail };
   listCalls: { params: { cursor?: string; limit?: number }; body: undefined; response: CallsPage };
   getCall: { params: { call_id: string }; body: undefined; response: CallDetail };

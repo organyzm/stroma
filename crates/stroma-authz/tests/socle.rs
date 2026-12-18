@@ -255,6 +255,7 @@ impl Gate for GrantWaitsForGrant {
             node: Some(node),
             expires_at_ms: i64::MAX / 2,
             flow: "test".into(),
+            level: Default::default(),
         })
     }
 }

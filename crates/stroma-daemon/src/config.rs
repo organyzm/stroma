@@ -620,6 +620,18 @@ pub struct ApprovalConfig {
     /// person's first encrypted request; a vouch still needs `verified`).
     #[serde(default = "default_decision_identity")]
     pub identity: String,
+    /// Kinds of a person's own spaces (made for her: her account, her space of a channel…) where the
+    /// node's own agent (`[agents] node_agent`) is let in with `agent_role` without her device: the
+    /// agreement that made the space is enough (oz-confirmations). Empty: always her device.
+    #[serde(default)]
+    pub agent_enters: Vec<String>,
+    /// The role the node's own agent is given there.
+    #[serde(default = "default_agent_role")]
+    pub agent_role: String,
+}
+
+fn default_agent_role() -> String {
+    "agent".into()
 }
 
 fn default_decision_identity() -> String {
@@ -637,6 +649,8 @@ impl Default for ApprovalConfig {
             params: std::collections::BTreeMap::new(),
             tick_secs: default_approval_tick(),
             identity: default_decision_identity(),
+            agent_enters: Vec::new(),
+            agent_role: default_agent_role(),
         }
     }
 }

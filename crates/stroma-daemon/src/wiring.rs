@@ -122,10 +122,11 @@ impl stroma_matrix::inbound::Observer for ChannelEvents {
             .get("type")
             .and_then(serde_json::Value::as_str)
             .unwrap_or_default();
-        if matches!(
+        if (matches!(
             t,
             "m.room.message" | "m.reaction" | "m.room.redaction" | "m.room.member"
-        ) && self.0.try_send(ev.clone()).is_err()
+        ) || stroma_channels::asks::POLL_STARTS.contains(&t))
+            && self.0.try_send(ev.clone()).is_err()
         {
             tracing::warn!("channels: the connector's queue is full, an event is not copied");
         }
@@ -278,6 +279,65 @@ pub struct ApprovalWiring {
     pub agents: BTreeSet<UserId>,
     /// The least identity a decision comes from (`[approval] identity`).
     pub decision_identity: stroma_graph::IdentityTrust,
+    /// Agreements given for good ("always allow here"); `None`: kept in memory.
+    pub standings: Option<Arc<dyn stroma_actions::Standings>>,
+    /// The kinds of a person's own spaces the node's own agent enters without her device
+    /// (`[approval] agent_enters`), with the role it is given there (`[approval] agent_role`).
+    pub agent_enters: Vec<String>,
+    pub agent_role: String,
+}
+
+/// What lifts the device requirement without weakening it (oz-confirmations): a decision on a call
+/// of level `server`; the node's own agent let into a person's own space of `agent_enters`.
+#[derive(Debug)]
+pub struct Relief {
+    pub store: Arc<dyn GraphStore>,
+    pub authz: Arc<Authz>,
+    pub agent_enters: Vec<String>,
+    pub agent_role: String,
+}
+
+#[async_trait]
+impl stroma_requests::gate::DeviceRelief for Relief {
+    async fn server_decision(&self, call_id: &str) -> bool {
+        let Ok(mut tx) = self.store.begin().await else {
+            return false;
+        };
+        let h = tx.held(call_id).await.ok().flatten();
+        let _ = tx.rollback().await;
+        h.is_some_and(|h| {
+            h.level == stroma_graph::ports::held::Level::Server
+                && h.state == stroma_graph::ports::held::HeldState::Pending
+        })
+    }
+
+    async fn own_agent_in(&self, r: &stroma_actions::GateRequest) -> bool {
+        if r.action != "role.grant" || self.agent_enters.is_empty() {
+            return false;
+        }
+        let s = |k: &str| r.input.get(k).and_then(serde_json::Value::as_str);
+        if s("role") != Some(self.agent_role.as_str()) {
+            return false;
+        }
+        let (Some(user), Some(node)) = (s("user"), s("node")) else {
+            return false;
+        };
+        let Ok(mut tx) = self.store.begin().await else {
+            return false;
+        };
+        let found = stroma_graph::ports::store::resolve_text(tx.as_mut(), node)
+            .await
+            .ok()
+            .flatten();
+        let n = match found {
+            Some(f) => tx.node(&f.key).await.ok().flatten(),
+            None => None,
+        };
+        let _ = tx.rollback().await;
+        let Some(n) = n else { return false };
+        self.agent_enters.iter().any(|k| k == n.kind.as_str())
+            && self.authz.node_agent(&n.key).as_deref() == Some(user)
+    }
 }
 
 /// The approval policy of a model: its `approvals:`, with the flows known
@@ -316,6 +376,11 @@ pub fn approval_policy_with(
                 flow: a.flow.clone(),
                 params: a.params.clone(),
                 on: None,
+                level: if a.confirm.as_deref() == Some("server") {
+                    stroma_graph::ports::held::Level::Server
+                } else {
+                    stroma_graph::ports::held::Level::Device
+                },
             },
         );
     }
@@ -331,6 +396,12 @@ pub fn approval_policy_with(
                 flow: spec.flow.clone(),
                 params: spec.params.clone(),
                 on: spec.on.clone(),
+                level: match spec.confirm {
+                    Some(stroma_authz::model::ApprovalConfirm::Server) => {
+                        stroma_graph::ports::held::Level::Server
+                    }
+                    _ => stroma_graph::ports::held::Level::Device,
+                },
             },
         );
     }
@@ -493,8 +564,15 @@ pub fn assemble(c: &Components, authorizer: Arc<dyn Authorizer>) -> Result<Assem
             )?),
             agents: BTreeSet::new(),
             decision_identity: stroma_graph::IdentityTrust::Verified,
+            standings: None,
+            agent_enters: Vec::new(),
+            agent_role: "agent".into(),
         },
     };
+    let standings: Arc<dyn stroma_actions::Standings> = approval
+        .standings
+        .clone()
+        .unwrap_or_else(|| Arc::new(stroma_actions::MemStandings::default()));
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let sessions = Sessions::new(c.session_ttl);
     // Which accounts are agents: stroma-mcp's directory (namespace, registered, and the
@@ -524,7 +602,13 @@ pub fn assemble(c: &Components, authorizer: Arc<dyn Authorizer>) -> Result<Assem
             device.push(d.name.clone());
         }
     }
-    let mut device_gate = DeviceGate::new(Arc::new(approval_gate), device);
+    let mut device_gate =
+        DeviceGate::new(Arc::new(approval_gate), device).with_relief(Arc::new(Relief {
+            store: c.store.clone(),
+            authz: c.authz.clone(),
+            agent_enters: approval.agent_enters.clone(),
+            agent_role: approval.agent_role.clone(),
+        }));
     if c.requests.is_some() {
         // Device-only actions asked from a session (a widget, the API): held until the
         // person confirms from their own verified device (stroma-08).
@@ -589,6 +673,13 @@ pub fn assemble(c: &Components, authorizer: Arc<dyn Authorizer>) -> Result<Assem
             &catalog,
         )));
     }
+    // Agreements given for good (oz-confirmations): a wait of level server for the person her agent asks for, on a
+    // space she allowed that action on for good, runs at once (whatever held it: the model, a delegation's edge).
+    gate = Arc::new(stroma_approval::StandingGate::new(
+        gate,
+        standings.clone(),
+        c.authz.clone(),
+    ));
     // First of all: Stroma's limited role, the actions of the owners named at installation (stroma-17).
     if let Some(i) = &c.instance {
         gate = Arc::new(crate::instance::InstanceGate::new(
@@ -605,6 +696,7 @@ pub fn assemble(c: &Components, authorizer: Arc<dyn Authorizer>) -> Result<Assem
         .names(names.clone())
         .clock(clock.clone())
         .decision_identity(approval.decision_identity)
+        .standings(standings.clone())
         .executor(
             ExecutorRef(EXECUTOR.to_owned()),
             Arc::new(AuthzExecutor::new(c.authz.clone())),

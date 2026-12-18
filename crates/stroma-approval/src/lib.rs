@@ -33,6 +33,6 @@ pub mod runner;
 
 pub use access::AccessRequestExecutor;
 pub use flow::{Flow, FlowError, Flows, Step};
-pub use gate::ApprovalGate;
+pub use gate::{ApprovalGate, StandingGate};
 pub use rules::{By, Policy, Rule, Rules, When};
 pub use runner::{Notifier, Report, Runner};

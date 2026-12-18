@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: Apache-2.0
+id = "approval.forget"
+version = 1
+command = "forget"
+aliases = ["oublier"]
+category = "main"
+label = "Ask me again"
+widget = "widget/screen.js"
+summary = "Takes back an agreement given for good (\"always allow here\"): your agent asks you again for that action on that space. Yours only; never an agent."
+executor = "builtin"
+mutates = true
+input = "input.schema.json"
+args = ["id"]

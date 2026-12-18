@@ -314,4 +314,11 @@ impl Access for Authz {
             .map(|k| (k.clone(), set.get(k).copied().unwrap_or(default).as_str()))
             .collect())
     }
+
+    async fn reach(&self, node: &NodeKey) -> Result<Vec<NodeKey>, AccessError> {
+        Ok(match self.engine.path(node).await? {
+            Some(p) => p.keys(),
+            None => vec![node.clone()],
+        })
+    }
 }

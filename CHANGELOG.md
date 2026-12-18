@@ -5,6 +5,20 @@ may change formats, always with a migration and a note here.
 
 ## Unreleased
 
+- **Levels of agreement, always allow here, questions in the outside service** (oz-confirmations): a held call has a
+  level (`held_calls.level`, migration 0026): `device` (as before, rule R3) or `server` (`approvals.<a>.confirm:
+  server` of the model or a manifest: the person's session decides, from an application without a verified device or
+  a linked channel); device-only actions always `device`. `approval.decide` takes `always` (an agreement given for
+  good, `standing_approvals`: person × action × space and below it down to a barrier, level `server` only);
+  `approval.forget {id}`; `GET /approvals/always[?node=]`; `level` in `GET /approvals`; `Access::reach`.
+  `[approval] agent_enters` / `agent_role`: the node's own agent enters a person's own spaces of those kinds without
+  her device. Channels: a call held for a linked person is put to her in private (« Réponds « oui » ou « non » (ou
+  👍 / 👎) »; level `device`: where to decide, her answer refused), a message with buttons (poll, `<EVENT_NS>.choices`)
+  becomes « Réponds « A », « B » ou « C » » (`channel_asks`); `[channels] asks`, `approvals_page`,
+  `answer_window_secs`, `held_pointers`, `[channels.labels]`; `Adapter::direct_id`, `Adapter::message_key`
+  (Signal: the timestamp). Tests `stroma-actions`, `stroma-approval`, `stroma-requests`, `stroma-channels`
+  (`tests/trunk.rs`), bench APPROVAL, CHANNELS.
+
 - **Presence in the outside service, and a person's own space of a channel kept whole** (oz-signal-presence): a read
   receipt for each message the connector takes in and "writing…" while the node's agent answers (renewed every 8 s,
   stopped at its answer, `typing_max_secs` at most): `Adapter::typing` / `Adapter::read`, sheet fields `typing` and

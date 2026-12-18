@@ -65,6 +65,16 @@ pub(crate) struct RawChannels {
     read_receipts: Option<bool>,
     #[serde(default)]
     private_mirror: Option<bool>,
+    #[serde(default)]
+    asks: Option<bool>,
+    #[serde(default)]
+    approvals_page: Option<String>,
+    #[serde(default)]
+    answer_window_secs: Option<u64>,
+    #[serde(default)]
+    labels: BTreeMap<String, String>,
+    #[serde(default)]
+    held_pointers: Option<Vec<String>>,
     secrets_key: Option<Secret>,
     secrets_key_file: Option<PathBuf>,
     #[serde(default)]
@@ -189,6 +199,8 @@ pub struct ChannelsSettings {
     pub typing_max_secs: u64,
     pub read_receipts: bool,
     pub private_mirror: bool,
+    /// Questions in the outside service (oz-confirmations).
+    pub asks: stroma_channels::Ask,
     /// The vault's key (else the capabilities' one, a key derived from it).
     pub secrets_key: Option<Secret>,
     pub accounts: Vec<AccountSettings>,
@@ -356,6 +368,18 @@ impl RawChannels {
             typing_max_secs: self.typing_max_secs.unwrap_or(120).clamp(1, 3600),
             read_receipts: self.read_receipts.unwrap_or(true),
             private_mirror: self.private_mirror.unwrap_or(true),
+            asks: {
+                let d = stroma_channels::Ask::default();
+                stroma_channels::Ask {
+                    enabled: self.asks.unwrap_or(true),
+                    approvals_page: self.approvals_page.filter(|p| !p.trim().is_empty()),
+                    window_ms: self.answer_window_secs.map_or(d.window_ms, |s| {
+                        i64::try_from(s.clamp(10, 86_400)).unwrap_or(600) * 1000
+                    }),
+                    labels: self.labels,
+                    held_pointers: self.held_pointers.unwrap_or(d.held_pointers),
+                }
+            },
             secrets_key: secret_of(
                 env,
                 "STROMA_CHANNELS_KEY",

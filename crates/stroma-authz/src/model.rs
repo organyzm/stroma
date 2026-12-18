@@ -156,6 +156,21 @@ pub struct ApprovalSpec {
     /// (default `node`); the other targets keep theirs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub on: Option<String>,
+    /// What a decision needs (oz-confirmations): `device` (default: the person's verified device,
+    /// rule R3) or `server` (her session is enough: an application without a verified device, a
+    /// linked channel answering for her). Never `server` for an action of `device:`: such a call
+    /// stays at the device level whatever this says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confirm: Option<ApprovalConfirm>,
+}
+
+/// `approvals.<a>.confirm`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ApprovalConfirm {
+    #[default]
+    Device,
+    Server,
 }
 
 impl ApprovalSpec {

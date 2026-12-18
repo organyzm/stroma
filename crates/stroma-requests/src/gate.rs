@@ -23,11 +23,23 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use stroma_actions::{Clock, Gate, GateDecision, GateRequest, Hold};
-use stroma_graph::ports::held::Approver;
+use stroma_graph::ports::held::{Approver, Level};
 
 /// Device-only actions that are never held for a later confirmation: a
 /// decision comes from a device, always; a vouch checks the voucher's device.
 pub const NEVER_CONFIRMED: [&str; 2] = ["approval.decide", "member.vouch"];
+
+/// What lifts the device requirement without weakening it (oz-confirmations), asked by the daemon:
+/// a decision on a call that waits at the level `server` (the model's `confirm: server`: the
+/// person's session is enough), and the node's own agent let into a person's own space of the kinds
+/// the deployment names (`[approval] agent_enters`: the agreement that made the space is enough).
+#[async_trait]
+pub trait DeviceRelief: Send + Sync + std::fmt::Debug {
+    /// The held call `call_id` is pending at the level `server`.
+    async fn server_decision(&self, call_id: &str) -> bool;
+    /// The call lets the node's own agent in, with its role, on a space of one of those kinds.
+    async fn own_agent_in(&self, request: &GateRequest) -> bool;
+}
 
 /// How a device-only call from a session is confirmed later.
 #[derive(Debug, Clone)]
@@ -46,6 +58,7 @@ pub struct DeviceGate {
     inner: Arc<dyn Gate>,
     patterns: Vec<String>,
     confirm: Option<Confirm>,
+    relief: Option<Arc<dyn DeviceRelief>>,
 }
 
 impl DeviceGate {
@@ -55,6 +68,25 @@ impl DeviceGate {
             inner,
             patterns,
             confirm: None,
+            relief: None,
+        }
+    }
+
+    /// See [`DeviceRelief`].
+    pub fn with_relief(mut self, relief: Arc<dyn DeviceRelief>) -> Self {
+        self.relief = Some(relief);
+        self
+    }
+
+    /// A wait of a device-only action is always decided from a device (rule R3): whatever the
+    /// model's `confirm`, never the level `server`.
+    fn on_device(&self, action: &str, d: GateDecision) -> GateDecision {
+        match d {
+            GateDecision::Hold(h) if self.needs_device(action) => GateDecision::Hold(Hold {
+                level: Level::Device,
+                ..h
+            }),
+            other => other,
         }
     }
 
@@ -87,6 +119,22 @@ impl Gate for DeviceGate {
                 ),
             };
         }
+        if self.needs_device(&request.action)
+            && !request.actor.is_device_checked()
+            && let Some(relief) = &self.relief
+            && !request.actor.is_agent()
+        {
+            // A decision on a call of level server: the session is enough (the core checks it again).
+            if request.action == "approval.decide"
+                && let Some(call) = request.input.get("call").and_then(|v| v.as_str())
+                && relief.server_decision(call).await
+            {
+                return self.inner.check(request).await;
+            }
+            if relief.own_agent_in(request).await {
+                return self.on_device(&request.action, self.inner.check(request).await);
+            }
+        }
         if self.needs_device(&request.action) && !request.actor.is_device_checked() {
             let refuse = GateDecision::Deny {
                 reason: format!(
@@ -114,6 +162,7 @@ impl Gate for DeviceGate {
                         node: None,
                         expires_at_ms: c.clock.now_ms() + c.ttl_ms,
                         flow: c.flow.clone(),
+                        level: Level::Device,
                     }),
                     // The model's own wait (the person, or who holds a permission there): that one wait;
                     // its decision comes from a verified device (approval.decide), never from the agent.
@@ -122,6 +171,7 @@ impl Gate for DeviceGate {
                             "{}; asked by the agent {agent}, decided from a device",
                             h.reason
                         ),
+                        level: Level::Device,
                         ..h
                     }),
                     GateDecision::Deny { reason } => GateDecision::Deny { reason },
@@ -134,12 +184,13 @@ impl Gate for DeviceGate {
                     node: None,
                     expires_at_ms: c.clock.now_ms() + c.ttl_ms,
                     flow: c.flow.clone(),
+                    level: Level::Device,
                 }),
                 GateDecision::Deny { reason } => GateDecision::Deny { reason },
                 GateDecision::Hold(_) => refuse,
             };
         }
-        self.inner.check(request).await
+        self.on_device(&request.action, self.inner.check(request).await)
     }
 }
 
@@ -213,6 +264,7 @@ mod tests {
                 node: None,
                 expires_at_ms: 1,
                 flow: "f".into(),
+                level: Level::Server,
             })
         }
     }
@@ -230,6 +282,7 @@ mod tests {
                 node: None,
                 expires_at_ms: 1,
                 flow: "f".into(),
+                level: Level::Device,
             })
         }
     }
@@ -319,6 +372,114 @@ mod tests {
         assert!(matches!(
             g.check(&req("role.grant", bob)).await,
             GateDecision::Deny { .. }
+        ));
+    }
+
+    #[derive(Debug)]
+    struct Relief;
+
+    #[async_trait]
+    impl DeviceRelief for Relief {
+        async fn server_decision(&self, call_id: &str) -> bool {
+            call_id == "server-call"
+        }
+        async fn own_agent_in(&self, r: &GateRequest) -> bool {
+            r.input.get("user").and_then(|v| v.as_str()) == Some("@glia:acme.example")
+        }
+    }
+
+    fn with_input(action: &str, actor: Actor, input: serde_json::Value) -> GateRequest {
+        GateRequest {
+            input,
+            ..req(action, actor)
+        }
+    }
+
+    #[tokio::test]
+    async fn the_level_server_and_the_own_agent_need_no_device_and_nothing_else_moves() {
+        let g = DeviceGate::new(
+            Arc::new(OpenGate),
+            vec!["approval.decide".into(), "role.*".into()],
+        )
+        .confirm_with(confirm())
+        .with_relief(Arc::new(Relief));
+        let bob = Actor::person(UserId::parse("@bob:acme.example").unwrap());
+        // A decision from the session on a call of level server: on to the core (which checks again).
+        assert_eq!(
+            g.check(&with_input(
+                "approval.decide",
+                bob.clone(),
+                json!({"call": "server-call", "decision": "approve"})
+            ))
+            .await,
+            GateDecision::Allow
+        );
+        // On a call of level device: refused, as before.
+        assert!(matches!(
+            g.check(&with_input(
+                "approval.decide",
+                bob.clone(),
+                json!({"call": "device-call", "decision": "approve"})
+            ))
+            .await,
+            GateDecision::Deny { .. }
+        ));
+        // Through a capability's token, or by an agent: never.
+        let carried = bob
+            .clone()
+            .from_device("DEV", IdentityTrust::Verified)
+            .for_bounded_token("cap");
+        assert!(matches!(
+            g.check(&with_input(
+                "approval.decide",
+                carried,
+                json!({"call": "server-call", "decision": "approve"})
+            ))
+            .await,
+            GateDecision::Deny { .. }
+        ));
+        let eve = UserId::parse("@eve:acme.example").unwrap();
+        let for_bob = Actor::agent_for(bob.user.clone(), eve);
+        assert!(matches!(
+            g.check(&with_input(
+                "approval.decide",
+                for_bob.clone(),
+                json!({"call": "server-call", "decision": "approve"})
+            ))
+            .await,
+            GateDecision::Deny { .. }
+        ));
+        // The node's own agent let into her own space: at once; anyone else: her device, as before.
+        assert_eq!(
+            g.check(&with_input(
+                "role.grant",
+                bob.clone(),
+                json!({"user": "@glia:acme.example", "role": "agent"})
+            ))
+            .await,
+            GateDecision::Allow
+        );
+        assert!(matches!(
+            g.check(&with_input(
+                "role.grant",
+                bob.clone(),
+                json!({"user": "@carla:acme.example", "role": "member"})
+            ))
+            .await,
+            GateDecision::Hold(Hold {
+                level: Level::Device,
+                ..
+            })
+        ));
+        // A device action the model would let a session decide stays at the device level.
+        let g = DeviceGate::new(Arc::new(HoldAll), vec!["role.*".into()]);
+        let checked = bob.from_device("DEV", IdentityTrust::Verified);
+        assert!(matches!(
+            g.check(&req("role.grant", checked)).await,
+            GateDecision::Hold(Hold {
+                level: Level::Device,
+                ..
+            })
         ));
     }
 

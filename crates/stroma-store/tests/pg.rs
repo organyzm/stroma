@@ -662,6 +662,7 @@ async fn held_calls_their_history_and_solicitations() {
         flow: "stroma/default/approval".into(),
         flow_state: json!({}),
         updated_at_ms: 1_000,
+        level: Default::default(),
     };
     let mut entry = JournalEntry {
         call_id: "c-held".into(),

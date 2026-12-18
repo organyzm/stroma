@@ -88,6 +88,11 @@ it is no longer offered.
 
 ## Rule R3
 
+(oz-confirmations) R3 is unchanged: a device-only action runs only from a checked device, and a decision on a call of
+level `device` comes from a verified device. A second level, `server`, exists for decisions only, on what the model
+marks `confirm: server` (never a device-only action): see [approval](approval.md#levels-of-agreement-oz-confirmations).
+
+
 At the moment of each request (spike 2026-12-04, Q1 and Q4), both:
 
 1. **the message**: decrypted with a Megolm key received by Olm from the sending device (not imported, forwarded,

@@ -52,6 +52,8 @@ pub async fn view(state: &ApiState, h: &HeldCall) -> Value {
         "note": h.note,
         "output": h.output,
         "flow": h.flow,
+        // What a decision needs: "device" (a verified device) or "server" (the session is enough).
+        "level": h.level.as_str(),
     })
 }
 
@@ -114,6 +116,81 @@ pub async fn list(State(state): State<ApiState>, headers: HeaderMap) -> Response
         }
     }
     Json(json!({ "approvals": out })).into_response()
+}
+
+/// `GET /approvals/always` (`?node=<id>`): the person's agreements given for good ("always allow
+/// here"), newest first; on that space and the ones above it whose rights reach it when `node` is
+/// given. Taken back by the action `approval.forget {id}`.
+pub async fn always(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    axum::extract::Query(q): axum::extract::Query<std::collections::HashMap<String, String>>,
+) -> Response {
+    let who = match actor(&state, &headers) {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    if who.kind == ActorKind::Agent {
+        return Json(json!({ "always": [] })).into_response();
+    }
+    let Some(st) = state.pipeline.standings() else {
+        return Json(json!({ "always": [] })).into_response();
+    };
+    let nodes = match q.get("node").map(|n| n.trim()).filter(|n| !n.is_empty()) {
+        Some(raw) => {
+            let key = {
+                let Ok(mut tx) = state.store.begin().await else {
+                    return error(
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "store",
+                        "no store".to_owned(),
+                    );
+                };
+                let k = stroma_graph::ports::store::resolve_text(tx.as_mut(), raw)
+                    .await
+                    .ok()
+                    .flatten()
+                    .map(|r| r.key);
+                let _ = tx.rollback().await;
+                k
+            };
+            let Some(key) = key else {
+                return error(
+                    StatusCode::NOT_FOUND,
+                    "not_found",
+                    format!("no space {raw}"),
+                );
+            };
+            Some(state.access.reach(&key).await.unwrap_or_else(|_| vec![key]))
+        }
+        None => None,
+    };
+    let list = match st.of(&who.user, nodes.as_deref()).await {
+        Ok(l) => l,
+        Err(e) => return error(StatusCode::SERVICE_UNAVAILABLE, "store", e.to_string()),
+    };
+    let mut out = Vec::new();
+    for s in list {
+        let node = node_id(&state, &s.node).await;
+        let name = node_name(&state, &s.node).await;
+        let label = state
+            .pipeline
+            .catalog()
+            .get(&s.action)
+            .and_then(|d| d.label.clone());
+        out.push(json!({
+            "id": s.id, "action": s.action, "label": label, "node": node, "node_name": name,
+            "call_id": s.call_id, "at_ms": s.at_ms,
+        }));
+    }
+    Json(json!({ "always": out })).into_response()
+}
+
+async fn node_name(state: &ApiState, key: &stroma_graph::NodeKey) -> Option<String> {
+    let mut tx = state.store.begin().await.ok()?;
+    let n = tx.node(key).await.ok().flatten();
+    let _ = tx.rollback().await;
+    n.map(|n| n.name)
 }
 
 pub async fn one(
@@ -181,6 +258,7 @@ mod tests {
             flow: String::new(),
             flow_state: json!({}),
             updated_at_ms: 0,
+            level: Default::default(),
         }
     }
 

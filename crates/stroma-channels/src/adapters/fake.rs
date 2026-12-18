@@ -199,6 +199,11 @@ impl Adapter for FakeAdapter {
         self.op(json!({"op": "direct", "user": user, "text": text}));
         Ok(())
     }
+    async fn direct_id(&self, user: &str, text: &str) -> AdapterResult<Option<String>> {
+        let id = self.new_id();
+        self.op(json!({"op": "direct", "user": user, "text": text, "id": id}));
+        Ok(Some(id))
+    }
     async fn answer(&self, reply: &str, text: &str) -> AdapterResult<()> {
         self.op(json!({"op": "answer", "reply": reply, "text": text}));
         Ok(())

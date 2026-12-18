@@ -48,6 +48,7 @@ other servers with their own server's token (`signInWithMatrix`).
 | `GET /can?user=&permission=&node=` | `{user, permission, node, allowed, reason, path[]}` |
 | `POST /can` | several checks for the signed-in person: body `{checks: [{permission, node}]}` (at most 100), answer `{user, results[]}` in the same order (below) |
 | `GET /approvals` | the held calls the person may decide (pending; never for an agent), those waiting for herself included (`by: self`: her own device-only call asked with a session, her agent's call; `actor.agent` names the agent) |
+| `GET /approvals/always[?node=]` | the person's agreements given for good (`approval.decide` with `always`): `{id, action, label, node, node_name, call_id, at_ms}`; with `node`, those on that space and the ones above it whose rights reach it; taken back by `approval.forget {id}` |
 | `GET /approvals/{call_id}` | one held call with its `history` and `may_decide`, for who asked it or may decide it (else 404) |
 | `GET /calls?cursor=&limit=` | the person's own journal, newest first; pages of `limit` (50, at most 500), `next_cursor` |
 | `GET /calls/{call_id}` | one of the person's calls, with `held` (its approval) when it waited |

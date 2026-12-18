@@ -40,6 +40,37 @@ approvals:
   on an action (`link: contribute` of its kind) puts it under a space she does not work in; someone of that space
   accepts, and it runs with her authority on that space and the proposer's on the action.
 
+## Levels of agreement (oz-confirmations)
+
+A held call says what its decision needs (`held_calls.level`, `level` in `GET /approvals`):
+
+| Level | Who decides, from where | Rules that give it |
+|---|---|---|
+| `device` (default) | the person, from her own device Stroma verified (rule R3: the server's word is never enough) | every rule without `confirm`; every action of the model's `device:` whatever its rule says; a proposal (`ask`); a device-only call asked with a session |
+| `server` | the person, her session is enough: an application without a verified device (the API), or a linked channel answering for her (« oui », 👍 in Signal) | `approvals.<a>.confirm: server` (model, or a manifest's `approval`); what an agent asks outside its delegation when the action needs no device |
+
+```yaml
+approvals:
+  notion.write: {by: self, when: agent, confirm: server}   # her agent writes in Notion: her session agrees
+  role.*: {by: self, when: agent}                           # device: role.* is in device:, it stays there
+```
+
+This **adds** a level; it never lowers the device one: `DeviceGate` forces `device` on every wait of a device-only
+action, a carried proof (a capability's token) never decides, an agent never decides. The core checks the level again
+at each decision (`Pipeline::decide`): a `Proof::Server` decision on a `device` call is refused and recorded.
+
+**Always allow here.** On a call of level `server` that waits for her alone (`by: self`, asked by her agent) on a
+space, `approval.decide {call, decision: approve, always: true}` also records an agreement given for good
+(`standing_approvals`: person × action × space): her agent then does that action on that space, and below it down to a
+barrier (`inherit: false`), without asking (`StandingGate`, outermost, lets such a wait of level `server` through
+whatever held it — the model's rule or a delegation's edge —; `Access::reach`). `GET
+/approvals/always[?node=]` lists hers; `approval.forget {id}` takes one back (the question comes back). Never for the
+`device` level, never for someone else's call.
+
+**The node's own agent let into a person's own spaces.** `[approval] agent_enters = [kinds]` (with `agent_role`): a
+`role.grant` that lets the node's own agent (`[agents] node_agent`) into a space of those kinds needs no device (the
+agreement that made the space is enough); every other role still does.
+
 ## The setup's approval (stroma-17)
 
 The setup of the organisation is the first held call of an instance. An owner answers the questionnaire in Impulse
@@ -171,6 +202,8 @@ flows = ["/etc/stroma/flows/two-owners.yaml"]   # besides stroma/default/approva
 params = { remind_after = "48h", expire_after = "7d" }
 tick_secs = 15
 identity = "verified"                          # or "tofu": who decides needs only an identity pinned on first use
+agent_enters = ["account", "signal"]           # the node's own agent enters these kinds without the person's device
+agent_role = "agent"
 
 [agents]
 users = ["@tom-agent:acme.example"]   # a fallback since stroma-10: agents are @<prefix>agent_* or register themselves

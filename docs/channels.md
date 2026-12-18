@@ -126,6 +126,32 @@ default true), said again every 8 seconds while the agent works, stopped when it
 the answer is sent), and after `[channels] typing_max_secs` (120) whatever happens. A message the connector ignores (a
 place nobody linked, a person refused) gets neither; a guest's call of the agent no "writing…" (the agent is not called).
 
+## Questions: agreements and buttons in the outside service (oz-confirmations)
+
+- **A call held for a linked person** (it waits for her, `by: self`, or for a list she is in) is put to her in her
+  private conversation: message 1, the request in a sentence (`ask_server`: who asks, the action in words —
+  `[channels.labels]` `"<action>.<fr|en>"`, else its label —, the space, a short line of its input); message 2, how to
+  answer (`ask_reply`: « Réponds « oui » ou « non » (ou 👍 / 👎) »). Her answer decides it: « oui », « non », « ok »,
+  « yes », « no »… or 👍 / 👎 in reaction to either message; the connector sends `approval.decide` for her with her
+  session, which the core takes **at the level `server` only** ([approval](approval.md#levels-of-agreement-oz-confirmations)).
+  A call of level `device` is told with where to decide (`ask_device`, `{page}` = `[channels] approvals_page`) and an
+  answer here is refused with that sentence (`ask_device_only`). What she asked herself from an application is not
+  repeated; a call is put once (`channel_asks`), and only calls held after the connector started (no flood at a
+  restart); one decided elsewhere closes its question.
+- **A message with buttons** in a linked place or in her own space of the channel — a poll (MSC3381, unstable or
+  stable), or a message carrying `<EVENT_NS>.choices {options: [{label, value}]}` — becomes its question, then
+  « Réponds « A », « B » ou « C » » (`ask_choose`). An answer naming a choice (its label, emoji and case aside, or its
+  number) within `[channels] answer_window_secs` (600) is the click: her poll response, or her reply naming it
+  (`<EVENT_NS>.choice {value}`), written as her; anything else is an ordinary message (the agent gets it). In a
+  place, anyone of the place answers.
+- **Several questions open**: a bare answer goes to the last one; quoting a question (replying to it, where the service
+  gives the ID of what it sent: Signal, the fake adapter; `Adapter::direct_id`, `Adapter::message_key`) answers that one.
+  👍 / 👎 count on a question about a held call only.
+- **The agent's own message** saying it waits for her (a content pointer of `[channels] held_pointers`, default
+  `/<EVENT_NS>.approval.v1/call_id`) is not repeated in private: the question is. Her own space keeps the trace: the
+  question asked (`ask_trace`) and her answer (`ask_trace_answer`), as notices of Stroma.
+- `[channels] asks = false` turns all of it off.
+
 ## Commands
 
 One logic, written as slash commands or words (`commands`): `link`/`lier`, `unlink`/`délier` (in private, with or
@@ -194,6 +220,12 @@ typing = true                       # "writing…" while the agent answers (wher
 typing_max_secs = 120               # at most, whatever happens
 read_receipts = true                # a read receipt for each message taken in (where the service has them)
 private_mirror = true               # what a person writes in her own space of a channel from an app: back in private
+asks = true                         # held calls put to linked people in private; buttons become « answer A, B or C »
+# approvals_page = "https://app.acme.example/#/validate"   # where a call that needs her device is decided
+answer_window_secs = 600            # a bare answer counts for the last question this long
+# held_pointers = ["/glia/held"]    # content pointers naming a held call: such an agent's message is not repeated
+# [channels.labels]                 # the action in words in the questions: "<action>.<fr|en>"
+# "notion.write.fr" = "écrire dans Notion"
 
 # [channels.private_space]          # at a linking, the person's own space of the account's private_kind
 # parent_kind = "account"           # under her own node of this kind (made at the top when she has none); none: at the top

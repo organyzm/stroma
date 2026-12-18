@@ -228,6 +228,9 @@ impl Gate for DelegationGate {
                 node: main_node(r),
                 expires_at_ms: now + self.hold_ms,
                 flow: self.flow.clone(),
+                // What an agent asks outside its delegation and needs no device otherwise: her session
+                // is enough to agree (oz-confirmations; a device-only action keeps its own wait above).
+                level: stroma_graph::ports::held::Level::Server,
             }),
         }
     }

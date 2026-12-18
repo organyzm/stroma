@@ -80,6 +80,13 @@ pub trait Access: Send + Sync + fmt::Debug {
     ) -> Result<BTreeMap<NodeKey, &'static str>, AccessError> {
         Ok(BTreeMap::new())
     }
+
+    /// The node and its ancestors whose roles reach it (never past a barrier, a kind
+    /// `inherit: false`): where something given "here and below" holds for it. By default the node
+    /// alone.
+    async fn reach(&self, node: &NodeKey) -> Result<Vec<NodeKey>, AccessError> {
+        Ok(vec![node.clone()])
+    }
 }
 
 /// Everyone sees everything; nobody belongs in a room by a role. For tests

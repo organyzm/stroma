@@ -53,7 +53,7 @@ const BACKFILL_AFTER: Duration = Duration::from_secs(20);
 /// Who writes a message from outside into Matrix.
 #[derive(Debug, Clone)]
 #[allow(clippy::large_enum_variant)] // short-lived, one per message
-enum Writer {
+pub(crate) enum Writer {
     Person(Identity, Session),
     Guest(UserId),
 }
@@ -91,6 +91,12 @@ pub async fn run(
     }
     let c = ch.clone();
     tokio::spawn(async move { changes(c, feed).await });
+    // Held calls put to the linked people they wait for (oz-confirmations).
+    let c = ch.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(BACKFILL_AFTER).await;
+        crate::asks::watch(c).await;
+    });
     let c = ch.clone();
     tokio::spawn(async move {
         // Once the write path and Matrix are up.
@@ -239,7 +245,7 @@ async fn own_lang(ch: &Channels, i: &Identity) -> Option<Lang> {
 
 /// The language of an answer: once the person is linked, her own; else that of the command she wrote;
 /// else that of her last command; else `[channels] language`.
-async fn lang_for(
+pub(crate) async fn lang_for(
     ch: &Channels,
     platform: &str,
     external_id: &str,
@@ -318,7 +324,13 @@ fn words(ch: &Channels, acc: &Account, lang: Lang) -> Vec<(&'static str, String)
 }
 
 /// A sentence of the connector, its holes filled.
-fn text(ch: &Channels, acc: &Account, what: Say, lang: Lang, extra: &[(&str, &str)]) -> String {
+pub(crate) fn text(
+    ch: &Channels,
+    acc: &Account,
+    what: Say,
+    lang: Lang,
+    extra: &[(&str, &str)],
+) -> String {
     let base = words(ch, acc, lang);
     let mut all: Vec<(&str, &str)> = base.iter().map(|(k, v)| (*k, v.as_str())).collect();
     all.extend_from_slice(extra);
@@ -350,7 +362,7 @@ async fn post(acc: &Account, place: &str, t: &str) {
     }
 }
 
-async fn direct(acc: &Account, user: &str, t: &str) {
+pub(crate) async fn direct(acc: &Account, user: &str, t: &str) {
     if let Err(e) = acc.adapter.direct(user, t).await {
         tracing::warn!(channel = %acc.id, error = %e, "a private message of the connector could not be sent");
     }
@@ -365,8 +377,18 @@ pub async fn inbound(ch: &Arc<Channels>, account: &str, ev: Inbound) -> Result<(
             id,
             author,
             text: t,
+            reply_to,
             ..
-        } => private_message(ch, &acc, &id, &author, &t).await,
+        } => {
+            // An answer to an open question (a held call, a choice): taken, never sent on to the agent.
+            if commands::parse(&t, &ch.cfg.prefix, true).is_none()
+                && crate::asks::answer(ch, &acc, None, &author, &t, reply_to.as_deref()).await
+            {
+                presence::read(ch, &acc, None, &author.id, &id).await;
+                return Ok(());
+            }
+            private_message(ch, &acc, &id, &author, &t).await
+        }
         Inbound::Message {
             place: Some(place),
             id,
@@ -386,6 +408,9 @@ pub async fn inbound(ch: &Arc<Channels>, account: &str, ev: Inbound) -> Result<(
                 && p.args.is_empty()
             {
                 return command(ch, &acc, Some(&place), &author, &p, None).await;
+            }
+            if crate::asks::answer(ch, &acc, Some(&place), &author, &t, reply_to.as_deref()).await {
+                return Ok(());
             }
             place_message(
                 ch,
@@ -485,6 +510,10 @@ pub async fn inbound(ch: &Arc<Channels>, account: &str, ev: Inbound) -> Result<(
             remove,
         } => {
             if remove {
+                return Ok(());
+            }
+            // 👍 / 👎 on a question about a held call: the answer.
+            if crate::asks::react(ch, &acc, place.as_deref(), &author, &id, &key).await {
                 return Ok(());
             }
             let place_s = place.clone().unwrap_or_default();
@@ -681,7 +710,7 @@ async fn guest_in(
 
 /// Who writes for this outside person in this linked place: herself when linked and a member, else her
 /// guest account (admitted once), or nobody.
-async fn writer(
+pub(crate) async fn writer(
     ch: &Arc<Channels>,
     acc: &Account,
     link: &Link,
@@ -757,7 +786,7 @@ async fn writer_of(
 }
 
 /// The person's session, refreshed when it is about to expire.
-async fn session(ch: &Channels, i: &Identity) -> Option<Session> {
+pub(crate) async fn session(ch: &Channels, i: &Identity) -> Option<Session> {
     let (_, sealed) = ch
         .store
         .identity(&i.platform, &i.external_id)
@@ -811,7 +840,7 @@ fn is_own(ch: &Channels, event_id: &str) -> bool {
 
 /// Writes into a room as the writer: joins first when needed (invited by the projection once it has its
 /// role), waits for that invitation a while.
-async fn write(
+pub(crate) async fn write(
     ch: &Channels,
     w: &Writer,
     room: &str,
@@ -895,7 +924,7 @@ async fn lost(ch: &Channels, i: &Identity) {
     }
 }
 
-async fn room_of(ch: &Channels, node: &NodeKey) -> Option<String> {
+pub(crate) async fn room_of(ch: &Channels, node: &NodeKey) -> Option<String> {
     ch.node(node)
         .await
         .and_then(|n| n.hydration.room_id().map(|r| r.as_str().to_owned()))
@@ -1008,7 +1037,7 @@ async fn place_message(
 
 /// The person's own space where her private conversation with this channel goes (in the organisation
 /// she chose, else the only one).
-async fn private_node(
+pub(crate) async fn private_node(
     ch: &Channels,
     acc: &Account,
     i: &Identity,
@@ -1444,7 +1473,8 @@ pub async fn from_matrix(ch: &Arc<Channels>, ev: &Value) -> Result<(), String> {
     if !matches!(
         kind,
         "m.room.message" | "m.reaction" | "m.room.redaction" | "m.room.member"
-    ) {
+    ) && !crate::asks::POLL_STARTS.contains(&kind)
+    {
         return Ok(());
     }
     let event_id = ev
@@ -1494,6 +1524,8 @@ pub async fn from_matrix(ch: &Arc<Channels>, ev: &Value) -> Result<(), String> {
     }
     let from = render::came_from(&content);
     let what = render::from_matrix(ev);
+    // A message with buttons: its question and « answer A, B or C » (oz-confirmations).
+    let choices = crate::asks::choices_of(ev);
     for l in links {
         if from.as_deref() == Some(l.channel.as_str()) {
             continue;
@@ -1501,6 +1533,22 @@ pub async fn from_matrix(ch: &Arc<Channels>, ev: &Value) -> Result<(), String> {
         let Some(acc) = ch.account(&l.channel).cloned() else {
             continue;
         };
+        if let Some((question, options)) = &choices {
+            let author = author_of(ch, sender).await;
+            crate::asks::put_choices(
+                ch,
+                &acc,
+                Some(&l.place),
+                None,
+                &room,
+                event_id,
+                Some(author.name.as_str()),
+                question,
+                options.clone(),
+            )
+            .await;
+            continue;
+        }
         if let Err(e) = out_one(ch, &acc, &l, sender, event_id, room.as_str(), &what).await {
             tracing::warn!(link = %l.id, error = %e, "a message could not go outside");
         }
@@ -1521,9 +1569,7 @@ async fn private_answer(
     room: &RoomId,
     ev: &Value,
 ) -> Result<(), String> {
-    if !ch.is_private_kind(node.kind.as_str())
-        || ev.get("type").and_then(Value::as_str) != Some("m.room.message")
-    {
+    if !ch.is_private_kind(node.kind.as_str()) {
         return Ok(());
     }
     let sender = ev.get("sender").and_then(Value::as_str).unwrap_or_default();
@@ -1532,8 +1578,47 @@ async fn private_answer(
         .and_then(Value::as_str)
         .unwrap_or_default()
         .to_owned();
+    // A message with buttons from someone else than her (the agent, an application): the question and
+    // « answer A, B or C » in her private conversation (oz-confirmations).
+    if let Some((question, options)) = crate::asks::choices_of(ev)
+        && !is_own(ch, &event_id)
+        && let Some((acc, i)) = private_target(ch, room.as_str()).await
+        && i.user.as_str() != sender
+    {
+        let author = author_of(ch, sender).await;
+        crate::asks::put_choices(
+            ch,
+            &acc,
+            None,
+            Some(&i),
+            room,
+            &event_id,
+            Some(author.name.as_str()),
+            &question,
+            options,
+        )
+        .await;
+        presence::stop(ch, room.as_str()).await;
+        return Ok(());
+    }
+    if ev.get("type").and_then(Value::as_str) != Some("m.room.message") {
+        return Ok(());
+    }
     if ch.agent_of(&node.key).map(|a| a.as_str().to_owned()) != Some(sender.to_owned()) {
         return mirror(ch, node, sender, &event_id, ev).await;
+    }
+    // The agent says it waits for her agreement: its question goes to her private conversation
+    // instead (oz-confirmations); the message stays in the space, the trace.
+    let content = ev.get("content").cloned().unwrap_or(Value::Null);
+    if crate::asks::names_held_call(ch, &content) {
+        if let FromMatrix::Edit { of, .. } = render::from_matrix(ev) {
+            ch.quiet
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(&of);
+        }
+        presence::stop(ch, room.as_str()).await;
+        return Ok(());
     }
     let (key, body) = match render::from_matrix(ev) {
         FromMatrix::Message { body, .. } => (event_id, body),
@@ -1654,6 +1739,39 @@ async fn mirror(
         }
     }
     Ok(())
+}
+
+/// The account and the person whose private conversation last wrote into this room.
+async fn private_target(ch: &Channels, room: &str) -> Option<(Account, Identity)> {
+    let known = ch
+        .private_last
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(room)
+        .cloned();
+    let (channel, to) = match known {
+        Some(k) => k,
+        None => {
+            let last = ch.store.map_last_private(room).await.ok()??;
+            let acc = ch.account(&last.channel)?;
+            let person = UserId::parse(&last.sender).ok()?;
+            let i = ch
+                .store
+                .identities_of(&person)
+                .await
+                .unwrap_or_default()
+                .into_iter()
+                .find(|i| i.platform == acc.adapter.platform())?;
+            (last.channel.clone(), i.external_id)
+        }
+    };
+    let acc = ch.account(&channel).cloned()?;
+    let (i, _) = ch
+        .store
+        .identity(acc.adapter.platform(), &to)
+        .await
+        .ok()??;
+    Some((acc, i))
 }
 
 /// Sends an answer to the person whose private conversation last wrote into this room.
@@ -1999,7 +2117,7 @@ pub async fn sync_acl(ch: &Channels, l: &Link) {
     }
 }
 
-async fn notice(ch: &Channels, node: &NodeKey, body: &str) {
+pub(crate) async fn notice(ch: &Channels, node: &NodeKey, body: &str) {
     if let Some(room) = room_of(ch, node).await {
         let mut content = json!({ "msgtype": "m.notice", "body": body });
         content[render::origin_key()] = json!({ "channel": "", "id": "stroma" });

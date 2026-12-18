@@ -66,6 +66,8 @@ fn self_hold(
             },
             expires_at_ms: 0,
             flow: PROPOSAL_FLOW.to_owned(),
+            // Someone else decides a proposal: from her device (rule R3).
+            level: stroma_graph::ports::held::Level::Device,
         }),
         (g, _) => g,
     }
@@ -184,6 +186,8 @@ pub struct Pipeline {
     /// The least identity a decision on a held call comes from
     /// (`[approval] identity`): `Verified` (default) or `Tofu`.
     pub(crate) decision_identity: IdentityTrust,
+    /// Agreements given for good (`approval.decide` with `always`, `approval.forget`).
+    pub(crate) standings: Option<Arc<dyn crate::Standings>>,
 }
 
 /// Builds a [`Pipeline`]. The Authorizer has no default: it must be chosen.
@@ -199,6 +203,7 @@ pub struct PipelineBuilder {
     clock: Arc<dyn Clock>,
     decision_identity: IdentityTrust,
     names: Option<Arc<dyn crate::Names>>,
+    standings: Option<Arc<dyn crate::Standings>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -262,6 +267,13 @@ impl PipelineBuilder {
         self
     }
 
+    /// Where agreements given for good are kept ("always allow here"): without it, `always` is
+    /// refused and `approval.forget` finds nothing.
+    pub fn standings(mut self, s: Arc<dyn crate::Standings>) -> Self {
+        self.standings = Some(s);
+        self
+    }
+
     pub fn build(self) -> Result<Pipeline, BuildError> {
         let authorizer = self.authorizer.ok_or(BuildError::NoAuthorizer)?;
         let catalog = self.catalog;
@@ -297,6 +309,7 @@ impl PipelineBuilder {
             access: self.access,
             clock: self.clock,
             decision_identity: self.decision_identity,
+            standings: self.standings,
         })
     }
 }
@@ -340,6 +353,7 @@ impl Pipeline {
             clock: Arc::new(SystemClock),
             decision_identity: IdentityTrust::Verified,
             names: None,
+            standings: None,
         }
     }
 
@@ -575,6 +589,7 @@ impl Pipeline {
             flow: hold.flow,
             flow_state: json!({}),
             updated_at_ms: now,
+            level: hold.level,
         };
         let mut e = entry;
         e.status = CallStatus::Held;

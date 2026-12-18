@@ -427,6 +427,9 @@ async fn serve(config: Config) -> std::io::Result<()> {
                 .approval
                 .decision_identity()
                 .map_err(std::io::Error::other)?,
+            standings: Some(Arc::new(stroma_store::PgStandings::new(db.clone()))),
+            agent_enters: config.approval.agent_enters.clone(),
+            agent_role: config.approval.agent_role.clone(),
         }),
     };
     let assembled = wiring::assemble(&components, wiring::authorizer(&components))
@@ -606,6 +609,7 @@ fn build_channels(
         typing_max_secs: c.typing_max_secs,
         read_receipts: c.read_receipts,
         private_mirror: c.private_mirror,
+        asks: c.asks.clone(),
     };
     let mas = match &config.mcp.mas {
         Some(m) => Some(stroma_channels::matrix::Mas::new(
