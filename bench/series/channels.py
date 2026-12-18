@@ -190,6 +190,13 @@ def devices_of(person):
     return [d.get("display_name") for d in body.get("devices", [])] if s == 200 else []
 
 
+def connector_devices(person):
+    """The IDs of the person's devices of the connector (display name \"<Channel> (connector)\")."""
+    s, body = person.mx("GET", "/devices")
+    return {d.get("device_id") for d in body.get("devices", []) if "(connector)" in (d.get("display_name") or "")} \
+        if s == 200 else set()
+
+
 def messages(person, room, n=50):
     s, body = person.mx("GET", "/rooms/%s/messages?dir=b&limit=%d" % (g.enc(room), n))
     return body.get("chunk", []) if s == 200 else []
@@ -224,7 +231,8 @@ def main():
         site_room = g.room_of(alice, site)
         g.accept(alice, site_room)
 
-        # K1: Alice links her account.
+        # K1: Alice links her account (a device of the connector left by an interrupted earlier run is not this run's).
+        stale = connector_devices(alice)
         k1 = link_person(alice, A["id"], A["name"])
         mine = identities(alice)
         dev = devices_of(alice)
@@ -426,13 +434,13 @@ def main():
         archived = wait_op("fake", since_o, lambda o: o.get("op") == "leave" and o.get("place") == po, 60)
         said_arch = next((o for o in ops("fake", since_o) if o.get("op") == "send" and o.get("place") == po), None)
         su, ou = alice.call("identity.unbind", {"channel": "fake"})
-        gone = b.wait_for(lambda: "Fake (connector)" not in devices_of(alice), 30, 2.0)
+        gone = b.wait_for(lambda: connector_devices(alice) <= stale, 30, 2.0)
         check("K7", "channel.unlink and an archived node: announced on both sides, the connector leaves, nothing more is "
               "copied; identity.unbind: the device leaves Alice's list",
               s7 == 200 and bool(left) and bool(bye) and bool(notice7) and not copied and sa == 200 and bool(archived)
               and bool(said_arch) and su == 200 and gone and not identities(alice),
               {"unlink": [s7, o7], "left": left, "bye": bye, "copied": copied, "archive": [sa, oa], "archived": archived,
-               "unbind": [su, ou], "devices": devices_of(alice)})
+               "unbind": [su, ou], "devices": devices_of(alice), "stale": sorted(stale)})
         facts["k1_signed_by"] = facts.get("k1_signed")
         if facts.get("k1_signed") != alice.id:
             check("K1b", "Alice's message from outside is written by her (sender)", False, facts.get("k1_signed"))
