@@ -128,8 +128,16 @@ adapter = "fake"
 name = "Fake"
 token_file = "/config/channels_fake_token"
 caps = { impersonate = true, edit = true }
-# its own kind of a person's own space (K12: what she writes there from Matrix comes back to her in private)
-private_kind = "myspace"
+
+# K12: an account of the same service whose own kind of a person's space is `private` (a private space under her myspace,
+# where the agent may be let in): read receipts, "writing…", and what she writes there from Matrix back in private
+[[channels.accounts]]
+id = "fakeown"
+adapter = "fake"
+name = "Fakeown"
+token_file = "/config/channels_fake_token"
+private_kind = "private"
+caps = { impersonate = false, edit = false, typing = true, read_receipts = true }
 
 [[channels.accounts]]
 id = "fakehost"

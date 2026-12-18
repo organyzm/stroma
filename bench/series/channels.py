@@ -365,40 +365,44 @@ def main():
               bool(org_set) and (pev or {}).get("sender") == alice.id and (pc.get("m.mentions") or {}).get("user_ids") == [eve.id],
               {"org": org_set, "event": pev})
 
-        # K12: the private conversation: read, "writing…" until the agent's answer is back in private; what Alice writes
-        # in her own space from Matrix comes back to her in private, prefixed, once (never her message from outside).
-        presence_caps = {"impersonate": True, "edit": True, "typing": True, "read_receipts": True}
-        fake("POST", "/fake/caps", presence_caps)
-        alice.call("role.grant", {"node": mine6, "user": eve.id, "role": "member"})
-        g.accept(eve, my_room)
-        since = last_seq("fake")
+        # K12: the private conversation with an account whose own kind of space is `private` (fakeown: a private space under
+        # Alice's myspace, Eve let in): read, "writing…" until the agent's answer is back in private; what Alice writes there
+        # from Matrix comes back to her in private, prefixed, once (never her message from outside).
+        own12 = g.create(alice, "Own %s" % RUN, "private", mine6)
+        own_room = g.room_of(alice, own12)
+        g.accept(alice, own_room)
+        s12, o12 = alice.call("role.grant", {"node": own12, "user": eve.id, "role": "member"})
+        g.accept(eve, own_room)
+        since = last_seq("fakeown")
         q12 = "q%s" % RUN
-        inject("fake", {"type": "message", "place": None, "id": q12, "author": A, "text": "remind me %s" % RUN})
-        read12 = wait_op("fake", since, lambda o: o.get("op") == "read" and o.get("id") == q12 and o.get("place") is None)
-        on12 = wait_op("fake", since, lambda o: o.get("op") == "typing" and o.get("user") == A["id"] and o.get("on") is True
+        inject("fakeown", {"type": "message", "place": None, "id": q12, "author": A, "text": "remind me %s" % RUN})
+        read12 = wait_op("fakeown", since, lambda o: o.get("op") == "read" and o.get("id") == q12 and o.get("place") is None)
+        on12 = wait_op("fakeown", since, lambda o: o.get("op") == "typing" and o.get("user") == A["id"] and o.get("on") is True
                        and o.get("place") is None)
-        find_event(alice, my_room, lambda e: (e.get("content") or {}).get("body") == "remind me %s" % RUN)
-        eve.mx("PUT", "/rooms/%s/send/m.room.message/k12%s%f" % (g.enc(my_room), RUN, time.time()),
-               {"msgtype": "m.text", "body": "Reminder set %s" % RUN})
-        back12 = wait_op("fake", since, lambda o: o.get("op") == "direct" and o.get("user") == A["id"]
+        in12 = find_event(alice, own_room, lambda e: (e.get("content") or {}).get("body") == "remind me %s" % RUN)
+        se, re_ = eve.mx("PUT", "/rooms/%s/send/m.room.message/k12%s%f" % (g.enc(own_room), RUN, time.time()),
+                         {"msgtype": "m.text", "body": "Reminder set %s" % RUN})
+        back12 = wait_op("fakeown", since, lambda o: o.get("op") == "direct" and o.get("user") == A["id"]
                          and ("Reminder set %s" % RUN) in o.get("text", ""), 40)
-        off12 = wait_op("fake", since, lambda o: o.get("op") == "typing" and o.get("user") == A["id"] and o.get("on") is False, 30)
+        off12 = wait_op("fakeown", since, lambda o: o.get("op") == "typing" and o.get("user") == A["id"] and o.get("on") is False, 30)
         after = (off12 or {}).get("seq", 0) > (back12 or {}).get("seq", 1 << 60)
-        alice.mx("PUT", "/rooms/%s/send/m.room.message/k12a%s%f" % (g.enc(my_room), RUN, time.time()),
+        alice.mx("PUT", "/rooms/%s/send/m.room.message/k12a%s%f" % (g.enc(own_room), RUN, time.time()),
                  {"msgtype": "m.text", "body": "from the app %s" % RUN})
-        app12 = wait_op("fake", since, lambda o: o.get("op") == "direct" and o.get("user") == A["id"]
+        app12 = wait_op("fakeown", since, lambda o: o.get("op") == "direct" and o.get("user") == A["id"]
                         and ("from the app %s" % RUN) in o.get("text", ""), 30)
         time.sleep(4)
-        dm12 = [o.get("text", "") for o in ops("fake", since) if o.get("op") == "direct" and o.get("user") == A["id"]]
+        dm12 = [o.get("text", "") for o in ops("fakeown", since) if o.get("op") == "direct" and o.get("user") == A["id"]]
         prefixed = bool(app12) and app12.get("text", "").split("from the app")[0] in ("You (app): ", "Vous (appli) : ")
         once = sum(1 for t in dm12 if ("from the app %s" % RUN) in t) == 1 and not any(("remind me %s" % RUN) in t for t in dm12)
         check("K12", "a private message: read, \"writing…\" until the agent's answer is back in private, then stopped; what she "
               "writes in her own space from Matrix comes back to her in private, prefixed, once; her message from outside never",
-              bool(read12) and bool(on12) and bool(back12) and after and prefixed and once,
-              {"read": read12, "on": on12, "back": back12, "off": off12, "app": app12, "dm": dm12[-5:]})
+              bool(read12) and bool(on12) and bool(in12) and bool(back12) and after and prefixed and once,
+              {"grant": [s12, o12], "eve": se, "read": read12, "on": on12, "in": bool(in12), "back": back12, "off": off12,
+               "app": app12, "dm": dm12[-5:]})
 
         # K11: a place: read receipts for what is taken in, "writing…" renewed while the agent works, stopped at its answer;
         # refused: a message that does not call the agent, or a guest calling it: read, no "writing…".
+        fake("POST", "/fake/caps", {"impersonate": True, "edit": True, "typing": True, "read_receipts": True})
         since = last_seq("fake")
         m11 = "k11%s" % RUN
         say("fake", place, B, "@agent presence %s" % RUN, m11)
