@@ -532,6 +532,9 @@ def main():
         qid2 = next((o.get("id") for o in ops("fake", since) if o.get("op") == "direct" and o.get("user") == A["id"]), None)
         inject("fake", {"type": "reaction", "place": None, "id": qid2 or "-", "author": A, "key": "👎"})
         rej2 = b.wait_for(lambda: state_of(h2.get("call_id")).startswith("rejected") or None, 30, 1.0)
+        # its answer said before what follows (it would pass for the next question)
+        wait_op("fake", since, lambda o: o.get("op") == "direct" and o.get("user") == A["id"]
+                and ("Refused" in o.get("text", "") or "Refus" in o.get("text", "")), 30)
         check("K13", "a call of level server held for Alice: put to her in private (the request, then how to answer); "
               "« yes » decides it for her (done, told); 👎 on the question refuses another; her own space keeps the trace",
               h1.get("status") == "held" and st_before == "pending,server" and len(texts1) >= 2
@@ -545,7 +548,10 @@ def main():
         # refused with that sentence, nothing decided; from her session (the API, no device) refused too.
         since = last_seq("fake")
         h3 = eve_asks("space.set_visibility", {"node": node13, "visibility": "internal"})
-        b.wait_for(lambda: next((o for o in ops("fake", since) if o.get("op") == "direct" and o.get("user") == A["id"]), None), 60, 1.0)
+        device_q = lambda o: (o.get("op") == "direct" and o.get("user") == A["id"]  # noqa: E731
+                              and ("from your device" in o.get("text", "") or "depuis ton appareil" in o.get("text", "")))
+        wait_op("fake", since, device_q, 60)
+        time.sleep(3)
         q3 = [o.get("text", "") for o in ops("fake", since) if o.get("op") == "direct" and o.get("user") == A["id"]]
         since3 = last_seq("fake")
         say("fake", None, A, "yes")
