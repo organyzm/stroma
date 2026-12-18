@@ -87,7 +87,9 @@ pub async fn tick(ch: &Arc<Channels>, since_ms: i64) -> usize {
             if h.actor.user == u && h.actor.agent.is_none() && !h.actor.is_agent() {
                 continue;
             }
-            let ids = ch.store.identities_of(&u).await.unwrap_or_default();
+            // Her most recent account on each service (one linked again, an older one may stay).
+            let mut ids = ch.store.identities_of(&u).await.unwrap_or_default();
+            ids.sort_by(|a, b| b.created_at_ms.cmp(&a.created_at_ms));
             let mut platforms: Vec<String> = Vec::new();
             for i in ids {
                 if platforms.contains(&i.platform) {
