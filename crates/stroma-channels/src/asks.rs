@@ -72,7 +72,8 @@ fn waits_for(h: &HeldCall) -> Vec<UserId> {
 /// One pass: new questions, and the questions whose call was decided elsewhere closed. How many asked.
 pub async fn tick(ch: &Arc<Channels>, since_ms: i64) -> usize {
     let Some(p) = ch.pipeline() else { return 0 };
-    let pending = match p.held_calls(&[HeldState::Pending], 0, SCAN).await {
+    // Only the calls of the window (held, so changed, since then): never the oldest 500 of a long history.
+    let pending = match p.held_calls(&[HeldState::Pending], since_ms, SCAN).await {
         Ok(l) => l,
         Err(e) => {
             tracing::warn!(error = %e, "channels: held calls not read");
