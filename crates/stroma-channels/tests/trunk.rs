@@ -18,11 +18,16 @@ use stroma_channels::matrix::{Hs, hash};
 use stroma_channels::model::{ExtUser, Inbound};
 use stroma_channels::ports::NoQueries;
 use stroma_channels::seal::{Sealer, Session};
+use stroma_channels::store::Identity;
 use stroma_channels::store::{ChannelStore, MemChannelStore, Pending, Token};
-use stroma_channels::{Account, ChannelExecutor, Channels, ChannelsConfig, Unlinked, connector};
+use stroma_channels::{
+    Account, ChannelExecutor, Channels, ChannelsConfig, Unlinked, connector, presence,
+};
 use stroma_graph::mem::MemStore;
 use stroma_graph::ports::kinds::StaticKinds;
+use stroma_graph::ports::store::{CallStatus, JournalEntry};
 use stroma_graph::{Actor, NodeKey, UserId};
+use stroma_graph::{Hydration, RoomId, RoomOrigin};
 
 const KINDS: &str = r#"
 name: t
@@ -195,6 +200,10 @@ fn world_with(caps: Caps, hs: &str, f: impl FnOnce(&mut ChannelsConfig, &mut Acc
         language_key: "language".into(),
         private_space: None,
         texts: Default::default(),
+        typing: true,
+        typing_max_secs: 120,
+        read_receipts: true,
+        private_mirror: true,
     };
     let mut cfg = cfg;
     let mut account = Account {
@@ -897,7 +906,11 @@ async fn own(w: &World) -> (usize, usize) {
 }
 
 fn own_space_world(hs: &str) -> World {
-    world_with(Caps::default(), hs, |c, a| {
+    own_space_world_with(hs, Caps::default())
+}
+
+fn own_space_world_with(hs: &str, caps: Caps) -> World {
+    world_with(caps, hs, |c, a| {
         c.language = Lang::Fr;
         c.app_name = "Acme".into();
         c.agent_name = "glia".into();
@@ -911,6 +924,7 @@ fn own_space_world(hs: &str) -> World {
             .collect(),
             agent_role: "agent".into(),
             agent_permission: "contribute".into(),
+            backfill: true,
         });
         a.private_kind = Some("chat".into());
         a.words.insert("identity.fr".into(), "numéro Signal".into());
@@ -1037,6 +1051,7 @@ async fn once_linked_the_connector_speaks_the_person_s_own_language() {
             parent_name: Default::default(),
             agent_role: "agent".into(),
             agent_permission: "contribute".into(),
+            backfill: true,
         });
         a.private_kind = Some("home".into());
     });
@@ -1066,4 +1081,281 @@ async fn once_linked_the_connector_speaks_the_person_s_own_language() {
         .unwrap();
     let dm = texts(&w.fake.ops(0)[since..], "direct");
     assert!(dm.len() == 1 && dm[0].contains("already linked"), "{dm:?}");
+}
+
+fn presence_caps() -> Caps {
+    Caps {
+        typing: true,
+        read_receipts: true,
+        ..Caps::default()
+    }
+}
+
+fn bob_outside() -> ExtUser {
+    ExtUser {
+        id: "u-bob".into(),
+        name: "Bob".into(),
+        avatar: None,
+    }
+}
+
+/// Bob linked, his own space of the channel made (its agent present) and given a room; Matrix answers.
+async fn presence_world() -> (World, NodeKey, String) {
+    use stroma_graph::ports::store::GraphStore;
+    let hs = homeserver(r#"{"event_id": "$e"}"#).await;
+    let w = own_space_world_with(&hs, presence_caps());
+    w.rooms.1.store(true, std::sync::atomic::Ordering::SeqCst);
+    bind(&w, "u-bob").await;
+    let chat = of_kind(&w.graph, "chat").await.remove(0);
+    let room = "!chat:acme.example".to_owned();
+    let mut tx = w.graph.begin().await.unwrap();
+    let mut n = tx.node(&chat).await.unwrap().unwrap();
+    n.hydration = Hydration::Ready {
+        room_id: RoomId::parse(&room).unwrap(),
+        origin: RoomOrigin::Created,
+    };
+    tx.update_node(&n).await.unwrap();
+    tx.commit().await.unwrap();
+    (w, chat, room)
+}
+
+fn room_message(room: &str, id: &str, sender: &str, content: Value) -> Value {
+    json!({ "type": "m.room.message", "event_id": id, "sender": sender, "room_id": room, "content": content })
+}
+
+#[tokio::test]
+async fn a_private_message_is_read_then_typing_lasts_until_the_agent_answers() {
+    let (w, chat, room) = presence_world().await;
+    let since = w.fake.ops(0).len();
+    connector::inbound(&w.ch, "fake", msg(None, "m1", &bob_outside(), "bonjour"))
+        .await
+        .unwrap();
+    settle().await;
+    let ops = w.fake.ops(0)[since..].to_vec();
+    assert!(
+        ops.iter().any(|o| o["op"] == "read"
+            && o["author"] == "u-bob"
+            && o["id"] == "m1"
+            && o["place"].is_null()),
+        "{ops:?}"
+    );
+    assert!(
+        ops.iter().any(|o| o["op"] == "typing"
+            && o["user"] == "u-bob"
+            && o["on"] == true
+            && o["place"].is_null()),
+        "{ops:?}"
+    );
+    assert!(presence::is_on(&w.ch, &room));
+    // The agent answers in her space (and edits it while it works): back in private, then typing stops.
+    let agent = format!("@glia-{}:agents.example", chat.as_str());
+    connector::from_matrix(
+        &w.ch,
+        &room_message(
+            &room,
+            "$a1",
+            &agent,
+            json!({ "msgtype": "m.text", "body": "Salut Bob" }),
+        ),
+    )
+    .await
+    .unwrap();
+    assert!(presence::is_on(&w.ch, &room), "on while the answer settles");
+    tokio::time::sleep(std::time::Duration::from_secs(7)).await;
+    let ops = w.fake.ops(0)[since..].to_vec();
+    let answered = ops
+        .iter()
+        .position(|o| o["op"] == "direct" && o["text"].as_str().unwrap().contains("Salut Bob"))
+        .expect("the answer in private");
+    let off = ops
+        .iter()
+        .rposition(|o| o["op"] == "typing" && o["on"] == false)
+        .expect("typing stopped");
+    assert!(off > answered, "{ops:?}");
+    assert!(!presence::is_on(&w.ch, &room));
+}
+
+#[tokio::test]
+async fn what_she_writes_in_her_space_from_the_app_comes_back_in_private_once() {
+    let (w, chat, room) = presence_world().await;
+    let since = w.fake.ops(0).len();
+    let bob_id = bob();
+    connector::from_matrix(
+        &w.ch,
+        &room_message(
+            &room,
+            "$b1",
+            bob_id.as_str(),
+            json!({ "msgtype": "m.text", "body": "depuis l'appli" }),
+        ),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        texts(&w.fake.ops(0)[since..], "direct"),
+        vec!["Vous (appli) : depuis l'appli".to_owned()]
+    );
+    // What the connector wrote there from her private conversation: never back (no loop).
+    let copied = stroma_channels::render::matrix_content(
+        "bonjour",
+        &[],
+        None,
+        stroma_channels::render::origin("fake", None, "m9", false),
+    );
+    connector::from_matrix(&w.ch, &room_message(&room, "$b2", bob_id.as_str(), copied))
+        .await
+        .unwrap();
+    // An edit is not sent again; Stroma's own words neither.
+    connector::from_matrix(
+        &w.ch,
+        &room_message(
+            &room,
+            "$b3",
+            bob_id.as_str(),
+            json!({ "msgtype": "m.text", "body": "* x", "m.new_content": { "msgtype": "m.text", "body": "x" },
+                    "m.relates_to": { "rel_type": "m.replace", "event_id": "$b1" } }),
+        ),
+    )
+    .await
+    .unwrap();
+    connector::from_matrix(
+        &w.ch,
+        &room_message(
+            &room,
+            "$b4",
+            "@stroma:acme.example",
+            json!({ "msgtype": "m.notice", "body": "notice" }),
+        ),
+    )
+    .await
+    .unwrap();
+    settle().await;
+    assert_eq!(texts(&w.fake.ops(0)[since..], "direct").len(), 1);
+    let _ = chat;
+}
+
+#[tokio::test]
+async fn without_the_option_nothing_written_in_the_app_goes_back() {
+    use stroma_graph::ports::store::GraphStore;
+    let hs = homeserver(r#"{"event_id": "$e"}"#).await;
+    let w = world_with(presence_caps(), &hs, |c, a| {
+        c.private_mirror = false;
+        a.private_kind = Some("chat".into());
+    });
+    let (home, _) = node(&w, "Home", "home", None).await;
+    let (_, chat) = node(&w, "Chat", "chat", Some(&home)).await;
+    bind(&w, "u-bob").await;
+    let mut tx = w.graph.begin().await.unwrap();
+    let mut n = tx.node(&chat).await.unwrap().unwrap();
+    n.hydration = Hydration::Ready {
+        room_id: RoomId::parse("!c2:acme.example").unwrap(),
+        origin: RoomOrigin::Created,
+    };
+    tx.update_node(&n).await.unwrap();
+    tx.commit().await.unwrap();
+    let since = w.fake.ops(0).len();
+    connector::from_matrix(
+        &w.ch,
+        &room_message(
+            "!c2:acme.example",
+            "$x",
+            bob().as_str(),
+            json!({ "msgtype": "m.text", "body": "hello" }),
+        ),
+    )
+    .await
+    .unwrap();
+    assert!(texts(&w.fake.ops(0)[since..], "direct").is_empty());
+}
+
+#[tokio::test]
+async fn typing_is_bounded_and_only_where_the_service_and_the_configuration_have_it() {
+    let w = world_with(presence_caps(), "http://127.0.0.1:9", |c, _| {
+        c.typing_max_secs = 1;
+    });
+    let acc = w.ch.account("fake").unwrap().clone();
+    presence::start(&w.ch, &acc, "!r:acme.example", Some("g1"), "u-anna");
+    // A second message while it runs: the same one, never two.
+    presence::start(&w.ch, &acc, "!r:acme.example", Some("g1"), "u-anna");
+    presence::read(&w.ch, &acc, Some("g1"), "u-anna", "m1").await;
+    tokio::time::sleep(std::time::Duration::from_millis(1600)).await;
+    let ops = w.fake.ops(0);
+    let typing: Vec<&Value> = ops.iter().filter(|o| o["op"] == "typing").collect();
+    assert_eq!(typing.len(), 2, "on, then off at the bound: {ops:?}");
+    assert!(typing[0]["on"] == true && typing[1]["on"] == false && typing[0]["place"] == "g1");
+    assert!(ops.iter().any(|o| o["op"] == "read" && o["id"] == "m1"));
+    assert!(!presence::is_on(&w.ch, "!r:acme.example"));
+    // A service without them: nothing.
+    let none = world(Caps::default());
+    let acc = none.ch.account("fake").unwrap().clone();
+    presence::start(&none.ch, &acc, "!r:acme.example", None, "u-anna");
+    presence::read(&none.ch, &acc, None, "u-anna", "m1").await;
+    settle().await;
+    assert!(none.fake.ops(0).is_empty());
+    assert!(!presence::is_on(&none.ch, "!r:acme.example"));
+    // The configuration says no.
+    let off = world_with(presence_caps(), "http://127.0.0.1:9", |c, _| {
+        c.typing = false;
+        c.read_receipts = false;
+    });
+    let acc = off.ch.account("fake").unwrap().clone();
+    presence::start(&off.ch, &acc, "!r:acme.example", None, "u-anna");
+    presence::read(&off.ch, &acc, None, "u-anna", "m1").await;
+    settle().await;
+    assert!(off.fake.ops(0).is_empty());
+}
+
+#[tokio::test]
+async fn people_linked_before_get_their_own_space_once() {
+    let w = own_space_world("http://127.0.0.1:9");
+    // Linked before her own space of the channel existed: her identity only.
+    let pid = pending(&w, &bob(), "u-bob").await;
+    let p = w.store.pending(&pid).await.unwrap().unwrap();
+    let i = Identity {
+        platform: "fake".into(),
+        external_id: "u-bob".into(),
+        user: bob(),
+        device_id: "DEV1".into(),
+        name: "Bob".into(),
+        call_id: "c0".into(),
+        created_at_ms: 0,
+    };
+    let s = w.ch.sealer.open(&p.session, &p.id).unwrap();
+    let sealed = w.ch.sealer.seal(&s, &i.row()).unwrap();
+    w.store
+        .bind(
+            &i,
+            &sealed,
+            &pid,
+            &JournalEntry {
+                call_id: "c0".into(),
+                action: "identity.bind".into(),
+                actor: Actor::person(bob()),
+                input: json!({}),
+                status: CallStatus::Done,
+                reason: None,
+                output: None,
+                at_ms: 0,
+                parent_call: None,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(own(&w).await, (0, 0));
+    assert_eq!(connector::backfill(&w.ch).await, 1);
+    assert_eq!(
+        own(&w).await,
+        (1, 1),
+        "her own node and its space of the channel"
+    );
+    let dm = texts(&w.fake.ops(0), "direct");
+    let last = dm.last().unwrap();
+    assert!(
+        last.starts_with("Nouveau : ton espace « Fake » est prêt dans ton compte Acme."),
+        "{last}"
+    );
+    // The connector starts again: never a second.
+    assert_eq!(connector::backfill(&w.ch).await, 0);
+    assert_eq!(own(&w).await, (1, 1));
+    assert_eq!(texts(&w.fake.ops(0), "direct").len(), dm.len());
 }

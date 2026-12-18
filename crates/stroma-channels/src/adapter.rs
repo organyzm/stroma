@@ -54,6 +54,19 @@ pub trait Adapter: Send + Sync + fmt::Debug {
     async fn react(&self, place: &str, id: &str, key: &str) -> AdapterResult<()>;
     /// A private message to a person.
     async fn direct(&self, user: &str, text: &str) -> AdapterResult<()>;
+    /// Shows that the account is writing (`on`), or stops showing it, in a place or, without a place,
+    /// in the private conversation with `user` (`typing`). A service without a way to stop it lets
+    /// it fade by itself (a few seconds).
+    async fn typing(&self, place: Option<&str>, user: &str, on: bool) -> AdapterResult<()> {
+        let _ = (place, user, on);
+        Err(AdapterError::Unsupported("typing"))
+    }
+    /// Tells the author of a message (`id`, in a place or in private) that it was read
+    /// (`read_receipts`).
+    async fn read(&self, place: Option<&str>, author: &str, id: &str) -> AdapterResult<()> {
+        let _ = (place, author, id);
+        Err(AdapterError::Unsupported("read receipts"))
+    }
     /// The answer to a slash command (`reply`: the handle the command came with), seen by its author only.
     async fn answer(&self, reply: &str, text: &str) -> AdapterResult<()> {
         let _ = (reply, text);

@@ -181,6 +181,20 @@ impl Adapter for FakeAdapter {
         self.op(json!({"op": "react", "place": place, "id": id, "key": key}));
         Ok(())
     }
+    async fn typing(&self, place: Option<&str>, user: &str, on: bool) -> AdapterResult<()> {
+        if !self.caps().typing {
+            return Err(AdapterError::Unsupported("typing"));
+        }
+        self.op(json!({"op": "typing", "place": place, "user": user, "on": on}));
+        Ok(())
+    }
+    async fn read(&self, place: Option<&str>, author: &str, id: &str) -> AdapterResult<()> {
+        if !self.caps().read_receipts {
+            return Err(AdapterError::Unsupported("read receipts"));
+        }
+        self.op(json!({"op": "read", "place": place, "author": author, "id": id}));
+        Ok(())
+    }
     async fn direct(&self, user: &str, text: &str) -> AdapterResult<()> {
         self.op(json!({"op": "direct", "user": user, "text": text}));
         Ok(())

@@ -196,6 +196,14 @@ pub enum Say {
     Welcome,
     /// After the linking, in private: the agent is not in the person's own space.
     WelcomeNoAgent,
+    /// A person linked before her own space of the channel existed: it was made for her (and its agent
+    /// is there), the conversation now goes there and comes back.
+    SpaceReady,
+    /// The same, its agent not there (yet).
+    SpaceReadyNoAgent,
+    /// What the person wrote in her own space of the channel from an application, back in her private
+    /// conversation (`{body}`: her text).
+    FromApp,
 }
 
 impl Say {
@@ -226,6 +234,9 @@ impl Say {
             PrivateOnly => "private_only",
             Welcome => "welcome",
             WelcomeNoAgent => "welcome_no_agent",
+            SpaceReady => "space_ready",
+            SpaceReadyNoAgent => "space_ready_no_agent",
+            FromApp => "from_app",
         }
     }
 
@@ -358,6 +369,20 @@ pub fn say(what: Say, lang: Lang) -> &'static str {
         (WelcomeNoAgent, Lang::Fr) => {
             "C'est fait, ton {identity} est relié à ton compte {app}. Tes messages ici arrivent dans ton espace « {space} ». Pour parler ici avec {agent_label}, fais-lui une place dans cet espace. Pour relier un {place} {name} à un espace, ajoute-moi au {place} et écris {connect}."
         }
+        (SpaceReady, Lang::En) => {
+            "New: your space “{space}” is ready in your {app} account. This conversation is kept in step with it: your messages here go there, {agent_label} answers you here, and what you write there from {app} comes back here."
+        }
+        (SpaceReady, Lang::Fr) => {
+            "Nouveau : ton espace « {space} » est prêt dans ton compte {app}. Cette conversation y est synchronisée : tes messages ici y arrivent, {agent_label} te répond ici, et ce que tu y écris depuis {app} revient ici."
+        }
+        (SpaceReadyNoAgent, Lang::En) => {
+            "New: your space “{space}” is ready in your {app} account. This conversation is kept in step with it: your messages here go there, and what you write there from {app} comes back here. To talk with {agent_label} here, let it into that space."
+        }
+        (SpaceReadyNoAgent, Lang::Fr) => {
+            "Nouveau : ton espace « {space} » est prêt dans ton compte {app}. Cette conversation y est synchronisée : tes messages ici y arrivent, et ce que tu y écris depuis {app} revient ici. Pour parler ici avec {agent_label}, fais-lui une place dans cet espace."
+        }
+        (FromApp, Lang::En) => "You (app): {body}",
+        (FromApp, Lang::Fr) => "Vous (appli) : {body}",
     }
 }
 

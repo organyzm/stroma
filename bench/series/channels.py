@@ -22,6 +22,10 @@ Alice owns the run's organisation, Bob is a member, Carla and Dan have no role, 
       identity.unbind: the device is gone
   K8  an entry: filtered (approved) where the connector administers the place, declared where it does not (4c)
   K10 linking private only: "!link" in a place answered there, no link sent; "!lier" in private: a link, in French
+  K12 presence in private: the message read, "writing…" until the agent's answer is back, then stopped; what Alice
+      writes in her own space from Matrix comes back to her in private, prefixed, once (her message from outside never)
+  K11 presence in a place: read receipts; "writing…" renewed while the agent works, stopped at its answer; none for a
+      message that does not call the agent, nor for a guest's call
   K9  a host attached by the installation (fakehost: the install's way back), Carla links by the service's sign-in; a
       place made for a node is private: only the linked members see it; their role revoked, they no longer do
 
@@ -360,6 +364,62 @@ def main():
               "written by her, the agent called without a mention",
               bool(org_set) and (pev or {}).get("sender") == alice.id and (pc.get("m.mentions") or {}).get("user_ids") == [eve.id],
               {"org": org_set, "event": pev})
+
+        # K12: the private conversation: read, "writing…" until the agent's answer is back in private; what Alice writes
+        # in her own space from Matrix comes back to her in private, prefixed, once (never her message from outside).
+        presence_caps = {"impersonate": True, "edit": True, "typing": True, "read_receipts": True}
+        fake("POST", "/fake/caps", presence_caps)
+        alice.call("role.grant", {"node": mine6, "user": eve.id, "role": "member"})
+        g.accept(eve, my_room)
+        since = last_seq("fake")
+        q12 = "q%s" % RUN
+        inject("fake", {"type": "message", "place": None, "id": q12, "author": A, "text": "remind me %s" % RUN})
+        read12 = wait_op("fake", since, lambda o: o.get("op") == "read" and o.get("id") == q12 and o.get("place") is None)
+        on12 = wait_op("fake", since, lambda o: o.get("op") == "typing" and o.get("user") == A["id"] and o.get("on") is True
+                       and o.get("place") is None)
+        find_event(alice, my_room, lambda e: (e.get("content") or {}).get("body") == "remind me %s" % RUN)
+        eve.mx("PUT", "/rooms/%s/send/m.room.message/k12%s%f" % (g.enc(my_room), RUN, time.time()),
+               {"msgtype": "m.text", "body": "Reminder set %s" % RUN})
+        back12 = wait_op("fake", since, lambda o: o.get("op") == "direct" and o.get("user") == A["id"]
+                         and ("Reminder set %s" % RUN) in o.get("text", ""), 40)
+        off12 = wait_op("fake", since, lambda o: o.get("op") == "typing" and o.get("user") == A["id"] and o.get("on") is False, 30)
+        after = (off12 or {}).get("seq", 0) > (back12 or {}).get("seq", 1 << 60)
+        alice.mx("PUT", "/rooms/%s/send/m.room.message/k12a%s%f" % (g.enc(my_room), RUN, time.time()),
+                 {"msgtype": "m.text", "body": "from the app %s" % RUN})
+        app12 = wait_op("fake", since, lambda o: o.get("op") == "direct" and o.get("user") == A["id"]
+                        and ("from the app %s" % RUN) in o.get("text", ""), 30)
+        time.sleep(4)
+        dm12 = [o.get("text", "") for o in ops("fake", since) if o.get("op") == "direct" and o.get("user") == A["id"]]
+        prefixed = bool(app12) and app12.get("text", "").split("from the app")[0] in ("You (app): ", "Vous (appli) : ")
+        once = sum(1 for t in dm12 if ("from the app %s" % RUN) in t) == 1 and not any(("remind me %s" % RUN) in t for t in dm12)
+        check("K12", "a private message: read, \"writing…\" until the agent's answer is back in private, then stopped; what she "
+              "writes in her own space from Matrix comes back to her in private, prefixed, once; her message from outside never",
+              bool(read12) and bool(on12) and bool(back12) and after and prefixed and once,
+              {"read": read12, "on": on12, "back": back12, "off": off12, "app": app12, "dm": dm12[-5:]})
+
+        # K11: a place: read receipts for what is taken in, "writing…" renewed while the agent works, stopped at its answer;
+        # refused: a message that does not call the agent, or a guest calling it: read, no "writing…".
+        since = last_seq("fake")
+        m11 = "k11%s" % RUN
+        say("fake", place, B, "@agent presence %s" % RUN, m11)
+        read11 = wait_op("fake", since, lambda o: o.get("op") == "read" and o.get("id") == m11 and o.get("author") == B["id"])
+        on11 = wait_op("fake", since, lambda o: o.get("op") == "typing" and o.get("place") == place and o.get("on") is True)
+        time.sleep(10)
+        renewed = len([o for o in ops("fake", since) if o.get("op") == "typing" and o.get("place") == place and o.get("on") is True]) >= 2
+        answer("Presence %s" % RUN, [])
+        off11 = wait_op("fake", since, lambda o: o.get("op") == "typing" and o.get("place") == place and o.get("on") is False, 30)
+        since2 = last_seq("fake")
+        m11b = "k11b%s" % RUN
+        say("fake", place, B, "just saying %s" % RUN, m11b)
+        say("fake", place, GUEST, "@agent hello %s" % RUN)
+        read11b = wait_op("fake", since2, lambda o: o.get("op") == "read" and o.get("id") == m11b)
+        time.sleep(4)
+        quiet11 = not any(o.get("op") == "typing" for o in ops("fake", since2))
+        fake("POST", "/fake/caps", {"impersonate": True, "edit": True})
+        check("K11", "a place: each message taken in read; \"@agent\" by a linked member: \"writing…\" renewed while the agent "
+              "works, stopped at its answer; refused: no \"writing…\" for a message without the call, nor for a guest's call",
+              bool(read11) and bool(on11) and renewed and bool(off11) and bool(read11b) and quiet11,
+              {"read": read11, "on": on11, "renewed": renewed, "off": off11, "read_b": read11b, "quiet": quiet11})
 
         # K8: entries, filtered or declared.
         p_admin, p_plain = "pa-" + RUN, "pp-" + RUN

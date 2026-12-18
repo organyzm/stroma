@@ -602,6 +602,10 @@ fn build_channels(
         language_key: c.language_key.clone(),
         private_space: c.private_space.clone(),
         texts: c.texts.clone(),
+        typing: c.typing,
+        typing_max_secs: c.typing_max_secs,
+        read_receipts: c.read_receipts,
+        private_mirror: c.private_mirror,
     };
     let mas = match &config.mcp.mas {
         Some(m) => Some(stroma_channels::matrix::Mas::new(

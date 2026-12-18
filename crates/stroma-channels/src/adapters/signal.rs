@@ -45,6 +45,8 @@ pub fn caps() -> Caps {
         markdown: Markdown::Plain,
         rate: 1,
         coalesce_ms: 4000,
+        typing: true,
+        read_receipts: true,
     }
 }
 
@@ -542,6 +544,25 @@ impl Adapter for SignalAdapter {
         self.rpc("sendReaction", json!({ "groupId": place, "emoji": key, "targetAuthor": author, "targetTimestamp": ts })).await.map(|_| ())
     }
 
+    async fn typing(&self, place: Option<&str>, user: &str, on: bool) -> AdapterResult<()> {
+        let p = match place {
+            Some(g) => json!({ "groupId": g, "stop": !on }),
+            None => json!({ "recipient": [user], "stop": !on }),
+        };
+        self.rpc("sendTyping", p).await.map(|_| ())
+    }
+
+    async fn read(&self, _place: Option<&str>, author: &str, id: &str) -> AdapterResult<()> {
+        // A receipt goes to the author, in a group as in private.
+        let (_, ts) = self.target(id)?;
+        self.rpc(
+            "sendReceipt",
+            json!({ "recipient": author, "targetTimestamp": [ts], "type": "read" }),
+        )
+        .await
+        .map(|_| ())
+    }
+
     async fn direct(&self, user: &str, text: &str) -> AdapterResult<()> {
         self.rpc("send", json!({ "recipient": [user], "message": text }))
             .await
@@ -702,6 +723,64 @@ mod tests {
         assert!(
             caps().can_edit(3_600_000) && !caps().can_edit(25 * 3_600_000) && !caps().impersonate
         );
+    }
+
+    /// "Writing…" and a read receipt, as signal-cli's JSON-RPC names them.
+    #[tokio::test]
+    async fn typing_and_read_receipts_go_to_signal_cli() {
+        use tokio::io::AsyncBufReadExt;
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        let server = tokio::spawn(async move {
+            let (sock, _) = listener.accept().await.unwrap();
+            let (r, mut w) = sock.into_split();
+            let mut lines = tokio::io::BufReader::new(r).lines();
+            let mut seen = Vec::new();
+            for _ in 0..4 {
+                let line = lines.next_line().await.unwrap().unwrap();
+                let req: Value = serde_json::from_str(&line).unwrap();
+                let answer = json!({ "jsonrpc": "2.0", "id": req["id"], "result": {} });
+                w.write_all(format!("{answer}\n").as_bytes()).await.unwrap();
+                seen.push(req);
+            }
+            seen
+        });
+        let a = Arc::new(SignalAdapter::new(
+            "Signal",
+            SignalConfig {
+                number: "+1555".into(),
+                rpc: addr,
+            },
+        ));
+        let (tx, _rx) = mpsc::channel(8);
+        let runner = a.clone();
+        tokio::spawn(async move { runner.run(tx).await });
+        // Connected once the first call goes through.
+        let mut ok = false;
+        for _ in 0..50 {
+            if a.typing(None, "aci-1", true).await.is_ok() {
+                ok = true;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        assert!(ok);
+        a.typing(Some("G1"), "aci-1", false).await.unwrap();
+        a.read(None, "aci-1", "aci-1:42").await.unwrap();
+        a.read(Some("G1"), "aci-2", "aci-2:43").await.unwrap();
+        let seen = server.await.unwrap();
+        assert_eq!(seen[0]["method"], "sendTyping");
+        assert_eq!(seen[0]["params"]["recipient"], json!(["aci-1"]));
+        assert_eq!(seen[0]["params"]["stop"], false);
+        assert_eq!(seen[1]["params"]["groupId"], "G1");
+        assert_eq!(seen[1]["params"]["stop"], true);
+        assert_eq!(seen[2]["method"], "sendReceipt");
+        assert_eq!(seen[2]["params"]["recipient"], "aci-1");
+        assert_eq!(seen[2]["params"]["targetTimestamp"], json!([42]));
+        assert_eq!(seen[2]["params"]["type"], "read");
+        // In a group too, the receipt goes to the author.
+        assert_eq!(seen[3]["params"]["recipient"], "aci-2");
+        assert!(caps().typing && caps().read_receipts);
     }
 
     /// A fake signal-cli: answers each call with a timestamp and sends one message notification.

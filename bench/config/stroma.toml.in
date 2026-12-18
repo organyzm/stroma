@@ -128,6 +128,8 @@ adapter = "fake"
 name = "Fake"
 token_file = "/config/channels_fake_token"
 caps = { impersonate = true, edit = true }
+# its own kind of a person's own space (K12: what she writes there from Matrix comes back to her in private)
+private_kind = "myspace"
 
 [[channels.accounts]]
 id = "fakehost"

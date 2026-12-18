@@ -5,6 +5,15 @@ may change formats, always with a migration and a note here.
 
 ## Unreleased
 
+- **Presence in the outside service, and a person's own space of a channel kept whole** (oz-signal-presence): a read
+  receipt for each message the connector takes in and "writing…" while the node's agent answers (renewed every 8 s,
+  stopped at its answer, `typing_max_secs` at most): `Adapter::typing` / `Adapter::read`, sheet fields `typing` and
+  `read_receipts` (Signal: `sendTyping`, `sendReceipt` read; Discord: trigger typing; fake: both), `[channels] typing`,
+  `typing_max_secs`, `read_receipts`. `[channels.private_space] backfill` (default true): at start, people linked
+  before their own space of a channel existed get it, once (`GraphQueries::ever_owned_of_kind`), with a word in
+  private (`space_ready`, `space_ready_no_agent`). `[channels] private_mirror` (default true): what a person writes
+  from an application in her own space of a channel goes back to her private conversation, prefixed (`from_app`), no
+  loop. No migration. Tests `stroma-channels` (`tests/trunk.rs`, `signal.rs`), bench CHANNELS K11, K12.
 - **Channels for a person's own use** (oz-mon-compte, Organyzm's My account): `[channels] link_private_only` (linking
   in a group answered by a word to write in private, no link sent; `!lier`, `lier`, `!link`, `link` all link in
   private); the connector speaks the person's own language once she is linked (`language_account_data`,

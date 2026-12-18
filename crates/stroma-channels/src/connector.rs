@@ -16,6 +16,7 @@ use tokio::sync::mpsc;
 use crate::commands::{self, Command, Lang, Say, fill, say};
 use crate::matrix::{As, hash};
 use crate::model::{Attachment, ExtUser, Inbound, Outgoing};
+use crate::presence;
 use crate::render::{self, FromMatrix};
 use crate::seal::Session;
 use crate::store::{Identity, Link, Mapped};
@@ -45,6 +46,9 @@ const PRIVATE_FOLLOW: Duration = Duration::from_secs(300);
 const OWN_KEPT: usize = 2048;
 /// How long a message waits for its writer's invitation into the room (seconds).
 const JOIN_WAIT_SECS: u64 = 40;
+
+/// How long after the start people linked before their own space of a channel existed get it.
+const BACKFILL_AFTER: Duration = Duration::from_secs(20);
 
 /// Who writes a message from outside into Matrix.
 #[derive(Debug, Clone)]
@@ -87,6 +91,12 @@ pub async fn run(
     }
     let c = ch.clone();
     tokio::spawn(async move { changes(c, feed).await });
+    let c = ch.clone();
+    tokio::spawn(async move {
+        // Once the write path and Matrix are up.
+        tokio::time::sleep(BACKFILL_AFTER).await;
+        backfill(&c).await;
+    });
     while let Some(ev) = matrix_events.recv().await {
         if let Err(e) = from_matrix(&ch, &ev).await {
             tracing::warn!(error = %e, "matrix event for channels failed");
@@ -975,18 +985,25 @@ async fn place_message(
     );
     let txn = format!("ch-{}", hash(&format!("{}|{}|{}", acc.id, place, id)));
     let event_id = write(ch, &w, &room, "m.room.message", &content, &txn).await?;
+    let agent_called = matches!(w, Writer::Person(..)) && !mentions.is_empty();
     ch.store
         .map_put(&Mapped {
             channel: acc.id.clone(),
             place: place.to_owned(),
             external_id: id.to_owned(),
             event_id,
-            room_id: room,
+            room_id: room.clone(),
             sender: w.user().as_str().to_owned(),
             at_ms: Channels::now_ms(),
         })
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    // Taken in: read, and "writing…" while the agent answers.
+    presence::read(ch, acc, Some(place), &author.id, id).await;
+    if agent_called {
+        presence::start(ch, acc, &room, Some(place), &author.id);
+    }
+    Ok(())
 }
 
 /// The person's own space where her private conversation with this channel goes (in the organisation
@@ -1148,12 +1165,18 @@ async fn private_message(
             place: String::new(),
             external_id: id.to_owned(),
             event_id,
-            room_id: room,
+            room_id: room.clone(),
             sender: i.user.as_str().to_owned(),
             at_ms: Channels::now_ms(),
         })
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    // Taken in: read, and "writing…" while the agent answers.
+    presence::read(ch, acc, None, &author.id, id).await;
+    if !mentions.is_empty() {
+        presence::start(ch, acc, &room, None, &author.id);
+    }
+    Ok(())
 }
 
 async fn command(
@@ -1482,6 +1505,10 @@ pub async fn from_matrix(ch: &Arc<Channels>, ev: &Value) -> Result<(), String> {
             tracing::warn!(link = %l.id, error = %e, "a message could not go outside");
         }
     }
+    // The agent answered: "writing…" stops.
+    if kind == "m.room.message" && ch.agent_of(&node.key).is_some_and(|a| a.as_str() == sender) {
+        presence::stop(ch, room.as_str()).await;
+    }
     Ok(())
 }
 
@@ -1506,7 +1533,7 @@ async fn private_answer(
         .unwrap_or_default()
         .to_owned();
     if ch.agent_of(&node.key).map(|a| a.as_str().to_owned()) != Some(sender.to_owned()) {
-        return Ok(());
+        return mirror(ch, node, sender, &event_id, ev).await;
     }
     let (key, body) = match render::from_matrix(ev) {
         FromMatrix::Message { body, .. } => (event_id, body),
@@ -1553,7 +1580,79 @@ async fn private_answer(
         if let Err(e) = private_send(&c, &room, &author, &q.body).await {
             tracing::warn!(room, error = %e, "an answer could not go back in private");
         }
+        presence::stop(&c, &room).await;
     });
+    Ok(())
+}
+
+/// What a person writes from an application in her own space of a channel (an account's own
+/// `private_kind`) goes back to her private conversation with that channel, prefixed (`from_app`):
+/// never what the connector wrote there itself (no loop), never an edit.
+async fn mirror(
+    ch: &Arc<Channels>,
+    node: &stroma_graph::Node,
+    sender: &str,
+    event_id: &str,
+    ev: &Value,
+) -> Result<(), String> {
+    if !ch.cfg.private_mirror
+        || is_own(ch, event_id)
+        || sender == ch.cfg.stroma.as_str()
+        || ch.is_guest(sender)
+    {
+        return Ok(());
+    }
+    let content = ev.get("content").cloned().unwrap_or(Value::Null);
+    if render::came_from(&content).is_some() {
+        return Ok(());
+    }
+    let FromMatrix::Message { body, .. } = render::from_matrix(ev) else {
+        return Ok(());
+    };
+    if body.trim().is_empty() {
+        return Ok(());
+    }
+    let Ok(person) = UserId::parse(sender) else {
+        return Ok(());
+    };
+    let kind = node.kind.as_str();
+    let accounts: Vec<Account> = ch
+        .accounts
+        .values()
+        .filter(|a| a.private_kind.as_deref() == Some(kind))
+        .cloned()
+        .collect();
+    if accounts.is_empty() {
+        return Ok(());
+    }
+    // Her own space only (a space of that kind someone else owns is not her conversation).
+    if !ch
+        .queries
+        .owned_of_kind(&person, kind)
+        .await
+        .unwrap_or_default()
+        .contains(&node.key)
+    {
+        return Ok(());
+    }
+    let identities = ch.store.identities_of(&person).await.unwrap_or_default();
+    let mut done: Vec<String> = Vec::new();
+    for acc in accounts {
+        let platform = acc.adapter.platform().to_owned();
+        let Some(i) = identities.iter().find(|i| i.platform == platform) else {
+            continue;
+        };
+        // One copy per outside account, whatever the number of accounts of the service.
+        if done.contains(&i.external_id) {
+            continue;
+        }
+        done.push(i.external_id.clone());
+        let lang = lang_for(ch, &platform, &i.external_id, Some(i), None).await;
+        let t = text(ch, &acc, Say::FromApp, lang, &[]).replace("{body}", &body);
+        for part in render::split(&t, acc.adapter.caps().max_len.max(16)) {
+            direct(&acc, &i.external_id, &part).await;
+        }
+    }
     Ok(())
 }
 
@@ -2205,6 +2304,71 @@ async fn own_space(
     }
     let present = agent_present(ch, &k, &ps.agent_permission).await;
     Some((name, present))
+}
+
+/// People linked before their own space of a channel existed (`[channels.private_space] backfill`):
+/// each gets it, made as at a linking (by her, under her own node of `parent_kind`), and a word in
+/// private. Only who has no space of that kind at all (an archived one counts: never a second); the
+/// number made.
+pub async fn backfill(ch: &Arc<Channels>) -> usize {
+    let Some(ps) = ch.cfg.private_space.as_ref() else {
+        return 0;
+    };
+    if !ps.backfill {
+        return 0;
+    }
+    let mut made = 0;
+    let accounts: Vec<Account> = ch.accounts.values().cloned().collect();
+    for acc in accounts {
+        let Some(kind) = ch.private_kind_of(&acc).map(str::to_owned) else {
+            continue;
+        };
+        let platform = acc.adapter.platform().to_owned();
+        let people = match ch.store.identities_on(&platform).await {
+            Ok(p) => p,
+            Err(e) => {
+                tracing::warn!(channel = %acc.id, error = %e, "backfill: identities not read");
+                continue;
+            }
+        };
+        for i in people {
+            let has = ch.queries.ever_owned_of_kind(&i.user, &kind).await;
+            match has {
+                Ok(true) => continue,
+                Ok(false) => {}
+                Err(e) => {
+                    tracing::warn!(user = %i.user, error = %e, "backfill: her spaces not read");
+                    continue;
+                }
+            }
+            let lang = lang_for(ch, &platform, &i.external_id, Some(&i), None).await;
+            let by = Actor::person(i.user.clone());
+            let Some((space, agent)) = own_space(ch, &acc, &i, &by, lang).await else {
+                tracing::warn!(user = %i.user, channel = %acc.id, "backfill: her own space of the channel not made");
+                continue;
+            };
+            made += 1;
+            tracing::info!(user = %i.user, channel = %acc.id, agent, "backfill: her own space of the channel made");
+            let what = if agent {
+                Say::SpaceReady
+            } else {
+                Say::SpaceReadyNoAgent
+            };
+            direct(
+                &acc,
+                &i.external_id,
+                &text(
+                    ch,
+                    &acc,
+                    what,
+                    lang,
+                    &[("user", i.user.as_str()), ("space", &space)],
+                ),
+            )
+            .await;
+        }
+    }
+    made
 }
 
 pub async fn after_unbind(ch: Arc<Channels>, account: String, i: Identity) {

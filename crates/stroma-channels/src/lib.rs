@@ -22,6 +22,7 @@ pub mod executor;
 pub mod matrix;
 pub mod model;
 pub mod ports;
+pub mod presence;
 pub mod render;
 pub mod seal;
 pub mod store;
@@ -137,6 +138,17 @@ pub struct ChannelsConfig {
     pub private_space: Option<PrivateSpace>,
     /// Sentences of the connector replaced (`<name>.<language>`, the names of [`commands::Say::key`]).
     pub texts: BTreeMap<String, String>,
+    /// "Writing…" in the outside service while the node's agent answers a message the connector took
+    /// in (`[channels] typing`, where the service has it), for `typing_max_secs` at most.
+    pub typing: bool,
+    pub typing_max_secs: u64,
+    /// A read receipt for each message the connector took in (`[channels] read_receipts`, where the
+    /// service has them).
+    pub read_receipts: bool,
+    /// What a person writes from an application in her own space of a channel (an account's own
+    /// `private_kind`) goes back to her private conversation with that channel, prefixed
+    /// (`[channels] private_mirror`; sentence `from_app`), so that the conversation stays whole.
+    pub private_mirror: bool,
 }
 
 /// `[channels.private_space]`: when a person links her account, her own space of that channel (its
@@ -151,6 +163,10 @@ pub struct PrivateSpace {
     pub agent_role: String,
     /// The permission that says the agent is present in a space.
     pub agent_permission: String,
+    /// When the connector starts, people linked before their own space of a channel existed get it
+    /// (made as at a linking, never a second one), and a word in private (`[channels.private_space]
+    /// backfill`, default true).
+    pub backfill: bool,
 }
 
 /// One account of a channel.
@@ -203,6 +219,10 @@ pub struct Channels {
     /// The language of the last command of each outside account (platform, id): the connector answers
     /// in it until it knows the person's own.
     pub(crate) langs: Mutex<BTreeMap<(String, String), Lang>>,
+    /// "Writing…" shown outside while the agent answers, by room.
+    pub(crate) typing: Mutex<BTreeMap<String, presence::Typing>>,
+    /// Numbers the tasks that keep "writing…" alive.
+    pub(crate) typing_tasks: std::sync::atomic::AtomicU64,
 }
 
 impl Channels {
@@ -238,6 +258,8 @@ impl Channels {
             admitted: Mutex::new(std::collections::HashSet::new()),
             own: Mutex::new(std::collections::VecDeque::new()),
             langs: Mutex::new(BTreeMap::new()),
+            typing: Mutex::new(BTreeMap::new()),
+            typing_tasks: std::sync::atomic::AtomicU64::new(0),
         }
     }
 

@@ -133,6 +133,8 @@ pub fn caps() -> Caps {
         markdown: Markdown::Commonmark,
         rate: 5,
         coalesce_ms: 0,
+        typing: true,
+        read_receipts: false,
     }
 }
 
@@ -869,6 +871,34 @@ impl Adapter for DiscordAdapter {
         self.rest(
             reqwest::Method::PUT,
             &format!("/channels/{place}/messages/{id}/reactions/{emoji}/@me"),
+            None,
+        )
+        .await
+        .map(|_| ())
+    }
+
+    async fn typing(&self, place: Option<&str>, user: &str, on: bool) -> AdapterResult<()> {
+        // Discord's typing lasts about ten seconds and stops with the next message: nothing to stop.
+        if !on {
+            return Ok(());
+        }
+        let channel = match place {
+            Some(p) => p.to_owned(),
+            None => self
+                .rest(
+                    reqwest::Method::POST,
+                    "/users/@me/channels",
+                    Some(&json!({ "recipient_id": user })),
+                )
+                .await?
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned(),
+        };
+        self.rest(
+            reqwest::Method::POST,
+            &format!("/channels/{channel}/typing"),
             None,
         )
         .await

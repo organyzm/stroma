@@ -57,6 +57,14 @@ pub(crate) struct RawChannels {
     private_space: Option<RawPrivateSpace>,
     #[serde(default)]
     texts: BTreeMap<String, String>,
+    #[serde(default)]
+    typing: Option<bool>,
+    #[serde(default)]
+    typing_max_secs: Option<u64>,
+    #[serde(default)]
+    read_receipts: Option<bool>,
+    #[serde(default)]
+    private_mirror: Option<bool>,
     secrets_key: Option<Secret>,
     secrets_key_file: Option<PathBuf>,
     #[serde(default)]
@@ -75,6 +83,8 @@ struct RawPrivateSpace {
     agent_role: Option<String>,
     #[serde(default)]
     agent_permission: Option<String>,
+    #[serde(default)]
+    backfill: Option<bool>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -175,6 +185,10 @@ pub struct ChannelsSettings {
     pub language_key: String,
     pub private_space: Option<stroma_channels::PrivateSpace>,
     pub texts: BTreeMap<String, String>,
+    pub typing: bool,
+    pub typing_max_secs: u64,
+    pub read_receipts: bool,
+    pub private_mirror: bool,
     /// The vault's key (else the capabilities' one, a key derived from it).
     pub secrets_key: Option<Secret>,
     pub accounts: Vec<AccountSettings>,
@@ -307,6 +321,7 @@ impl RawChannels {
             parent_name: p.parent_name,
             agent_role: p.agent_role.unwrap_or_else(|| "agent".into()),
             agent_permission: p.agent_permission.unwrap_or_else(|| "contribute".into()),
+            backfill: p.backfill.unwrap_or(true),
         });
         if private_space.is_some()
             && self.private_kind.is_none()
@@ -337,6 +352,10 @@ impl RawChannels {
             language_key: self.language_key.unwrap_or_else(|| "language".into()),
             private_space,
             texts: self.texts,
+            typing: self.typing.unwrap_or(true),
+            typing_max_secs: self.typing_max_secs.unwrap_or(120).clamp(1, 3600),
+            read_receipts: self.read_receipts.unwrap_or(true),
+            private_mirror: self.private_mirror.unwrap_or(true),
             secrets_key: secret_of(
                 env,
                 "STROMA_CHANNELS_KEY",

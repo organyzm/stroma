@@ -68,6 +68,10 @@ pub struct Caps {
     /// Without `edit`, how long a message from Matrix waits for its edits before it goes (milliseconds):
     /// only its last state is sent.
     pub coalesce_ms: u64,
+    /// The account can show it is writing (Signal: a typing message; Discord: trigger typing).
+    pub typing: bool,
+    /// The account can tell an author her message was read (Signal: a read receipt; Discord: none).
+    pub read_receipts: bool,
 }
 
 impl Default for Caps {
@@ -87,6 +91,8 @@ impl Default for Caps {
             markdown: Markdown::Commonmark,
             rate: 1,
             coalesce_ms: 4000,
+            typing: false,
+            read_receipts: false,
         }
     }
 }

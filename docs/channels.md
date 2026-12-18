@@ -51,6 +51,17 @@ her space of `[channels] private_kind`). Then a **welcome** in private: `welcome
 directly with <Agent>…") or `welcome_no_agent` (where her messages go, how to let the agent in), both saying how to
 connect a group (`!connect`).
 
+**People linked before** (`[channels.private_space] backfill`, default true): when the connector starts, each person
+linked on an account whose `private_kind` she has never owned (an archived one counts: never a second) gets her own
+space of the channel, made as at a linking (by her, without a device's proof: a device-only grant of its agent waits for
+her device as any other), then a word in private: `space_ready` (the agent is there) or `space_ready_no_agent`.
+
+**Her own space and her private conversation stay whole** (`[channels] private_mirror`, default true): what she writes
+from an application in her own space of a channel (an account's own `private_kind`, not the shared `[channels]
+private_kind`) goes back to her private conversation with that channel, prefixed (`from_app`: "You (app): …",
+"Vous (appli) : …"); never what the connector wrote there itself (her messages from outside), never an edit, never the
+agent's answers (they come back as answers, below).
+
 ## Connecting a place
 
 Two ways in, one action, `channel.link {node, channel, place}` (the right to **manage** the space; never a space of an
@@ -108,6 +119,13 @@ the agent's name: a direct message is never edited). With `edit`, the
 agent's answer and its edits (`m.replace`) become one message edited in place; without, only its last state goes, after
 `coalesce_ms`.
 
+**Presence** (where the sheet says the service has it): each message the connector takes in (copied into a space, or
+from a private conversation) gets a **read receipt** (`read_receipts`, `[channels] read_receipts`, default true); a
+message that calls the agent shows **"writing…"** in its place or private conversation (`typing`, `[channels] typing`,
+default true), said again every 8 seconds while the agent works, stopped when its answer goes back out (in private: once
+the answer is sent), and after `[channels] typing_max_secs` (120) whatever happens. A message the connector ignores (a
+place nobody linked, a person refused) gets neither; a guest's call of the agent no "writing…" (the agent is not called).
+
 ## Commands
 
 One logic, written as slash commands or words (`commands`): `link`/`lier`, `unlink`/`délier` (in private, with or
@@ -139,6 +157,8 @@ the same holes: `{link}`, `{connect}`, `{name}` (the account's name), `{app}` (`
 | `join_approval` | entries wait for an administrator | no | yes |
 | `max_len`, `markdown`, `rate` | longest text, dialect, messages per second | 2000, commonmark, 5 | 2000, plain, 1 |
 | `coalesce_ms` | without edits: how long a message waits for its edits | — | 4000 |
+| `typing` | the account shows it is writing | yes (trigger typing, fades by itself) | yes (`sendTyping`, stopped) |
+| `read_receipts` | the account tells an author her message was read | no | yes (`sendReceipt`, read) |
 
 ## Writing an adapter
 
@@ -170,12 +190,17 @@ link_private_only = false           # true: linking answered in a private conver
 app_name = "Matrix"                 # {app} of the sentences: "your Acme account"
 # language_account_data = "com.acme.preferences"   # once linked, the person's language, read in her account data
 # language_key = "language"                          # its field
+typing = true                       # "writing…" while the agent answers (where the service has it)
+typing_max_secs = 120               # at most, whatever happens
+read_receipts = true                # a read receipt for each message taken in (where the service has them)
+private_mirror = true               # what a person writes in her own space of a channel from an app: back in private
 
 # [channels.private_space]          # at a linking, the person's own space of the account's private_kind
 # parent_kind = "account"           # under her own node of this kind (made at the top when she has none); none: at the top
 # parent_name = { fr = "Mon compte", en = "My account" }
 # agent_role = "agent"              # the node's agent let in with this role where the parent's is present
 # agent_permission = "contribute"   # what says the agent is present
+# backfill = true                   # at start, people linked before get their own space of the channel (never a second)
 
 # [channels.texts]                  # sentences replaced: <sentence>.<fr|en>
 # "welcome_no_agent.en" = "Done. Your messages here go to {space}."

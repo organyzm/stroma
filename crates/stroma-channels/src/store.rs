@@ -1065,6 +1065,19 @@ impl crate::ports::GraphQueries for PgGraphQueries {
         rows.into_iter().map(|(k,)| key(k)).collect()
     }
 
+    async fn ever_owned_of_kind(&self, user: &UserId, kind: &str) -> Result<bool, StoreError> {
+        let r: Option<(i32,)> = sqlx::query_as(
+            "SELECT 1 FROM role_grants g JOIN nodes n ON n.key = g.node
+              WHERE g.subject = $1 AND g.role = 'owner' AND n.kind = $2 LIMIT 1",
+        )
+        .bind(user.as_str())
+        .bind(kind)
+        .fetch_optional(self.store.pool())
+        .await
+        .map_err(db)?;
+        Ok(r.is_some())
+    }
+
     async fn visibility(&self, node: &NodeKey) -> Result<Option<String>, StoreError> {
         let r: Option<(String,)> =
             sqlx::query_as("SELECT visibility FROM node_visibility WHERE node = $1")

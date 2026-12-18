@@ -18,6 +18,10 @@ pub trait GraphQueries: Send + Sync + fmt::Debug {
     ) -> Result<Vec<NodeKey>, StoreError>;
     /// Nodes of a kind the person owns herself (her own space).
     async fn owned_of_kind(&self, user: &UserId, kind: &str) -> Result<Vec<NodeKey>, StoreError>;
+    /// Does the person own a node of that kind, archived ones included?
+    async fn ever_owned_of_kind(&self, user: &UserId, kind: &str) -> Result<bool, StoreError> {
+        Ok(!self.owned_of_kind(user, kind).await?.is_empty())
+    }
     /// The node's own visibility (`private`, `internal`, `public`), when set.
     async fn visibility(&self, node: &NodeKey) -> Result<Option<String>, StoreError>;
 }
