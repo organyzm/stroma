@@ -520,6 +520,8 @@ parent_kind = "account"
 parent_name = { fr = "Mon compte", en = "My account" }
 [texts]
 "welcome_no_agent.fr" = "Bienvenue dans {space}."
+"space_ready_no_agent.fr" = "Ton espace {space} est prêt."
+"from_app.en" = "Me (app): {body}"
 [[accounts]]
 id = "signal"
 adapter = "signal"
@@ -542,6 +544,15 @@ words = { "place.fr" = "groupe" }
             (Some("account"), "agent", "contribute")
         );
         assert_eq!(ps.parent_name["en"], "My account");
+        // Presence and the own space kept whole: on by default; people linked before get their space.
+        assert!(
+            s.typing
+                && s.read_receipts
+                && s.private_mirror
+                && s.typing_max_secs == 120
+                && ps.backfill
+        );
+        assert_eq!(s.texts.len(), 3);
         let accounts = s.accounts("https://stroma.acme.example").unwrap();
         assert_eq!(accounts[0].private_kind.as_deref(), Some("signal"));
         assert_eq!(accounts[0].words["place.fr"], "groupe");

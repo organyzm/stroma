@@ -240,7 +240,7 @@ impl Say {
         }
     }
 
-    pub const ALL: [Say; 23] = [
+    pub const ALL: [Say; 26] = [
         Say::Hello,
         Say::LinkFirst,
         Say::LinkHere,
@@ -264,6 +264,9 @@ impl Say {
         Say::PrivateOnly,
         Say::Welcome,
         Say::WelcomeNoAgent,
+        Say::SpaceReady,
+        Say::SpaceReadyNoAgent,
+        Say::FromApp,
     ];
 }
 
