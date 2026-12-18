@@ -37,6 +37,12 @@ pub trait Adapter: Send + Sync + fmt::Debug {
     /// The name shown to people (`[[channels.accounts]] name`).
     fn label(&self) -> &str;
     fn caps(&self) -> Caps;
+    /// A word of the connector's sentences for this service: `identity` (what a person links: "Signal
+    /// number"), `place` ("group"); `None`: the trunk's own (`[[channels.accounts]] words` win).
+    fn word(&self, what: &str, lang: crate::commands::Lang) -> Option<&'static str> {
+        let _ = (what, lang);
+        None
+    }
 
     /// Runs the transport until the end: events go to `events`. Reconnects by itself.
     async fn run(&self, events: Events);

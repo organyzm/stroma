@@ -119,6 +119,8 @@ stale_after_secs = 30
 [channels]
 agent = "@eve:${STROMA_BENCH_DOMAIN}"
 private_kind = "myspace"
+# linking answered in a private conversation only (K10)
+link_private_only = true
 
 [[channels.accounts]]
 id = "fake"

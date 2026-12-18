@@ -596,6 +596,12 @@ fn build_channels(
         manager_roles: c.manager_roles.clone(),
         manage_permission: c.manage_permission.clone(),
         guest_role: c.guest_role.clone(),
+        link_private_only: c.link_private_only,
+        app_name: c.app_name.clone(),
+        language_account_data: c.language_account_data.clone(),
+        language_key: c.language_key.clone(),
+        private_space: c.private_space.clone(),
+        texts: c.texts.clone(),
     };
     let mas = match &config.mcp.mas {
         Some(m) => Some(stroma_channels::matrix::Mas::new(

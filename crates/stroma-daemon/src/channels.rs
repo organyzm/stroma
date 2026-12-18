@@ -2,6 +2,7 @@
 //! `[channels]`: the connector's accounts (a bot, a number: configuration, never an assumption of the
 //! code) and how the trunk behaves; built into `stroma_channels::Channels` by the daemon.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -44,10 +45,36 @@ pub(crate) struct RawChannels {
     manager_roles: Option<Vec<String>>,
     #[serde(default)]
     manage_permission: Option<String>,
+    #[serde(default)]
+    link_private_only: Option<bool>,
+    #[serde(default)]
+    app_name: Option<String>,
+    #[serde(default)]
+    language_account_data: Option<String>,
+    #[serde(default)]
+    language_key: Option<String>,
+    #[serde(default)]
+    private_space: Option<RawPrivateSpace>,
+    #[serde(default)]
+    texts: BTreeMap<String, String>,
     secrets_key: Option<Secret>,
     secrets_key_file: Option<PathBuf>,
     #[serde(default)]
     accounts: Vec<RawAccount>,
+}
+
+/// `[channels.private_space]`.
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawPrivateSpace {
+    #[serde(default)]
+    parent_kind: Option<String>,
+    #[serde(default)]
+    parent_name: BTreeMap<String, String>,
+    #[serde(default)]
+    agent_role: Option<String>,
+    #[serde(default)]
+    agent_permission: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -57,6 +84,12 @@ struct RawAccount {
     adapter: String,
     #[serde(default)]
     name: Option<String>,
+    /// The kind of a person's own space for this account (else `[channels] private_kind`).
+    #[serde(default)]
+    private_kind: Option<String>,
+    /// Words of the sentences (`identity.fr`, `place.en`…).
+    #[serde(default)]
+    words: BTreeMap<String, String>,
     // fake
     /// The service a fake account plays (default `fake`).
     platform: Option<String>,
@@ -115,6 +148,8 @@ pub struct AccountSettings {
     pub kind: AccountKind,
     pub hosts: Vec<String>,
     pub contact: Option<std::collections::BTreeMap<String, String>>,
+    pub private_kind: Option<String>,
+    pub words: BTreeMap<String, String>,
 }
 
 /// `[channels]`.
@@ -134,6 +169,12 @@ pub struct ChannelsSettings {
     pub guest_role: String,
     pub manager_roles: Vec<String>,
     pub manage_permission: String,
+    pub link_private_only: bool,
+    pub app_name: String,
+    pub language_account_data: Option<String>,
+    pub language_key: String,
+    pub private_space: Option<stroma_channels::PrivateSpace>,
+    pub texts: BTreeMap<String, String>,
     /// The vault's key (else the capabilities' one, a key derived from it).
     pub secrets_key: Option<Secret>,
     pub accounts: Vec<AccountSettings>,
@@ -231,6 +272,8 @@ impl RawChannels {
                 kind,
                 hosts: a.hosts,
                 contact: a.contact.filter(|c| !c.is_empty()),
+                private_kind: a.private_kind.filter(|k| !k.trim().is_empty()),
+                words: a.words,
             });
         }
         if let Some(a) = &self.agent {
@@ -240,6 +283,38 @@ impl RawChannels {
         let unlinked = self.unlinked.unwrap_or_else(|| "guest".into());
         if !matches!(unlinked.as_str(), "guest" | "refuse") {
             return Err(ConfigError("channels.unlinked: guest or refuse".into()));
+        }
+        for k in self.texts.keys() {
+            let known = k.rsplit_once('.').is_some_and(|(name, lang)| {
+                matches!(lang, "fr" | "en")
+                    && stroma_channels::commands::Say::ALL
+                        .iter()
+                        .any(|s| s.key() == name)
+            });
+            if !known {
+                return Err(ConfigError(format!(
+                    "channels.texts: {k:?} is not <sentence>.<fr|en> (sentences: {})",
+                    stroma_channels::commands::Say::ALL
+                        .iter()
+                        .map(|s| s.key())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )));
+            }
+        }
+        let private_space = self.private_space.map(|p| stroma_channels::PrivateSpace {
+            parent_kind: p.parent_kind.filter(|k| !k.trim().is_empty()),
+            parent_name: p.parent_name,
+            agent_role: p.agent_role.unwrap_or_else(|| "agent".into()),
+            agent_permission: p.agent_permission.unwrap_or_else(|| "contribute".into()),
+        });
+        if private_space.is_some()
+            && self.private_kind.is_none()
+            && accounts.iter().all(|a| a.private_kind.is_none())
+        {
+            return Err(ConfigError(
+                "channels.private_space needs a private_kind ([channels] or an account's)".into(),
+            ));
         }
         Ok(ChannelsSettings {
             enabled: self.enabled.unwrap_or(!accounts.is_empty()),
@@ -256,6 +331,12 @@ impl RawChannels {
             guest_role: self.guest_role.unwrap_or_else(|| "guest".into()),
             manager_roles: self.manager_roles.unwrap_or_else(|| vec!["owner".into()]),
             manage_permission: self.manage_permission.unwrap_or_else(|| "manage".into()),
+            link_private_only: self.link_private_only.unwrap_or(false),
+            app_name: self.app_name.unwrap_or_else(|| "Matrix".into()),
+            language_account_data: self.language_account_data.filter(|k| !k.trim().is_empty()),
+            language_key: self.language_key.unwrap_or_else(|| "language".into()),
+            private_space,
+            texts: self.texts,
             secrets_key: secret_of(
                 env,
                 "STROMA_CHANNELS_KEY",
@@ -293,6 +374,8 @@ impl ChannelsSettings {
                         fake: Some((f, token.expose().to_owned())),
                         hosts: a.hosts.clone(),
                         contact: contact_of(a),
+                        private_kind: a.private_kind.clone(),
+                        words: a.words.clone(),
                     }
                 }
                 AccountKind::Discord {
@@ -320,6 +403,8 @@ impl ChannelsSettings {
                     fake: None,
                     hosts: a.hosts.clone(),
                     contact: contact_of(a),
+                    private_kind: a.private_kind.clone(),
+                    words: a.words.clone(),
                 },
                 AccountKind::Signal { number, rpc } => Account {
                     id: a.id.clone(),
@@ -333,6 +418,8 @@ impl ChannelsSettings {
                     fake: None,
                     hosts: a.hosts.clone(),
                     contact: contact_of(a),
+                    private_kind: a.private_kind.clone(),
+                    words: a.words.clone(),
                 },
             });
         }
@@ -400,6 +487,55 @@ caps = { impersonate = true, edit = true }
         assert!(slash.resolve(&NoEnv).is_err());
         let none = RawChannels::default().resolve(&NoEnv).unwrap();
         assert!(!none.enabled);
+    }
+
+    #[test]
+    fn private_linking_own_spaces_and_sentences() {
+        let raw: RawChannels = toml::from_str(
+            r#"
+link_private_only = true
+app_name = "Acme"
+language_account_data = "me.acme.preferences"
+[private_space]
+parent_kind = "account"
+parent_name = { fr = "Mon compte", en = "My account" }
+[texts]
+"welcome_no_agent.fr" = "Bienvenue dans {space}."
+[[accounts]]
+id = "signal"
+adapter = "signal"
+number = "+33100000000"
+rpc = "signal-cli:7583"
+private_kind = "signal"
+words = { "place.fr" = "groupe" }
+"#,
+        )
+        .unwrap();
+        let s = raw.resolve(&NoEnv).unwrap();
+        assert!(s.link_private_only && s.app_name == "Acme" && s.language_key == "language");
+        let ps = s.private_space.as_ref().unwrap();
+        assert_eq!(
+            (
+                ps.parent_kind.as_deref(),
+                ps.agent_role.as_str(),
+                ps.agent_permission.as_str()
+            ),
+            (Some("account"), "agent", "contribute")
+        );
+        assert_eq!(ps.parent_name["en"], "My account");
+        let accounts = s.accounts("https://stroma.acme.example").unwrap();
+        assert_eq!(accounts[0].private_kind.as_deref(), Some("signal"));
+        assert_eq!(accounts[0].words["place.fr"], "groupe");
+        // An unknown sentence, and an own space without its kind, are refused.
+        let bad: RawChannels = toml::from_str("[texts]\n\"welcome.de\" = \"x\"\n").unwrap();
+        assert!(bad.resolve(&NoEnv).is_err());
+        let bad: RawChannels =
+            toml::from_str("[private_space]\nparent_kind = \"account\"\n").unwrap();
+        assert!(bad.resolve(&NoEnv).is_err());
+        let none = RawChannels::default().resolve(&NoEnv).unwrap();
+        assert!(
+            !none.link_private_only && none.private_space.is_none() && none.app_name == "Matrix"
+        );
     }
 
     #[test]

@@ -762,6 +762,16 @@ impl Adapter for DiscordAdapter {
     fn platform(&self) -> &str {
         "discord"
     }
+    fn word(&self, what: &str, lang: crate::commands::Lang) -> Option<&'static str> {
+        use crate::commands::Lang::*;
+        match (what, lang) {
+            ("identity", Fr) => Some("compte Discord"),
+            ("identity", En) => Some("Discord account"),
+            ("place", Fr) => Some("salon"),
+            ("place", En) => Some("channel"),
+            _ => None,
+        }
+    }
     fn label(&self) -> &str {
         &self.label
     }

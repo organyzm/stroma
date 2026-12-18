@@ -31,11 +31,67 @@ kinds:
   organization: {label: Org, room: space, hydrate: never, root: true, children: [team, vault], encrypted: false}
   team: {label: Team, room: space, hydrate: never, children: [team], encrypted: false}
   vault: {label: Vault, room: room, hydrate: never, children: [], encrypted: true}
+  home: {label: Home, room: space, hydrate: never, root: true, children: [chat], encrypted: false}
+  chat: {label: Chat, room: space, hydrate: never, children: [], encrypted: false}
 "#;
 
-/// Who is in each node's room (the model's job, set by the test).
+/// Who is in each node's room (the model's job, set by the test); `.1`: every node's own agent is present.
 #[derive(Debug, Default)]
-struct Rooms(Mutex<BTreeMap<NodeKey, BTreeSet<UserId>>>);
+struct Rooms(
+    Mutex<BTreeMap<NodeKey, BTreeSet<UserId>>>,
+    std::sync::atomic::AtomicBool,
+);
+
+/// A person's own nodes of a kind, read from the graph in memory (one person per test).
+#[derive(Debug, Clone)]
+struct KindQueries(MemStore);
+
+#[async_trait]
+impl stroma_channels::ports::GraphQueries for KindQueries {
+    async fn nodes_with_role(
+        &self,
+        _user: &UserId,
+        _roles: &[String],
+    ) -> Result<Vec<NodeKey>, stroma_graph::ports::store::StoreError> {
+        Ok(Vec::new())
+    }
+    async fn owned_of_kind(
+        &self,
+        _user: &UserId,
+        kind: &str,
+    ) -> Result<Vec<NodeKey>, stroma_graph::ports::store::StoreError> {
+        Ok(of_kind(&self.0, kind).await)
+    }
+    async fn visibility(
+        &self,
+        _node: &NodeKey,
+    ) -> Result<Option<String>, stroma_graph::ports::store::StoreError> {
+        Ok(None)
+    }
+}
+
+/// Every live node of a kind in the graph.
+async fn of_kind(g: &MemStore, kind: &str) -> Vec<NodeKey> {
+    use stroma_graph::ports::store::GraphStore;
+    let mut tx = g.begin().await.unwrap();
+    let mut all = Vec::new();
+    for r in tx.roots().await.unwrap() {
+        all.push(r.key.clone());
+        all.extend(tx.descendants(&r.key).await.unwrap());
+    }
+    let mut out = Vec::new();
+    for k in all {
+        if let Some(n) = tx.node(&k).await.unwrap()
+            && n.kind.as_str() == kind
+            && !n.archived
+            && !out.contains(&k)
+        {
+            out.push(k);
+        }
+    }
+    let _ = tx.rollback().await;
+    out
+}
 
 #[async_trait]
 impl Access for Rooms {
@@ -64,12 +120,14 @@ impl Access for Rooms {
         _permission: &str,
         node: &NodeKey,
     ) -> Result<Explanation, AccessError> {
+        let agent = format!("@glia-{}:agents.example", node.as_str());
         let allowed = self
             .0
             .lock()
             .unwrap()
             .get(node)
-            .is_some_and(|m| m.contains(user));
+            .is_some_and(|m| m.contains(user))
+            || (self.1.load(std::sync::atomic::Ordering::SeqCst) && user.as_str() == agent);
         Ok(Explanation {
             allowed,
             reason: String::new(),
@@ -84,6 +142,7 @@ struct World {
     store: MemChannelStore,
     fake: Arc<FakeAdapter>,
     rooms: Arc<Rooms>,
+    graph: MemStore,
 }
 
 fn alice() -> UserId {
@@ -96,6 +155,11 @@ fn bob() -> UserId {
 }
 
 fn world(caps: Caps) -> World {
+    world_with(caps, "http://127.0.0.1:9", |_, _| {})
+}
+
+/// A world whose configuration and account the test changes, with a homeserver at `hs`.
+fn world_with(caps: Caps, hs: &str, f: impl FnOnce(&mut ChannelsConfig, &mut Account)) -> World {
     let graph = MemStore::new();
     let kinds = Arc::new(StaticKinds::from_yaml(KINDS).unwrap());
     let store = MemChannelStore::default();
@@ -125,30 +189,42 @@ fn world(caps: Caps) -> World {
         manager_roles: vec!["owner".into()],
         manage_permission: "manage".into(),
         guest_role: "guest".into(),
+        link_private_only: false,
+        app_name: "Acme".into(),
+        language_account_data: None,
+        language_key: "language".into(),
+        private_space: None,
+        texts: Default::default(),
     };
+    let mut cfg = cfg;
+    let mut account = Account {
+        id: "fake".into(),
+        adapter: fake.clone(),
+        fake: Some((fake.clone(), "tok".into())),
+        hosts: vec!["OP-HOST".into()],
+        contact: None,
+        private_kind: None,
+        words: Default::default(),
+    };
+    f(&mut cfg, &mut account);
+    let _ = NoQueries;
     let ch = Arc::new(Channels::new(
         cfg,
-        vec![Account {
-            id: "fake".into(),
-            adapter: fake.clone(),
-            fake: Some((fake.clone(), "tok".into())),
-            hosts: vec!["OP-HOST".into()],
-            contact: None,
-        }],
+        vec![account],
         Arc::new(store.clone()),
         Arc::new(graph.clone()),
         kinds.clone(),
         rooms.clone(),
-        Arc::new(NoQueries),
-        // Nobody listens there: writing into Matrix fails at once (not under test here).
-        Hs::new("http://127.0.0.1:9", "as").unwrap(),
+        Arc::new(KindQueries(graph.clone())),
+        // By default nobody listens there: writing into Matrix fails at once (not under test here).
+        Hs::new(hs, "as").unwrap(),
         None,
         Arc::new(Sealer::from_hex(&"cd".repeat(32)).unwrap()),
     ));
     let catalog = Catalog::builtin().unwrap();
     stroma_channels::register(&catalog).unwrap();
     let p = Arc::new(
-        Pipeline::builder(catalog, Arc::new(graph), kinds)
+        Pipeline::builder(catalog, Arc::new(graph.clone()), kinds)
             .authorizer(Arc::new(PermitAll))
             .executor(
                 ExecutorRef(stroma_channels::EXECUTOR.into()),
@@ -164,6 +240,7 @@ fn world(caps: Caps) -> World {
         store,
         fake,
         rooms,
+        graph,
     }
 }
 
@@ -698,4 +775,295 @@ async fn the_agent_of_a_node_is_named_by_the_configuration() {
         ),
         "https://app.example/link/t"
     );
+}
+
+fn msg(place: Option<&str>, id: &str, who: &ExtUser, text: &str) -> Inbound {
+    Inbound::Message {
+        place: place.map(str::to_owned),
+        id: id.into(),
+        author: who.clone(),
+        text: text.into(),
+        mentions: vec![],
+        reply_to: None,
+        attachments: vec![],
+    }
+}
+
+fn texts(ops: &[Value], op: &str) -> Vec<String> {
+    ops.iter()
+        .filter(|o| o["op"] == op)
+        .map(|o| o["text"].as_str().unwrap_or_default().to_owned())
+        .collect()
+}
+
+#[tokio::test]
+async fn linking_in_a_place_of_several_people_is_refused_with_a_word_in_private() {
+    let w = world_with(Caps::default(), "http://127.0.0.1:9", |c, a| {
+        c.link_private_only = true;
+        c.language = Lang::Fr;
+        a.words.insert("identity.fr".into(), "numéro Signal".into());
+        a.words.insert("identity.en".into(), "Signal number".into());
+    });
+    let anna = ExtUser {
+        id: "u-anna".into(),
+        name: "Anna".into(),
+        avatar: None,
+    };
+    // In a group: never a link, a word to write in private instead, in the command's language.
+    for (i, (t, expect)) in [
+        ("!lier", "ça te dit qu'on fasse ça en privé plutôt ? Envoie-moi `!lier` dans une conversation privée pour que je connecte ton numéro Signal à ton compte Acme."),
+        ("!link", "shall we do this in private instead? Send me `!link` in a private conversation so I can connect your Signal number to your Acme account."),
+        ("lier", "en privé plutôt"),
+        ("Link", "in private instead"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let since = w.fake.ops(0).len();
+        connector::inbound(&w.ch, "fake", msg(Some("g1"), &format!("g{i}"), &anna, t))
+            .await
+            .unwrap();
+        let ops = w.fake.ops(0)[since..].to_vec();
+        let said = texts(&ops, "send");
+        assert!(said.len() == 1 && said[0].contains(expect), "{t}: {ops:?}");
+        assert!(ops.iter().all(|o| o["place"] == "g1" && o["op"] == "send"), "{t}: {ops:?}");
+        assert!(!format!("{ops:?}").contains("cht_"), "{t}: no link in a group");
+    }
+    // A sentence that only holds the word is a message, not a command.
+    let since = w.fake.ops(0).len();
+    connector::inbound(
+        &w.ch,
+        "fake",
+        msg(Some("g1"), "g9", &anna, "tu peux lier ça ?"),
+    )
+    .await
+    .unwrap();
+    assert!(texts(&w.fake.ops(0)[since..], "send").is_empty());
+    // In private: the four ways, each a one-time link, in the command's language.
+    for (i, (t, expect)) in [
+        ("lier", "Ouvrez ce lien"),
+        ("!lier", "Ouvrez ce lien"),
+        ("link", "Open this link"),
+        ("!link", "Open this link"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let since = w.fake.ops(0).len();
+        connector::inbound(&w.ch, "fake", msg(None, &format!("d{i}"), &anna, t))
+            .await
+            .unwrap();
+        let dm = texts(&w.fake.ops(0)[since..], "direct");
+        assert!(
+            dm.len() == 1
+                && dm[0].contains(expect)
+                && dm[0].contains("/_stroma/channels/link/cht_"),
+            "{t}: {dm:?}"
+        );
+    }
+    // Not linked, writing something else in private: the language of her last command (English).
+    let since = w.fake.ops(0).len();
+    connector::inbound(&w.ch, "fake", msg(None, "d9", &anna, "hello"))
+        .await
+        .unwrap();
+    let dm = texts(&w.fake.ops(0)[since..], "direct");
+    assert!(
+        dm.len() == 1 && dm[0].contains("Link your account first"),
+        "{dm:?}"
+    );
+}
+
+#[tokio::test]
+async fn without_the_option_a_link_still_comes_in_private_from_a_place() {
+    let w = world(Caps::default());
+    let anna = ExtUser {
+        id: "u-anna".into(),
+        name: "Anna".into(),
+        avatar: None,
+    };
+    connector::inbound(&w.ch, "fake", msg(Some("g1"), "m1", &anna, "!link"))
+        .await
+        .unwrap();
+    let dm = texts(&w.fake.ops(0), "direct");
+    assert!(dm.len() == 1 && dm[0].contains("cht_"), "{dm:?}");
+}
+
+/// The own spaces of the channel and their parents.
+async fn own(w: &World) -> (usize, usize) {
+    (
+        of_kind(&w.graph, "home").await.len(),
+        of_kind(&w.graph, "chat").await.len(),
+    )
+}
+
+fn own_space_world(hs: &str) -> World {
+    world_with(Caps::default(), hs, |c, a| {
+        c.language = Lang::Fr;
+        c.app_name = "Acme".into();
+        c.agent_name = "glia".into();
+        c.private_space = Some(stroma_channels::PrivateSpace {
+            parent_kind: Some("home".into()),
+            parent_name: [
+                ("fr".to_owned(), "Mon compte".to_owned()),
+                ("en".to_owned(), "My account".to_owned()),
+            ]
+            .into_iter()
+            .collect(),
+            agent_role: "agent".into(),
+            agent_permission: "contribute".into(),
+        });
+        a.private_kind = Some("chat".into());
+        a.words.insert("identity.fr".into(), "numéro Signal".into());
+        a.words.insert("place.fr".into(), "groupe".into());
+    })
+}
+
+async fn bind(w: &World, ext: &str) {
+    let pid = pending(w, &bob(), ext).await;
+    call(
+        w,
+        &bob(),
+        "identity.bind",
+        json!({ "channel": "fake", "external_id": ext, "pending": pid }),
+    )
+    .await
+    .unwrap();
+    settle().await;
+}
+
+#[tokio::test]
+async fn the_own_space_of_a_channel_is_made_once_at_the_linking_with_its_welcome() {
+    let w = own_space_world("http://127.0.0.1:9");
+    assert_eq!(own(&w).await, (0, 0));
+    // The agent is absent: the welcome says where her messages go.
+    bind(&w, "u-bob").await;
+    assert_eq!(own(&w).await, (1, 1), "a parent and its space");
+    let home = of_kind(&w.graph, "home").await.remove(0);
+    let chat = of_kind(&w.graph, "chat").await.remove(0);
+    assert_eq!(w.ch.node(&home).await.unwrap().name, "Mon compte");
+    let n = w.ch.node(&chat).await.unwrap();
+    assert_eq!(
+        (n.name.as_str(), n.parents.clone()),
+        ("Fake", vec![home.clone()])
+    );
+    let dm = texts(&w.fake.ops(0), "direct");
+    let last = dm.last().unwrap();
+    assert!(
+        last.starts_with("C'est fait, ton numéro Signal est relié à ton compte Acme. Tes messages ici arrivent dans ton espace « Fake »."),
+        "{last}"
+    );
+    assert!(
+        last.contains(
+            "Pour relier un groupe Fake à un espace, ajoute-moi au groupe et écris `!relier`."
+        ),
+        "{last}"
+    );
+    // Unlinked then linked again: the same space, never a second; the agent now present.
+    call(&w, &bob(), "identity.unbind", json!({ "channel": "fake" }))
+        .await
+        .unwrap();
+    w.rooms.1.store(true, std::sync::atomic::Ordering::SeqCst);
+    bind(&w, "u-bob").await;
+    assert_eq!(own(&w).await, (1, 1), "reused");
+    let dm = texts(&w.fake.ops(0), "direct");
+    let last = dm.last().unwrap();
+    assert!(
+        last.starts_with("C'est fait, ton numéro Signal est relié à ton compte Acme. Ici, tu parles directement avec Glia : pose-lui des questions"),
+        "{last}"
+    );
+    // Her private conversation now goes to that space (its own kind for this account).
+    assert_eq!(
+        w.ch.private_kind_of(w.ch.account("fake").unwrap()),
+        Some("chat")
+    );
+    assert!(w.ch.is_private_kind("chat") && !w.ch.is_private_kind("home"));
+}
+
+#[tokio::test]
+async fn a_sentence_is_replaced_by_the_configuration() {
+    let w = world_with(Caps::default(), "http://127.0.0.1:9", |c, _| {
+        c.link_private_only = true;
+        c.texts.insert(
+            "private_only.en".into(),
+            "Privately, please: {link}.".into(),
+        );
+    });
+    let anna = ExtUser {
+        id: "u-anna".into(),
+        name: "Anna".into(),
+        avatar: None,
+    };
+    connector::inbound(&w.ch, "fake", msg(Some("g1"), "m1", &anna, "!link"))
+        .await
+        .unwrap();
+    assert_eq!(
+        texts(&w.fake.ops(0), "send"),
+        vec!["Privately, please: `!link`.".to_owned()]
+    );
+}
+
+/// A homeserver that answers every request with `body` (the person's account data).
+async fn homeserver(body: &'static str) -> String {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = l.local_addr().unwrap();
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut s, _)) = l.accept().await else {
+                return;
+            };
+            tokio::spawn(async move {
+                let mut buf = vec![0u8; 8192];
+                let _ = s.read(&mut buf).await;
+                let r = format!(
+                    "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = s.write_all(r.as_bytes()).await;
+            });
+        }
+    });
+    format!("http://{addr}")
+}
+
+#[tokio::test]
+async fn once_linked_the_connector_speaks_the_person_s_own_language() {
+    let hs = homeserver(r#"{"language": "en", "event_id": "$e"}"#).await;
+    let w = world_with(Caps::default(), &hs, |c, a| {
+        c.language = Lang::Fr;
+        c.language_account_data = Some("me.acme.preferences".into());
+        c.private_space = Some(stroma_channels::PrivateSpace {
+            parent_kind: None,
+            parent_name: Default::default(),
+            agent_role: "agent".into(),
+            agent_permission: "contribute".into(),
+        });
+        a.private_kind = Some("home".into());
+    });
+    let anna = ExtUser {
+        id: "u-anna".into(),
+        name: "Anna".into(),
+        avatar: None,
+    };
+    // Not linked: the language of the command.
+    connector::inbound(&w.ch, "fake", msg(None, "m1", &anna, "lier"))
+        .await
+        .unwrap();
+    assert!(texts(&w.fake.ops(0), "direct")[0].contains("Ouvrez ce lien"));
+    // Linked: her own language (English), whatever the command's; the welcome too.
+    bind(&w, "u-anna").await;
+    let dm = texts(&w.fake.ops(0), "direct");
+    assert!(
+        dm.last()
+            .unwrap()
+            .starts_with("Done, your Fake account is linked"),
+        "{dm:?}"
+    );
+    assert_eq!(own(&w).await.0, 1, "made at the top, its parent none");
+    let since = w.fake.ops(0).len();
+    connector::inbound(&w.ch, "fake", msg(None, "m2", &anna, "!lier"))
+        .await
+        .unwrap();
+    let dm = texts(&w.fake.ops(0)[since..], "direct");
+    assert!(dm.len() == 1 && dm[0].contains("already linked"), "{dm:?}");
 }

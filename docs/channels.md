@@ -34,6 +34,23 @@ A guest who calls the agent gets "link your account" from the connector; the age
 identity holds for every account of the same service (a person linked through one Discord bot is linked for all).
 Outside accounts are known by a stable ID: Discord's user ID, Signal's ACI (never the phone number).
 
+**Private only** (`[channels] link_private_only = true`): the command to link written in a place of several people (a
+Signal group, a Discord channel; with the prefix, or the word alone) sends no link: the connector answers there that it
+happens in private (`private_only`: "Mmmh, shall we do this in private instead? Send me `!link` in a private
+conversation so I can connect your Signal number to your Acme account.").
+
+**Her own space of the channel** (`[channels.private_space]`): once `identity.bind` is done, the connector makes the
+person's own space of that account's `private_kind` when she has none (a linking again reuses it, never a second),
+named after the channel, **by her** (she owns it, the model decides as for any `space.create`): under her own node of
+`parent_kind` (made too, at the top, named `parent_name` in her language, when she has none), its agent let in (role
+`agent_role`) when the parent's agent is present there (`agent_permission`), as an application gives the agent to every
+space it makes. These calls carry the proof of the device the linking was confirmed from (as a capability's sub-calls
+do); without one (a held linking decided later), a device-only grant waits for her device as any other. A person linked
+before her account had a kind of its own: `link` again makes the space (and her private conversation goes meanwhile to
+her space of `[channels] private_kind`). Then a **welcome** in private: `welcome` (the agent is there: "Here you talk
+directly with <Agent>…") or `welcome_no_agent` (where her messages go, how to let the agent in), both saying how to
+connect a group (`!connect`).
+
 ## Connecting a place
 
 Two ways in, one action, `channel.link {node, channel, place}` (the right to **manage** the space; never a space of an
@@ -93,9 +110,19 @@ agent's answer and its edits (`m.replace`) become one message edited in place; w
 
 ## Commands
 
-One logic, written as slash commands or words (`commands`): `link`/`lier`, `unlink`/`délier` (in private), `connect`/`relier`,
-`disconnect`/`délier le salon` (in a place, with the prefix `!`), `org`, `help`/`aide`. The answer speaks the language of
-the word used.
+One logic, written as slash commands or words (`commands`): `link`/`lier`, `unlink`/`délier` (in private, with or
+without the prefix: `lier`, `!lier`, `link`, `!link`), `connect`/`relier`, `disconnect`/`délier le salon` (in a place,
+with the prefix `!`), `org`, `help`/`aide`. The answer speaks the language of the word used; once the person is
+linked, **her own language** when an application keeps it in her account data (`[channels] language_account_data`, its
+field `language_key`, read with her session: `fr`, `en`, `fr-FR`…; anything else: the word's); a person not linked
+writing something else in private: the language of her last command, else `[channels] language`.
+
+Every sentence of the connector may be replaced by the configuration (`[channels.texts]`, `<sentence>.<fr|en>`, the
+names of `commands::Say::key`: `hello`, `link_first`, `link_here`, `private_only`, `welcome`, `welcome_no_agent`…), with
+the same holes: `{link}`, `{connect}`, `{name}` (the account's name), `{app}` (`[channels] app_name`), `{identity}`
+(what a person links: "Signal number", "Discord account", else "<name> account"), `{place}` ("group", "channel", else
+"place"), `{agent_label}`, `{space}`, `{user}`… An account's words (`identity`, `place`) are the adapter's unless
+`[[channels.accounts]] words` says otherwise.
 
 ## The sheet of capabilities
 
@@ -139,6 +166,19 @@ connect_page = "https://app.acme.example/connect/{token}"
 done_page = "https://app.acme.example/channels/done"      # where a sign-in ends: ?outcome=done|held|expired|failed
                                                           # &channel=..&call=..(held)&reason=..(failed)
 secrets_key_file = "/run/secrets/channels_key"             # 64 hex; default: a key derived from [capabilities] secrets_key
+link_private_only = false           # true: linking answered in a private conversation only (in a group: a word)
+app_name = "Matrix"                 # {app} of the sentences: "your Acme account"
+# language_account_data = "com.acme.preferences"   # once linked, the person's language, read in her account data
+# language_key = "language"                          # its field
+
+# [channels.private_space]          # at a linking, the person's own space of the account's private_kind
+# parent_kind = "account"           # under her own node of this kind (made at the top when she has none); none: at the top
+# parent_name = { fr = "Mon compte", en = "My account" }
+# agent_role = "agent"              # the node's agent let in with this role where the parent's is present
+# agent_permission = "contribute"   # what says the agent is present
+
+# [channels.texts]                  # sentences replaced: <sentence>.<fr|en>
+# "welcome_no_agent.en" = "Done. Your messages here go to {space}."
 
 [[channels.accounts]]               # as many as needed: each is a "channel"
 id = "discord"
@@ -160,6 +200,8 @@ id = "signal"
 adapter = "signal"
 number = "+33100000000"
 rpc = "signal-cli:7583"             # signal-cli -a <number> daemon --tcp 0.0.0.0:7583, its own container
+# private_kind = "signal"           # any account: the kind of a person's own space for it (else [channels] private_kind)
+# words = { "place.fr" = "groupe" } # any account: words of the sentences (identity, place), else the adapter's
 ```
 
 The sign-in uses `[mcp.mas]`: MAS's static client needs the redirect URI `<public_url>/_stroma/channels/mas/callback`;

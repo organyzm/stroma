@@ -468,6 +468,16 @@ impl Adapter for SignalAdapter {
     fn platform(&self) -> &str {
         "signal"
     }
+    fn word(&self, what: &str, lang: crate::commands::Lang) -> Option<&'static str> {
+        use crate::commands::Lang::*;
+        match (what, lang) {
+            ("identity", Fr) => Some("numéro Signal"),
+            ("identity", En) => Some("Signal number"),
+            ("place", Fr) => Some("groupe"),
+            ("place", En) => Some("group"),
+            _ => None,
+        }
+    }
     fn label(&self) -> &str {
         &self.label
     }

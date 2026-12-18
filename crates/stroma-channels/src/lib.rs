@@ -124,6 +124,33 @@ pub struct ChannelsConfig {
     pub manage_permission: String,
     /// The role an unlinked person of a linked place gets (`guest`, decision 4b).
     pub guest_role: String,
+    /// A command to link one's account is only answered in a private conversation: written in a place
+    /// of several people, the person is asked to write in private and no link is sent.
+    pub link_private_only: bool,
+    /// The application's name in the connector's sentences (`{app}`: "your … account").
+    pub app_name: String,
+    /// The account data (Matrix) where an application keeps a person's language (`[channels]
+    /// language_account_data`, its field `language_key`): once she is linked, the connector speaks it.
+    pub language_account_data: Option<String>,
+    pub language_key: String,
+    /// The person's own space of a channel made at her linking (`[channels.private_space]`).
+    pub private_space: Option<PrivateSpace>,
+    /// Sentences of the connector replaced (`<name>.<language>`, the names of [`commands::Say::key`]).
+    pub texts: BTreeMap<String, String>,
+}
+
+/// `[channels.private_space]`: when a person links her account, her own space of that channel (its
+/// `private_kind`) is made if she has none, named after the channel, by her (she owns it), under her own
+/// node of `parent_kind` (made too, as a root, when she has none); the node's agent is let in as the
+/// application lets it in elsewhere (role `agent_role`), when it is present in the parent.
+#[derive(Debug, Clone)]
+pub struct PrivateSpace {
+    pub parent_kind: Option<String>,
+    /// The parent's name by language (`fr`, `en`), when it is made.
+    pub parent_name: BTreeMap<String, String>,
+    pub agent_role: String,
+    /// The permission that says the agent is present in a space.
+    pub agent_permission: String,
 }
 
 /// One account of a channel.
@@ -139,6 +166,11 @@ pub struct Account {
     /// How people reach the account in private, said by the operator (`[[channels.accounts]] contact`);
     /// else the adapter's own ([`Adapter::contact`]).
     pub contact: Option<serde_json::Value>,
+    /// The kind of a person's own space for this account (her private conversation goes there), else
+    /// `[channels] private_kind`.
+    pub private_kind: Option<String>,
+    /// Words of the account's sentences (`identity.fr`, `place.en`…), else the adapter's.
+    pub words: BTreeMap<String, String>,
 }
 
 /// The trunk: the accounts, the stores, the way into Matrix, and the write path (set once built).
@@ -168,6 +200,9 @@ pub struct Channels {
     pub(crate) admitted: Mutex<std::collections::HashSet<String>>,
     /// Events the connector wrote itself (never sent back outside), the most recent ones.
     pub(crate) own: Mutex<std::collections::VecDeque<String>>,
+    /// The language of the last command of each outside account (platform, id): the connector answers
+    /// in it until it knows the person's own.
+    pub(crate) langs: Mutex<BTreeMap<(String, String), Lang>>,
 }
 
 impl Channels {
@@ -202,7 +237,25 @@ impl Channels {
             private_last: Mutex::new(BTreeMap::new()),
             admitted: Mutex::new(std::collections::HashSet::new()),
             own: Mutex::new(std::collections::VecDeque::new()),
+            langs: Mutex::new(BTreeMap::new()),
         }
+    }
+
+    /// The kind of a person's own space for an account (`[[channels.accounts]] private_kind`, else
+    /// `[channels] private_kind`).
+    pub fn private_kind_of<'a>(&'a self, acc: &'a Account) -> Option<&'a str> {
+        acc.private_kind
+            .as_deref()
+            .or(self.cfg.private_kind.as_deref())
+    }
+
+    /// Is this kind a person's own space for some account?
+    pub fn is_private_kind(&self, kind: &str) -> bool {
+        self.cfg.private_kind.as_deref() == Some(kind)
+            || self
+                .accounts
+                .values()
+                .any(|a| a.private_kind.as_deref() == Some(kind))
     }
 
     /// The write path, once built (the executor is part of it: set afterwards).

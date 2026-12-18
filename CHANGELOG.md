@@ -5,6 +5,15 @@ may change formats, always with a migration and a note here.
 
 ## Unreleased
 
+- **Channels for a person's own use** (oz-mon-compte, Organyzm's My account): `[channels] link_private_only` (linking
+  in a group answered by a word to write in private, no link sent; `!lier`, `lier`, `!link`, `link` all link in
+  private); the connector speaks the person's own language once she is linked (`language_account_data`,
+  `language_key`), else her command's; `[[channels.accounts]] private_kind` (each account its own kind of a person's
+  own space) and `words`; `[channels.private_space]`: at a linking, her own space of the channel made by her under her
+  own node of `parent_kind` (made too when she has none), its agent let in where the parent's is, reused when she
+  links again, then a welcome (`welcome` / `welcome_no_agent`); `[channels.texts]` replaces any sentence;
+  `app_name`. `Adapter::word` (Signal: "Signal number", "group"; Discord: "Discord account", "channel"). No migration.
+  Tests `stroma-channels` (`tests/trunk.rs`, `commands.rs`), `stroma-daemon` `channels.rs`.
 - **What an agent may ask for a person, on a space, and the deployment's documents, over MCP** (oz-stroma-29,
   Organyzm's Glia with every action of the app): `tools/list` takes `on_behalf_of` and `node` (params or `_meta`
   `stroma/…`) and lists the actions she may ask there (the model's permission on each space the action names, any

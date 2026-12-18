@@ -13,6 +13,25 @@ pub enum Lang {
 }
 
 impl Lang {
+    /// A language named by a person's settings (`fr`, `fr-FR`, `en`…): `None` for anything else
+    /// (`auto`, empty).
+    pub fn named(s: &str) -> Option<Self> {
+        let s = s.trim().to_ascii_lowercase();
+        let base = s.split(['-', '_']).next().unwrap_or_default();
+        match base {
+            "fr" => Some(Self::Fr),
+            "en" => Some(Self::En),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::En => "en",
+            Self::Fr => "fr",
+        }
+    }
+
     pub fn parse(s: &str) -> Self {
         if s.trim().eq_ignore_ascii_case("fr") {
             Self::Fr
@@ -170,6 +189,71 @@ pub enum Say {
     Help,
     Archived,
     Failed,
+    /// A command to link one's account written in a place of several people
+    /// (`[channels] link_private_only`): nothing is sent, the person is asked to write in private.
+    PrivateOnly,
+    /// After the linking, in private: the agent of the person's own space answers there.
+    Welcome,
+    /// After the linking, in private: the agent is not in the person's own space.
+    WelcomeNoAgent,
+}
+
+impl Say {
+    /// The name of a sentence in `[channels.texts]` (`<name>.<language>` replaces it).
+    pub fn key(&self) -> &'static str {
+        use Say::*;
+        match self {
+            Hello => "hello",
+            LinkFirst => "link_first",
+            LinkHere => "link_here",
+            ChooseHere => "choose_here",
+            Linked => "linked",
+            AlreadyLinked => "already_linked",
+            Unlinked => "unlinked",
+            NotLinked => "not_linked",
+            ConnectSent => "connect_sent",
+            NotConnected => "not_connected",
+            Connected => "connected",
+            Disconnected => "disconnected",
+            AgentNeedsLink => "agent_needs_link",
+            OrgChoose => "org_choose",
+            OrgSet => "org_set",
+            OrgUnknown => "org_unknown",
+            NoSpace => "no_space",
+            Help => "help",
+            Archived => "archived",
+            Failed => "failed",
+            PrivateOnly => "private_only",
+            Welcome => "welcome",
+            WelcomeNoAgent => "welcome_no_agent",
+        }
+    }
+
+    pub const ALL: [Say; 23] = [
+        Say::Hello,
+        Say::LinkFirst,
+        Say::LinkHere,
+        Say::ChooseHere,
+        Say::Linked,
+        Say::AlreadyLinked,
+        Say::Unlinked,
+        Say::NotLinked,
+        Say::ConnectSent,
+        Say::NotConnected,
+        Say::Connected,
+        Say::Disconnected,
+        Say::AgentNeedsLink,
+        Say::OrgChoose,
+        Say::OrgSet,
+        Say::OrgUnknown,
+        Say::NoSpace,
+        Say::Help,
+        Say::Archived,
+        Say::Failed,
+        Say::PrivateOnly,
+        Say::Welcome,
+        Say::WelcomeNoAgent,
+    ];
 }
 
 /// The sentence, with `{…}` filled by the caller (`fill`).
@@ -256,6 +340,24 @@ pub fn say(what: Say, lang: Lang) -> &'static str {
         (Archived, Lang::Fr) => "L'espace {node} est archivé : ce salon n'est plus relié.",
         (Failed, Lang::En) => "That did not work: {why}",
         (Failed, Lang::Fr) => "Cela n'a pas marché : {why}",
+        (PrivateOnly, Lang::En) => {
+            "Mmmh, shall we do this in private instead? Send me {link} in a private conversation so I can connect your {identity} to your {app} account."
+        }
+        (PrivateOnly, Lang::Fr) => {
+            "Mmmh, ça te dit qu'on fasse ça en privé plutôt ? Envoie-moi {link} dans une conversation privée pour que je connecte ton {identity} à ton compte {app}."
+        }
+        (Welcome, Lang::En) => {
+            "Done, your {identity} is linked to your {app} account. Here you talk directly with {agent_label}: ask it questions or ask it to act on your account. To connect a {name} {place} to a space, add me to the {place} and write {connect}."
+        }
+        (Welcome, Lang::Fr) => {
+            "C'est fait, ton {identity} est relié à ton compte {app}. Ici, tu parles directement avec {agent_label} : pose-lui des questions ou demande-lui d'agir sur ton compte. Pour relier un {place} {name} à un espace, ajoute-moi au {place} et écris {connect}."
+        }
+        (WelcomeNoAgent, Lang::En) => {
+            "Done, your {identity} is linked to your {app} account. Your messages here go to your space “{space}”. To talk with {agent_label} here, let it into that space. To connect a {name} {place} to a space, add me to the {place} and write {connect}."
+        }
+        (WelcomeNoAgent, Lang::Fr) => {
+            "C'est fait, ton {identity} est relié à ton compte {app}. Tes messages ici arrivent dans ton espace « {space} ». Pour parler ici avec {agent_label}, fais-lui une place dans cet espace. Pour relier un {place} {name} à un espace, ajoute-moi au {place} et écris {connect}."
+        }
     }
 }
 
@@ -298,31 +400,33 @@ mod tests {
     }
 
     #[test]
-    fn every_sentence_exists_in_both_languages() {
-        use Say::*;
-        for s in [
-            Hello,
-            LinkFirst,
-            LinkHere,
-            ChooseHere,
-            Linked,
-            AlreadyLinked,
-            Unlinked,
-            NotLinked,
-            ConnectSent,
-            NotConnected,
-            Connected,
-            Disconnected,
-            AgentNeedsLink,
-            OrgChoose,
-            OrgSet,
-            OrgUnknown,
-            NoSpace,
-            Help,
-            Archived,
-            Failed,
+    fn the_four_ways_of_linking_and_their_language() {
+        // In private: with or without the prefix, in English or in French.
+        for (t, lang) in [
+            ("lier", Lang::Fr),
+            ("!lier", Lang::Fr),
+            ("link", Lang::En),
+            ("!link", Lang::En),
+            ("  !LIER ", Lang::Fr),
         ] {
+            let p = parse(t, "!", true).unwrap();
+            assert_eq!((p.command, p.lang), (Command::Link, lang), "{t}");
+        }
+        // In a place: the prefix says it is a command.
+        assert_eq!(parse("!lier", "!", false).unwrap().command, Command::Link);
+        assert_eq!(parse("!link", "!", false).unwrap().lang, Lang::En);
+        assert!(parse("lier", "!", false).is_none());
+        assert_eq!(Lang::named("fr-FR"), Some(Lang::Fr));
+        assert_eq!(Lang::named("en"), Some(Lang::En));
+        assert_eq!(Lang::named("auto"), None);
+    }
+
+    #[test]
+    fn every_sentence_exists_in_both_languages() {
+        let mut keys = std::collections::BTreeSet::new();
+        for s in Say::ALL {
             assert!(!say(s, Lang::En).is_empty() && say(s, Lang::En) != say(s, Lang::Fr));
+            assert!(keys.insert(s.key()));
         }
         assert_eq!(fill("a {x} b {x}", &[("x", "1")]), "a 1 b 1");
         for c in Command::ALL {

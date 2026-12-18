@@ -592,3 +592,13 @@ before any code. Each line: what changed, why, and where it is decided.
   `approval.decide` from a verified device, and the call runs only then); an agent still never decides.
 - Reads without a delegation under presence: only a space the agent itself may view (its own role), as the person sees
   it; no read of the whole organisation.
+
+## oz-mon-compte (channels for a person's own use)
+
+- The person's own space of a channel is made by the connector after `identity.bind` (not by the application at its
+  approval), as her, with the proof of the device the linking was confirmed from carried by the sub-calls
+  (`Proof::Carried`, as a capability's); a linking held and decided later carries none: the agent's role then waits for
+  her device like any device-only call.
+- "Private only" means a place: any group or channel is refused, even one where she is alone with the connector (the
+  services do not always say how many people a place holds).
+- The language of a person not linked is remembered in memory only (her last command), lost at a restart.

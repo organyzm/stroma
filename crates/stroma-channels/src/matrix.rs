@@ -203,6 +203,18 @@ impl Hs {
         .map(|_| ())
     }
 
+    /// A person's account data of a type, read with her own session (`None`: none, or not readable).
+    pub async fn account_data(&self, token: &str, user: &UserId, kind: &str) -> Option<Value> {
+        let path = format!(
+            "/_matrix/client/v3/user/{}/account_data/{}",
+            enc(user.as_str()),
+            enc(kind)
+        );
+        self.call(As::Person(token), reqwest::Method::GET, &path, None)
+            .await
+            .ok()
+    }
+
     pub async fn display_name(&self, who: &UserId, asker: &UserId) -> Option<String> {
         let path = format!(
             "/_matrix/client/v3/profile/{}/displayname",

@@ -200,8 +200,52 @@ async fn group_of(ch: &Channels, l: &Link) -> Option<String> {
     None
 }
 
-fn lang_of(ch: &Channels, parsed: Option<&commands::Parsed>) -> Lang {
-    parsed.map_or(ch.cfg.language, |p| p.lang)
+/// Remembers the language of a person's last command (until her own is known).
+fn said_in(ch: &Channels, platform: &str, external_id: &str, lang: Lang) {
+    let mut m = ch.langs.lock().unwrap_or_else(|e| e.into_inner());
+    if m.len() > 10_000 {
+        m.clear();
+    }
+    m.insert((platform.to_owned(), external_id.to_owned()), lang);
+}
+
+fn said_last(ch: &Channels, platform: &str, external_id: &str) -> Option<Lang> {
+    ch.langs
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&(platform.to_owned(), external_id.to_owned()))
+        .copied()
+}
+
+/// A linked person's own language, as her application keeps it (`[channels] language_account_data`).
+async fn own_lang(ch: &Channels, i: &Identity) -> Option<Lang> {
+    let kind = ch.cfg.language_account_data.as_deref()?;
+    let s = session(ch, i).await?;
+    let v = ch.hs.account_data(&s.access_token, &i.user, kind).await?;
+    v.get(&ch.cfg.language_key)
+        .and_then(Value::as_str)
+        .and_then(Lang::named)
+}
+
+/// The language of an answer: once the person is linked, her own; else that of the command she wrote;
+/// else that of her last command; else `[channels] language`.
+async fn lang_for(
+    ch: &Channels,
+    platform: &str,
+    external_id: &str,
+    identity: Option<&Identity>,
+    said: Option<Lang>,
+) -> Lang {
+    if let Some(l) = said {
+        said_in(ch, platform, external_id, l);
+    }
+    if let Some(i) = identity
+        && let Some(l) = own_lang(ch, i).await
+    {
+        return l;
+    }
+    said.or_else(|| said_last(ch, platform, external_id))
+        .unwrap_or(ch.cfg.language)
 }
 
 /// The words of the commands, as this service writes them.
@@ -224,15 +268,42 @@ fn words(ch: &Channels, acc: &Account, lang: Lang) -> Vec<(&'static str, String)
             format!("`{}{word}`", ch.cfg.prefix)
         }
     };
+    let word = |what: &str, fr: String, en: String| -> String {
+        acc.words
+            .get(&format!("{what}.{}", lang.as_str()))
+            .cloned()
+            .or_else(|| acc.adapter.word(what, lang).map(str::to_owned))
+            .unwrap_or(match lang {
+                Lang::Fr => fr,
+                Lang::En => en,
+            })
+    };
+    let label = acc.adapter.label().to_owned();
+    let mut agent = ch.cfg.agent_name.clone();
+    if let Some(first) = agent.get(..1) {
+        agent = format!("{}{}", first.to_uppercase(), &agent[1..]);
+    }
     vec![
-        ("link", w(Command::Link, true)),
+        // Written as a command of a place: understood in private too (with or without the prefix).
+        ("link", w(Command::Link, false)),
         ("unlink", w(Command::Unlink, true)),
         ("connect", w(Command::Connect, false)),
         ("disconnect", w(Command::Disconnect, false)),
         ("org", w(Command::Org, true)),
         ("agent", ch.cfg.agent_name.clone()),
-        ("name", acc.adapter.label().to_owned()),
+        ("agent_label", agent),
+        ("name", label.clone()),
         ("stroma", ch.cfg.public_url.clone()),
+        ("app", ch.cfg.app_name.clone()),
+        (
+            "identity",
+            word(
+                "identity",
+                format!("compte {label}"),
+                format!("{label} account"),
+            ),
+        ),
+        ("place", word("place", "salon".into(), "place".into())),
     ]
 }
 
@@ -241,7 +312,14 @@ fn text(ch: &Channels, acc: &Account, what: Say, lang: Lang, extra: &[(&str, &st
     let base = words(ch, acc, lang);
     let mut all: Vec<(&str, &str)> = base.iter().map(|(k, v)| (*k, v.as_str())).collect();
     all.extend_from_slice(extra);
-    fill(say(what, lang), &all)
+    match ch
+        .cfg
+        .texts
+        .get(&format!("{}.{}", what.key(), lang.as_str()))
+    {
+        Some(own) => fill(own, &all),
+        None => fill(say(what, lang), &all),
+    }
 }
 
 async fn post(acc: &Account, place: &str, t: &str) {
@@ -289,6 +367,14 @@ pub async fn inbound(ch: &Arc<Channels>, account: &str, ev: Inbound) -> Result<(
             attachments,
         } => {
             if let Some(p) = commands::parse(&t, &ch.cfg.prefix, false) {
+                return command(ch, &acc, Some(&place), &author, &p, None).await;
+            }
+            // Linking is private only: the word alone, without the prefix, is understood here too.
+            if ch.cfg.link_private_only
+                && let Some(p) = commands::parse(&t, "", true)
+                && p.command == Command::Link
+                && p.args.is_empty()
+            {
                 return command(ch, &acc, Some(&place), &author, &p, None).await;
             }
             place_message(
@@ -789,10 +875,11 @@ async fn lost(ch: &Channels, i: &Identity) {
         .values()
         .find(|a| a.adapter.platform() == i.platform)
     {
+        let lang = said_last(ch, &i.platform, &i.external_id).unwrap_or(ch.cfg.language);
         direct(
             acc,
             &i.external_id,
-            &text(ch, acc, Say::LinkFirst, ch.cfg.language, &[]),
+            &text(ch, acc, Say::LinkFirst, lang, &[]),
         )
         .await;
     }
@@ -904,15 +991,30 @@ async fn place_message(
 
 /// The person's own space where her private conversation with this channel goes (in the organisation
 /// she chose, else the only one).
-async fn private_node(ch: &Channels, i: &Identity) -> Result<NodeKey, (Say, String)> {
-    let Some(kind) = &ch.cfg.private_kind else {
+async fn private_node(
+    ch: &Channels,
+    acc: &Account,
+    i: &Identity,
+) -> Result<NodeKey, (Say, String)> {
+    let Some(kind) = ch.private_kind_of(acc) else {
         return Err((Say::NoSpace, String::new()));
     };
-    let mine = ch
+    let mut mine = ch
         .queries
         .owned_of_kind(&i.user, kind)
         .await
         .unwrap_or_default();
+    // Linked before her account had a kind of its own: her space of `[channels] private_kind` meanwhile.
+    if mine.is_empty()
+        && let Some(general) = ch.cfg.private_kind.as_deref()
+        && general != kind
+    {
+        mine = ch
+            .queries
+            .owned_of_kind(&i.user, general)
+            .await
+            .unwrap_or_default();
+    }
     let mut candidates = Vec::new();
     for k in mine {
         if !ch.archived(&k).await {
@@ -975,13 +1077,14 @@ async fn private_message(
     if let Some(p) = commands::parse(body, &ch.cfg.prefix, true) {
         return command(ch, acc, None, author, &p, None).await;
     }
-    let lang = ch.cfg.language;
+    let platform = acc.adapter.platform();
     let Some((i, _)) = ch
         .store
-        .identity(acc.adapter.platform(), &author.id)
+        .identity(platform, &author.id)
         .await
         .map_err(|e| e.to_string())?
     else {
+        let lang = lang_for(ch, platform, &author.id, None, None).await;
         direct(acc, &author.id, &text(ch, acc, Say::LinkFirst, lang, &[])).await;
         return Ok(());
     };
@@ -994,9 +1097,10 @@ async fn private_message(
     {
         return Ok(());
     }
-    let node = match private_node(ch, &i).await {
+    let node = match private_node(ch, acc, &i).await {
         Ok(n) => n,
         Err((what, list)) => {
+            let lang = lang_for(ch, platform, &author.id, Some(&i), None).await;
             direct(
                 acc,
                 &author.id,
@@ -1060,7 +1164,6 @@ async fn command(
     p: &commands::Parsed,
     reply: Option<&str>,
 ) -> Result<(), String> {
-    let lang = lang_of(ch, Some(p));
     let platform = acc.adapter.platform().to_owned();
     let identity = ch
         .store
@@ -1068,6 +1171,7 @@ async fn command(
         .await
         .map_err(|e| e.to_string())?
         .map(|(i, _)| i);
+    let lang = lang_for(ch, &platform, &author.id, identity.as_ref(), Some(p.lang)).await;
     // Where to answer: the command's own answer (slash), else the place, else privately.
     let answer = |t: String| async move {
         match (reply, place) {
@@ -1083,7 +1187,43 @@ async fn command(
     match p.command {
         Command::Help => answer(text(ch, acc, Say::Help, lang, &[])).await,
         Command::Link => {
+            // In a place of several people: never a link there; the person writes in private.
+            if place.is_some() && ch.cfg.link_private_only {
+                answer(text(ch, acc, Say::PrivateOnly, lang, &[])).await;
+                return Ok(());
+            }
             if let Some(i) = &identity {
+                // Linked before her own space of the channel existed: made now, and welcomed there.
+                if ch.cfg.private_space.is_some()
+                    && let Some(kind) = ch.private_kind_of(acc)
+                    && ch
+                        .queries
+                        .owned_of_kind(&i.user, kind)
+                        .await
+                        .unwrap_or_default()
+                        .is_empty()
+                    && let Some((space, agent)) =
+                        own_space(ch, acc, i, &Actor::person(i.user.clone()), lang).await
+                {
+                    let what = if agent {
+                        Say::Welcome
+                    } else {
+                        Say::WelcomeNoAgent
+                    };
+                    direct(
+                        acc,
+                        &author.id,
+                        &text(
+                            ch,
+                            acc,
+                            what,
+                            lang,
+                            &[("user", i.user.as_str()), ("space", &space)],
+                        ),
+                    )
+                    .await;
+                    return Ok(());
+                }
                 direct(
                     acc,
                     &author.id,
@@ -1236,7 +1376,7 @@ async fn command(
                 answer(text(ch, acc, Say::LinkFirst, lang, &[])).await;
                 return Ok(());
             };
-            let mine = match &ch.cfg.private_kind {
+            let mine = match ch.private_kind_of(acc) {
                 Some(k) => ch
                     .queries
                     .owned_of_kind(&i.user, k)
@@ -1354,7 +1494,7 @@ async fn private_answer(
     room: &RoomId,
     ev: &Value,
 ) -> Result<(), String> {
-    if ch.cfg.private_kind.as_deref() != Some(node.kind.as_str())
+    if !ch.is_private_kind(node.kind.as_str())
         || ev.get("type").and_then(Value::as_str) != Some("m.room.message")
     {
         return Ok(());
@@ -1903,23 +2043,168 @@ pub async fn after_unlink(ch: Arc<Channels>, l: Link, by: UserId, archived: bool
     }
 }
 
-pub async fn after_bind(ch: Arc<Channels>, account: String, i: Identity) {
+/// After a linking: the person's own space of the channel (`[channels.private_space]`), then the
+/// welcome in private, in her language. `by`: who linked, as the linking was checked (her device): the
+/// space is made by her, and the agent let in as her application would.
+pub async fn after_bind(ch: Arc<Channels>, account: String, i: Identity, by: Actor) {
     let Some(acc) = ch.account(&account).cloned() else {
         return;
     };
-    direct(
-        &acc,
-        &i.external_id,
-        &text(
+    let lang = lang_for(&ch, &i.platform, &i.external_id, Some(&i), None).await;
+    let made = if ch.cfg.private_space.is_some() {
+        own_space(&ch, &acc, &i, &by, lang).await
+    } else {
+        None
+    };
+    let t = match &made {
+        Some((space, agent)) => text(
             &ch,
             &acc,
-            Say::Linked,
-            ch.cfg.language,
-            &[("user", i.user.as_str())],
+            if *agent {
+                Say::Welcome
+            } else {
+                Say::WelcomeNoAgent
+            },
+            lang,
+            &[("user", i.user.as_str()), ("space", space)],
         ),
-    )
-    .await;
+        None => text(&ch, &acc, Say::Linked, lang, &[("user", i.user.as_str())]),
+    };
+    direct(&acc, &i.external_id, &t).await;
     resync_platform(&ch, acc.adapter.platform()).await;
+}
+
+/// Is the node's own agent present there (`[channels.private_space] agent_permission`)?
+async fn agent_present(ch: &Channels, node: &NodeKey, permission: &str) -> bool {
+    let Some(agent) = ch.agent_of(node) else {
+        return false;
+    };
+    ch.access
+        .explain(&agent, permission, node)
+        .await
+        .is_ok_and(|e| e.allowed)
+}
+
+/// A call of the write path as who linked; the key of the node it made.
+async fn call_as(ch: &Channels, by: &Actor, action: &str, input: Value) -> Option<NodeKey> {
+    let p = ch.pipeline()?;
+    match p
+        .call(CallRequest {
+            actor: by.clone(),
+            action: action.into(),
+            input,
+        })
+        .await
+    {
+        Ok(CallOutcome::Done { node, .. }) => node.map(|n| n.key),
+        Ok(CallOutcome::Held { reason, .. }) => {
+            tracing::info!(action, reason, "a call of the linking waits");
+            None
+        }
+        Err(f) => {
+            tracing::warn!(action, error = %f.error, "a call of the linking was not done");
+            None
+        }
+    }
+}
+
+/// Lets the node's own agent in (its role), as an application does for every space it makes.
+async fn let_agent_in(ch: &Channels, by: &Actor, node: &NodeKey, role: &str) {
+    let Some(agent) = ch.agent_of(node) else {
+        return;
+    };
+    let Some(p) = ch.pipeline() else {
+        return;
+    };
+    let r = p
+        .call(CallRequest {
+            actor: by.clone(),
+            action: "role.grant".into(),
+            input: json!({ "node": node.as_str(), "user": agent.as_str(), "role": role }),
+        })
+        .await;
+    match r {
+        Ok(CallOutcome::Done { .. }) => {
+            tracing::info!(node = %node, agent = %agent, "the agent of the person's own space let in")
+        }
+        Ok(CallOutcome::Held { reason, .. }) => {
+            tracing::info!(node = %node, reason, "the agent of the person's own space waits")
+        }
+        Err(f) => {
+            tracing::warn!(node = %node, error = %f.error, "the agent of the person's own space not let in")
+        }
+    }
+}
+
+/// The first of these nodes that is not archived.
+async fn alive(ch: &Channels, keys: Vec<NodeKey>) -> Option<NodeKey> {
+    for k in keys {
+        if !ch.archived(&k).await {
+            return Some(k);
+        }
+    }
+    None
+}
+
+/// The person's own space of this channel: hers if she has one (a linking again never makes a second),
+/// else made under her own node of `parent_kind` (made first when she has none). Its name, and whether
+/// the agent is present there.
+async fn own_space(
+    ch: &Channels,
+    acc: &Account,
+    i: &Identity,
+    by: &Actor,
+    lang: Lang,
+) -> Option<(String, bool)> {
+    let ps = ch.cfg.private_space.as_ref()?;
+    let kind = ch.private_kind_of(acc)?.to_owned();
+    let mine = ch
+        .queries
+        .owned_of_kind(&i.user, &kind)
+        .await
+        .unwrap_or_default();
+    if let Some(k) = alive(ch, mine).await {
+        let name = ch.node(&k).await.map(|n| n.name).unwrap_or_default();
+        return Some((name, agent_present(ch, &k, &ps.agent_permission).await));
+    }
+    let name = acc.adapter.label().to_owned();
+    let mut input = json!({ "name": name, "kind": kind });
+    // Its agent comes in where the parent's is present (as an application gives it), or at the top.
+    let mut agent = true;
+    if let Some(pk) = &ps.parent_kind {
+        let theirs = ch
+            .queries
+            .owned_of_kind(&i.user, pk)
+            .await
+            .unwrap_or_default();
+        let parent = match alive(ch, theirs).await {
+            Some(p) => {
+                agent = agent_present(ch, &p, &ps.agent_permission).await;
+                p
+            }
+            None => {
+                let pname = ps
+                    .parent_name
+                    .get(lang.as_str())
+                    .or_else(|| ps.parent_name.values().next())
+                    .cloned()
+                    .unwrap_or_else(|| pk.clone());
+                let p =
+                    call_as(ch, by, "space.create", json!({ "name": pname, "kind": pk })).await?;
+                tracing::info!(user = %i.user, node = %p, "the person's own node made at her linking");
+                let_agent_in(ch, by, &p, &ps.agent_role).await;
+                p
+            }
+        };
+        input["parent"] = json!(parent.as_str());
+    }
+    let k = call_as(ch, by, "space.create", input).await?;
+    tracing::info!(user = %i.user, node = %k, channel = %acc.id, "the person's own space of the channel made at her linking");
+    if agent {
+        let_agent_in(ch, by, &k, &ps.agent_role).await;
+    }
+    let present = agent_present(ch, &k, &ps.agent_permission).await;
+    Some((name, present))
 }
 
 pub async fn after_unbind(ch: Arc<Channels>, account: String, i: Identity) {

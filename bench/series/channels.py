@@ -21,6 +21,7 @@ Alice owns the run's organisation, Bob is a member, Carla and Dan have no role, 
   K7  channel.unlink and an archived node: announced on both sides, the connector leaves, nothing more is copied;
       identity.unbind: the device is gone
   K8  an entry: filtered (approved) where the connector administers the place, declared where it does not (4c)
+  K10 linking private only: "!link" in a place answered there, no link sent; "!lier" in private: a link, in French
   K9  a host attached by the installation (fakehost: the install's way back), Carla links by the service's sign-in; a
       place made for a node is private: only the linked members see it; their role revoked, they no longer do
 
@@ -284,6 +285,20 @@ def main():
               gid.startswith("@stroma_ch_fake_") and role == "guest" and bool(told4)
               and (c4.get("m.mentions") or {}).get("user_ids") == [] and "@agent" not in c4.get("body", "x@agent"),
               {"guest": gid, "role": role, "told": told4, "content": c4})
+
+        # K10: linking in a place of several people answered by a word to write in private, no link; in private, a link.
+        since = last_seq("fake")
+        say("fake", place, GUEST, "!link")
+        said10 = wait_op("fake", since, lambda o: o.get("op") == "send" and o.get("place") == place
+                         and "in private instead" in o.get("text", ""), 20)
+        leaked10 = any("cht_" in (o.get("text") or "") for o in ops("fake", since))
+        since = last_seq("fake")
+        say("fake", None, GUEST, "!lier")
+        dm10 = wait_op("fake", since, lambda o: o.get("op") == "direct" and o.get("user") == GUEST["id"]
+                       and "/_stroma/channels/link/cht_" in o.get("text", "") and "Ouvrez ce lien" in o.get("text", ""), 20)
+        check("K10", "link_private_only: \"!link\" in a place answered there (do it in private), no link sent; \"!lier\" in "
+              "private: a one-time link, in French", bool(said10) and not leaked10 and bool(dm10),
+              {"said": (said10 or {}).get("text"), "leaked": leaked10, "dm": (dm10 or {}).get("text")})
 
         # K5: the agent called from the place; its answer and edits.
         s, out = alice.call("role.grant", {"node": site, "user": eve.id, "role": "member"})

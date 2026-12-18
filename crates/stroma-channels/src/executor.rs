@@ -427,10 +427,16 @@ impl ChannelExecutor {
                 .bind(&identity, &sealed, &p.id, &done(journal, &output))
                 .await?;
             tracing::info!(platform = %identity.platform, user = %identity.user, device = %identity.device_id, "outside account linked");
+            // What follows the linking (her own space, its agent) is asked as her, with the proof of
+            // the device the linking was confirmed from, carried by this call (as a capability's
+            // sub-calls are): never more than she may do.
+            let mut by = call.actor.clone();
+            by.proof = call.actor.proof.carried_by(&call.call_id);
             tokio::spawn(connector::after_bind(
                 self.ch.clone(),
                 acc.id.clone(),
                 identity,
+                by,
             ));
         }
         Ok(out(output))
