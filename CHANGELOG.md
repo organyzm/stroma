@@ -5,6 +5,14 @@ may change formats, always with a migration and a note here.
 
 ## Unreleased
 
+- **Account mandate** (oz-glia-mandataire): `[agents.mandate]` (`root_kind`, `places`, `default_on`, with `[agents]
+  node_agent`): called from a private place of a person's own root (she alone there), the node's own agent acts for her
+  with all her rights in every space she has access to; the model's waits for her own agreement at level `server` run
+  at once; level `device`, someone else's wait, the actions never for an agent: unchanged; from any other place,
+  nothing changes. New socle action `agent.mandate {node, on}` (the person herself; rows `mdt_…` of `delegations`, the
+  latest one telling, never ordinary delegations; `mandate` in their view). `tools/list` (result `_meta`
+  `stroma/mandate`), `whoami`, the MCP reads follow it. No migration. Tests `stroma-daemon` (`tests/mcp.rs`).
+
 - **Levels of agreement, always allow here, questions in the outside service** (oz-confirmations): a held call has a
   level (`held_calls.level`, migration 0026): `device` (as before, rule R3) or `server` (`approvals.<a>.confirm:
   server` of the model or a manifest: the person's session decides, from an application without a verified device or

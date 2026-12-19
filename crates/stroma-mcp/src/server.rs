@@ -282,7 +282,13 @@ async fn handle(s: &McpServer, headers: &HeaderMap, body: &[u8]) -> Response {
         }
         "ping" => rpc_result(id, json!({})),
         "tools/list" => match s.tools.list(&agent, &params).await {
-            Ok(tools) => rpc_result(id, json!({ "tools": tools })),
+            Ok(tools) => {
+                let mut r = json!({ "tools": tools });
+                if let Some(meta) = s.tools.list_meta(&agent, &params).await {
+                    r["_meta"] = meta;
+                }
+                rpc_result(id, r)
+            }
             Err(e) => rpc_error(id, -32603, e),
         },
         "tools/call" => {

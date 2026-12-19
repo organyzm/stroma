@@ -78,6 +78,32 @@ for an agent calling for itself.
 present_acts = ["memory.read", "memory.write", "ai.*"]
 ```
 
+**Account mandate** (`[agents.mandate]`, unset by default; needs `[agents] node_agent`): a person's own root (a kind
+`root_kind`, e.g. her account) and its private places (`places`, e.g. its private spaces and her spaces of a channel)
+are hers alone. Called from one of them - the agent is the node's own agent of a place of those kinds, not archived,
+under (or being) a root of that kind, and the person is the only human with a role on that place and on that root -
+the agent acts for her with **all her rights, in every space she has access to**: the inner Gate decides as for her
+(the Authorizer judged her rights before any Gate), and a wait the model sets for her own agreement at level `server`
+(`approvals: {by: self, confirm: server}`) runs at once; a wait for her own device (level `device`, the model's
+`device:`) or for someone else stays, and the actions never offered to an agent stay denied. From any other place
+(a space she shares, another person's): nothing changes. On by default (`default_on`); the person turns it off and
+on herself with `agent.mandate {node: <her root>, on}` (never an agent, never someone else's root): each switch is a
+row `mdt_…` of `delegations` from her to her root's own agent (no migration), the latest one telling; these rows are
+never taken for ordinary delegations, `GET /delegations` shows them with `mandate: true`. Under the mandate,
+`tools/list` for her (without `node`: every action offered to agents; with `node`: what she may ask there) says so in
+its result's `_meta` (`stroma/mandate`: `holds`, `root`, `place`, or why not), `whoami {on_behalf_of}` too, and the reads
+(`get_tree`, `search_spaces`, `get_space`, `capabilities_at`) read any space as she sees it (`get_tree` without
+`root`: her whole tree).
+
+```toml
+[agents]
+node_agent = "@assistant-{key}:example.org"
+[agents.mandate]
+root_kind = "account"
+places = ["account", "private", "signal", "discord"]
+default_on = true
+```
+
 Every call is journaled: `action_calls.actor` is the person, `actor_agent` the agent; `GET /calls` shows the person's
 journal with `actor.agent` on their agents' calls. The person's command center says *"your agent @… asks …"*.
 

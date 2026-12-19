@@ -34,6 +34,7 @@ use stroma_graph::{Actor, NodeKey, NodeRef, UserId};
 use tower::ServiceExt;
 
 use crate::delegation::{Delegation, never_for_agents, with_secrets};
+use crate::mandate::{Mandate, MandateState, is_mandate};
 use crate::oauth::OAuth;
 use crate::store::McpStore;
 use crate::util::now_ms;
@@ -72,6 +73,7 @@ pub struct Tools {
     presence_access: Option<Arc<dyn stroma_actions::Access>>,
     /// `[[mcp.resources]]`: documents served to every MCP client.
     resources: Arc<Vec<Resource>>,
+    mandate: Option<Arc<Mandate>>,
 }
 
 /// A document the MCP server serves (`resources/list`, `resources/read`).
@@ -148,7 +150,41 @@ impl Tools {
             present_acts: Arc::new(Vec::new()),
             presence_access: None,
             resources: Arc::new(Vec::new()),
+            mandate: None,
         }
+    }
+
+    /// `[agents.mandate]`: called from a private place of a person's own root, the
+    /// node's own agent lists and calls every action she may, on any space she has
+    /// access to, and reads any of them as she sees it.
+    pub fn with_mandate(mut self, mandate: Option<Arc<Mandate>>) -> Self {
+        self.mandate = mandate;
+        self
+    }
+
+    /// What the account mandate says for this agent and person.
+    pub async fn mandate_state(&self, agent: &UserId, person: &UserId) -> Option<MandateState> {
+        match &self.mandate {
+            Some(m) => Some(m.state(agent, person).await),
+            None => None,
+        }
+    }
+
+    async fn mandated(&self, agent: &UserId, person: &UserId) -> bool {
+        self.mandate_state(agent, person)
+            .await
+            .is_some_and(|s| s.holds())
+    }
+
+    /// The `_meta` of a `tools/list` for a person: what the account mandate says.
+    pub async fn list_meta(&self, agent: &UserId, params: &Value) -> Option<Value> {
+        let p = params
+            .get(ON_BEHALF)
+            .or_else(|| params.pointer("/_meta/stroma~1on_behalf_of"))
+            .and_then(Value::as_str)?;
+        let p = UserId::parse(p).ok()?;
+        let s = self.mandate_state(agent, &p).await?;
+        Some(json!({ "stroma/mandate": s.view() }))
     }
 
     /// Reads under presence: with `[agents] present_acts` set, an agent that
@@ -227,15 +263,18 @@ impl Tools {
         agent: &UserId,
         args: &Value,
     ) -> Result<(UserId, Vec<Delegation>), String> {
-        let all = self
+        let all: Vec<Delegation> = self
             .store
             .delegations_to(agent)
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .filter(|d| !is_mandate(d))
+            .collect();
         if let Some(p) = args.get(ON_BEHALF).and_then(Value::as_str) {
             let p = UserId::parse(p).map_err(|e| e.to_string())?;
             let mine: Vec<Delegation> = all.into_iter().filter(|d| d.delegator == p).collect();
-            if mine.is_empty() && self.present_acts.is_empty() {
+            if mine.is_empty() && self.present_acts.is_empty() && !self.mandated(agent, &p).await {
                 return Err(format!("{p} delegated nothing to {agent}"));
             }
             return Ok((p, mine));
@@ -314,10 +353,14 @@ impl Tools {
             .await
             .map_err(|e| e.to_string())?
             .into_iter()
-            .filter(|d| d.live(now))
+            .filter(|d| d.live(now) && !is_mandate(d))
             .filter(|d| person.as_ref().is_none_or(|p| &d.delegator == p))
             .collect();
-        let present = person.is_some() && !self.present_acts.is_empty();
+        let mandated = match &person {
+            Some(p) => self.mandated(agent, p).await,
+            None => false,
+        };
+        let present = person.is_some() && (!self.present_acts.is_empty() || mandated);
         let mut here = None;
         if let (Some(p), Some(node)) = (&person, meta("node")) {
             here = Some(self.here(agent, p, &node).await?);
@@ -352,7 +395,9 @@ impl Tools {
                     props.insert(ON_BEHALF.into(), on_behalf_schema());
                 }
             }
-            let how = if live.iter().any(|l| l.covers_action(&d.name)) {
+            let how = if mandated {
+                "under the person's account mandate: runs at once within her rights"
+            } else if live.iter().any(|l| l.covers_action(&d.name)) {
                 "delegated to you"
             } else {
                 "held for the person's approval unless your own role there covers it"
@@ -616,7 +661,7 @@ impl Tools {
                     .map_err(|e| e.to_string())?;
                 let views: Vec<Value> = ds
                     .iter()
-                    .filter(|d| d.live(now))
+                    .filter(|d| d.live(now) && !is_mandate(d))
                     .map(|d| d.view(now))
                     .collect();
                 let note = if self.present_acts.is_empty() {
@@ -624,11 +669,15 @@ impl Tools {
                 } else {
                     "You act within these delegations, and for the person you name in on_behalf_of where a role of your own holds (present_acts, within both your rights); anything else waits for the person's approval."
                 };
-                Ok(text_result(
-                    &json!({ "agent": agent.as_str(), "delegations": views,
-                             "present_acts": self.present_acts.as_slice(), "note": note }),
-                    false,
-                ))
+                let mut out = json!({ "agent": agent.as_str(), "delegations": views,
+                                      "present_acts": self.present_acts.as_slice(), "note": note });
+                if let Some(p) = args.get(ON_BEHALF).and_then(Value::as_str)
+                    && let Ok(p) = UserId::parse(p)
+                    && let Some(s) = self.mandate_state(agent, &p).await
+                {
+                    out["mandate"] = s.view();
+                }
+                Ok(text_result(&out, false))
             }
             "list_actions" => self.list_actions(agent, &args).await,
             "call_action" | "preview_action" => {
@@ -839,13 +888,14 @@ impl Tools {
             }
         };
         let now = now_ms();
+        let mandated = self.mandated(agent, &person).await;
         let live: Vec<&Delegation> = ds.iter().filter(|d| d.live(now)).collect();
-        let presence = if live.is_empty() && !self.present_acts.is_empty() {
+        let presence = if live.is_empty() && !self.present_acts.is_empty() && !mandated {
             self.presence_access.clone()
         } else {
             None
         };
-        if live.is_empty() && presence.is_none() {
+        if live.is_empty() && presence.is_none() && !mandated {
             let why = crate::delegation::why_none(&ds, &person, agent, now);
             return Ok(text_result(
                 &json!({ "code": "denied", "error": why }),
@@ -875,7 +925,9 @@ impl Tools {
         }
         // The space named must be one delegated to this agent, or below one.
         let mut roots: Vec<Option<String>> = vec![None];
-        if let (Some(np), Some(access)) = (node_param, &presence) {
+        if mandated {
+            // Her account mandate: any space, as she sees it (the API reads as her).
+        } else if let (Some(np), Some(access)) = (node_param, &presence) {
             // Present by its own role, without a delegation: a space it may view itself.
             let Some(raw) = params.get(np).cloned() else {
                 return Ok(text_result(

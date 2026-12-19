@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "SPDX-License-Identifier: Apache-2.0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["node", "on"],
+  "properties": {
+    "node": {
+      "type": "string",
+      "description": "Your own account (the root space that is yours alone).",
+      "maxLength": 255
+    },
+    "on": {
+      "type": "boolean",
+      "description": "On: its agents act for you everywhere from its private places; off: as anywhere else."
+    }
+  }
+}

@@ -140,7 +140,8 @@ See [`mcp.md`](mcp.md). The MCP server is `/_stroma/mcp` (not under `/_stroma/v1
 - An account that is an agent (`@<prefix>agent_*`, `agent.register`, `[agents] users`) signs in to the API as `kind: agent`
   (its own rights only; it acts for people through MCP).
 - `POST /actions/delegation.grant` `{agent, node, actions[], until? | duration?, note?}`: device-only (202 held until the person
-  confirms from their device); `delegation.revoke` `{id} | {agent}`; `agent.register` `{note?}`, `agent.unregister`.
+  confirms from their device); `delegation.revoke` `{id} | {agent}`; `agent.register` `{note?}`, `agent.unregister`; `agent.mandate` `{node, on}` (her account mandate, `[agents.mandate]`:
+see docs/mcp.md).
 - `GET /delegations`: `{given: [Delegation], received: [Delegation]}`, a delegation being `{id, from, agent, node, actions,
   note, created_at_ms, expires_at_ms, revoked_at_ms, live}`; `all=true` adds the revoked and expired ones.
 - OAuth 2.1 for MCP clients: `/.well-known/oauth-protected-resource/_stroma/mcp`, `/.well-known/oauth-authorization-server/_stroma/oauth`,

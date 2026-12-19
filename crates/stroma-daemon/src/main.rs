@@ -391,6 +391,8 @@ async fn serve(config: Config) -> std::io::Result<()> {
             allowed_origins: config.mcp.allowed_origins.clone(),
             present_acts: config.agents.present_acts.clone(),
             resources: config.mcp.resources.clone(),
+            mandate: config.agents.mandate.as_ref().map(|m| m.to_mcp()),
+            node_agent: config.agents.node_agent.clone(),
         }),
         store: store.clone(),
         feed: store.clone(),

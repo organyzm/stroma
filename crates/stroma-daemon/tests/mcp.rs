@@ -98,8 +98,25 @@ fn components_with(present_acts: &[&str]) -> Components {
                 mime_type: "text/markdown".into(),
                 path: std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml")),
             }],
+            mandate: None,
+            node_agent: None,
         }),
     }
+}
+
+/// The components with an account mandate: roots of kind organization, called from the organization itself or a
+/// project, the node's own agent @stroma_agent_<key>.
+fn components_mandate() -> Components {
+    let mut c = components_with(&[]);
+    if let Some(m) = c.mcp.as_mut() {
+        m.mandate = Some(stroma_mcp::MandateConfig {
+            root_kind: "organization".into(),
+            places: vec!["organization".into(), "project".into()],
+            default_on: true,
+        });
+        m.node_agent = Some("@stroma_agent_{key}:example.org".into());
+    }
+    c
 }
 
 async fn raw(app: &Router, req: Request<Body>) -> (StatusCode, axum::http::HeaderMap, Value) {
@@ -952,4 +969,215 @@ async fn an_agent_present_by_its_own_role_acts_there_without_a_delegation() {
         )
         .await;
     assert_eq!(r["structuredContent"]["status"], "held", "{r}");
+}
+
+/// `[agents.mandate]`: the own agent of a place of Alice alone acts for her with all her rights, on any space she has
+/// access to, at once (here: renaming a space of another organization, creating an organization, reading her whole
+/// tree); beyond her rights refused; the own agent of a place she shares acts as before (nothing here: no delegation);
+/// switched off by her, as before; switched on again, at once; never switched by an agent.
+#[tokio::test]
+async fn the_account_mandate_acts_with_all_her_rights_from_her_own_places_only() {
+    let c = components_mandate();
+    let a = wiring::assemble(&c, wiring::authorizer(&c)).unwrap();
+    let app = a.api.clone();
+    let alice = login(&app, "alice").await;
+    let bob = login(&app, "bob").await;
+    let create = |name: &str, kind: &str, parent: Option<&str>| {
+        let mut v = json!({"name": name, "kind": kind});
+        if let Some(p) = parent {
+            v["parent"] = json!(p);
+        }
+        v
+    };
+    async fn made(app: &Router, who: &str, body: Value) -> String {
+        let (s, b) = send(
+            app,
+            "POST",
+            "/_stroma/v1/actions/space.create",
+            Some(who),
+            body,
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK, "{b}");
+        b["node"].as_str().unwrap().to_owned()
+    }
+    let mine = made(&app, &alice, create("Alice", "organization", None)).await;
+    let private = made(&app, &alice, create("Private", "project", Some(&mine))).await;
+    let acme = made(&app, &alice, create("Acme", "organization", None)).await;
+    let web = made(&app, &alice, create("Web", "project", Some(&acme))).await;
+    let bobco = made(&app, &bob, create("Bobco", "organization", None)).await;
+    let (s, b) = send(
+        &app,
+        "POST",
+        "/_stroma/v1/actions/role.grant",
+        Some(&alice),
+        json!({"node": acme, "user": "@bob:example.org", "role": "member"}),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    let agent = |r: &str| format!("stroma_agent_{}", r.rsplit('~').next().unwrap());
+    async fn mcp_of(app: &Router, local: &str) -> Mcp {
+        let (_, t) = exchange(app, local).await;
+        let mut m = Mcp {
+            app: app.clone(),
+            token: t["access_token"].as_str().unwrap().to_owned(),
+            session: None,
+        };
+        m.rpc("initialize", json!({"protocolVersion": "2025-11-25"}))
+            .await;
+        m
+    }
+    let mut own = mcp_of(&app, &agent(&private)).await;
+    let alice_id = "@alice:example.org";
+    let call = |action: &str, input: Value| json!({"action": action, "input": input, "on_behalf_of": alice_id});
+
+    // From her own place: the mandate holds, told to the agent.
+    let who = own.tool("whoami", json!({"on_behalf_of": alice_id})).await;
+    assert_eq!(who["structuredContent"]["mandate"]["holds"], true, "{who}");
+    let (_, list) = own
+        .rpc(
+            "tools/list",
+            json!({"_meta": {"stroma/on_behalf_of": alice_id}}),
+        )
+        .await;
+    assert_eq!(
+        list["result"]["_meta"]["stroma/mandate"]["holds"], true,
+        "{list}"
+    );
+    let names: Vec<String> = list["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap().to_owned())
+        .collect();
+    assert!(names.contains(&"space_create".to_owned()), "{names:?}");
+    assert!(!names.contains(&"approval_decide".to_owned()), "{names:?}");
+    let (_, there) = own
+        .rpc("tools/list", json!({"on_behalf_of": alice_id, "node": web}))
+        .await;
+    assert!(
+        there["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|t| t["name"] == "space_rename"),
+        "{there}"
+    );
+
+    // Anything within her rights, anywhere, at once: another organization's space renamed, an organization created.
+    let r = own
+        .tool(
+            "call_action",
+            call("space.rename", json!({"node": web, "name": "Site"})),
+        )
+        .await;
+    assert_eq!(r["structuredContent"]["status"], "done", "{r}");
+    let r = own
+        .tool(
+            "call_action",
+            call("space.create", create("Newco", "organization", None)),
+        )
+        .await;
+    assert_eq!(r["structuredContent"]["status"], "done", "{r}");
+    // Her whole tree, as she sees it.
+    let t = own
+        .tool("get_tree", json!({"on_behalf_of": alice_id}))
+        .await;
+    assert_eq!(t["isError"], false, "{t}");
+    let tree = t["structuredContent"].to_string();
+    assert!(tree.contains("Acme") && tree.contains("Newco"), "{tree}");
+    assert!(!tree.contains("Bobco"), "{tree}");
+
+    // Beyond her rights: refused by the model.
+    let r = own
+        .tool(
+            "call_action",
+            call("space.create", create("Hack", "project", Some(&bobco))),
+        )
+        .await;
+    assert_eq!(r["isError"], true, "{r}");
+    assert_ne!(r["structuredContent"]["status"], "done", "{r}");
+
+    // Never for an agent: switching her mandate.
+    let r = own
+        .tool(
+            "call_action",
+            call("agent.mandate", json!({"node": mine, "on": true})),
+        )
+        .await;
+    assert_eq!(r["structuredContent"]["code"], "denied", "{r}");
+
+    // From a place she shares (Web, with Bob): as before (no delegation, no presence: nothing).
+    let mut shared = mcp_of(&app, &agent(&web)).await;
+    let r = shared
+        .tool(
+            "call_action",
+            call("space.rename", json!({"node": web, "name": "Shared"})),
+        )
+        .await;
+    assert_ne!(r["structuredContent"]["status"], "done", "{r}");
+    let who = shared
+        .tool("whoami", json!({"on_behalf_of": alice_id}))
+        .await;
+    assert_eq!(who["structuredContent"]["mandate"]["holds"], false, "{who}");
+
+    // Only her own root is switched, by her.
+    let (s, b) = send(
+        &app,
+        "POST",
+        "/_stroma/v1/actions/agent.mandate",
+        Some(&alice),
+        json!({"node": acme, "on": false}),
+    )
+    .await;
+    assert_ne!(s, StatusCode::OK, "{b}");
+    // Off: as before.
+    let (s, b) = send(
+        &app,
+        "POST",
+        "/_stroma/v1/actions/agent.mandate",
+        Some(&alice),
+        json!({"node": mine, "on": false}),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    let r = own
+        .tool(
+            "call_action",
+            call("space.rename", json!({"node": web, "name": "Off"})),
+        )
+        .await;
+    assert_ne!(r["structuredContent"]["status"], "done", "{r}");
+    let who = own.tool("whoami", json!({"on_behalf_of": alice_id})).await;
+    assert_eq!(
+        who["structuredContent"]["mandate"]["switched_off"], true,
+        "{who}"
+    );
+    // Its row is never an ordinary delegation, and shows as the mandate among what she gave.
+    let (_, given) = send(
+        &app,
+        "GET",
+        "/_stroma/v1/delegations",
+        Some(&alice),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(given["given"][0]["mandate"], true, "{given}");
+    // On again: at once.
+    let (s, b) = send(
+        &app,
+        "POST",
+        "/_stroma/v1/actions/agent.mandate",
+        Some(&alice),
+        json!({"node": mine, "on": true}),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    let r = own
+        .tool(
+            "call_action",
+            call("space.rename", json!({"node": web, "name": "Again"})),
+        )
+        .await;
+    assert_eq!(r["structuredContent"]["status"], "done", "{r}");
 }

@@ -8,6 +8,8 @@
 //! - [`delegation`]: `delegation.grant` (from the person's own verified device),
 //!   `delegation.revoke`, `agent.register`, `agent.unregister`, and the actions
 //!   never offered to an agent;
+//! - [`mandate`]: the account mandate (`[agents.mandate]`): called from a private
+//!   place of a person's own root, a node's own agent acts with all her rights;
 //! - [`gate`]: the delegation Gate, outermost in the write path: within the
 //!   delegation the model decides, outside it the call waits for the person's
 //!   approval, without a live delegation it is refused;
@@ -23,6 +25,7 @@
 pub mod agents;
 pub mod delegation;
 pub mod gate;
+pub mod mandate;
 pub mod oauth;
 pub mod routes;
 pub mod server;
@@ -35,6 +38,7 @@ use axum::Router;
 pub use agents::AgentDirectory;
 pub use delegation::{Delegation, DelegationExecutor, never_for_agents, with_secrets};
 pub use gate::DelegationGate;
+pub use mandate::{AGENT_MANDATE, Mandate, MandateConfig, MandateState, is_mandate};
 pub use oauth::{MCP_PATH, MasConfig, OAUTH_PATH, OAuth, OAuthConfig};
 pub use server::McpServer;
 pub use store::{McpStore, MemMcpStore, PgMcpStore};

@@ -705,6 +705,38 @@ pub struct AgentsConfig {
     /// delegation.
     #[serde(default)]
     pub present_acts: Vec<String>,
+    /// `[agents.mandate]`: called from a private place of a person's own root
+    /// (`root_kind`, its places `places`, she alone there), the node's own agent
+    /// acts for her with all her rights everywhere, without asking her agreement
+    /// (stroma-mcp's account mandate); on by default (`default_on`), switched by
+    /// her (`agent.mandate`). Needs `node_agent`. Unset: no mandate.
+    #[serde(default)]
+    pub mandate: Option<MandateSection>,
+}
+
+/// `[agents.mandate]`.
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct MandateSection {
+    pub root_kind: String,
+    #[serde(default)]
+    pub places: Vec<String>,
+    #[serde(default = "default_true")]
+    pub default_on: bool,
+}
+
+impl MandateSection {
+    pub fn to_mcp(&self) -> stroma_mcp::MandateConfig {
+        let mut places = self.places.clone();
+        if places.is_empty() {
+            places.push(self.root_kind.clone());
+        }
+        stroma_mcp::MandateConfig {
+            root_kind: self.root_kind.clone(),
+            places,
+            default_on: self.default_on,
+        }
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -1242,6 +1274,14 @@ impl Config {
             }
             stroma_graph::UserId::parse(&t.replace("{key}", "k"))
                 .map_err(|e| ConfigError(format!("agents.node_agent: {e}")))?;
+        }
+        if let Some(m) = &raw.agents.mandate {
+            if raw.agents.node_agent.is_none() {
+                return err("agents.mandate needs agents.node_agent (the node's own agent acts)");
+            }
+            if m.root_kind.trim().is_empty() || m.places.iter().any(|k| k.trim().is_empty()) {
+                return err("agents.mandate: root_kind and places name kinds");
+            }
         }
         for a in &raw.agents.present_acts {
             let name = a.strip_suffix(".*").unwrap_or(a);

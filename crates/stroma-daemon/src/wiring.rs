@@ -223,6 +223,9 @@ pub struct McpWiring {
     pub present_acts: Vec<String>,
     /// `[[mcp.resources]]`: documents served to every MCP client.
     pub resources: Vec<stroma_mcp::Resource>,
+    /// `[agents.mandate]` and `[agents] node_agent`: the account mandate (`None`: none).
+    pub mandate: Option<stroma_mcp::MandateConfig>,
+    pub node_agent: Option<String>,
 }
 
 /// The parts of stroma-capabilities chosen by the daemon.
@@ -646,6 +649,19 @@ pub fn assemble(c: &Components, authorizer: Arc<dyn Authorizer>) -> Result<Assem
             cw.store.clone(),
         ));
     }
+    // The account mandate (stroma-mcp, `[agents.mandate]`): shared by the Gate, the tools and agent.mandate.
+    let mandate: Option<Arc<stroma_mcp::Mandate>> = c.mcp.as_ref().and_then(|m| {
+        let (cfg, t) = (m.mandate.clone()?, m.node_agent.clone()?);
+        stroma_mcp::Mandate::new(
+            cfg,
+            &t,
+            m.store.clone(),
+            c.store.clone(),
+            c.authz.clone(),
+            agents.clone(),
+        )
+        .map(Arc::new)
+    });
     // Outermost: an agent acting for a person stays within what that person delegated
     // (stroma-mcp); outside it, the call waits for the person, as the default flow asks.
     let mut delegation_executor = None;
@@ -664,14 +680,18 @@ pub fn assemble(c: &Components, authorizer: Arc<dyn Authorizer>) -> Result<Assem
                 flow.name.clone(),
                 hold_ms,
             )
-            .with_presence(m.present_acts.clone(), authorizer.clone()),
+            .with_presence(m.present_acts.clone(), authorizer.clone())
+            .with_mandate(mandate.clone()),
         );
-        delegation_executor = Some(Arc::new(stroma_mcp::DelegationExecutor::new(
-            m.store.clone(),
-            c.store.clone(),
-            agents.clone(),
-            &catalog,
-        )));
+        delegation_executor = Some(Arc::new(
+            stroma_mcp::DelegationExecutor::new(
+                m.store.clone(),
+                c.store.clone(),
+                agents.clone(),
+                &catalog,
+            )
+            .with_mandate(mandate.clone()),
+        ));
     }
     // Agreements given for good (oz-confirmations): a wait of level server for the person her agent asks for, on a
     // space she allowed that action on for good, runs at once (whatever held it: the model, a delegation's edge).
@@ -952,7 +972,8 @@ pub fn assemble(c: &Components, authorizer: Arc<dyn Authorizer>) -> Result<Assem
         )
         .with_presence(m.present_acts.clone())
         .with_presence_reads(c.authz.clone())
-        .with_resources(m.resources.clone());
+        .with_resources(m.resources.clone())
+        .with_mandate(mandate.clone());
         api = api.merge(stroma_mcp::router(stroma_mcp::McpServer::new(
             tools,
             m.allowed_origins.clone(),

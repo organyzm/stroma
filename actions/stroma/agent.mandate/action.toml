@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: Apache-2.0
+id = "agent.mandate"
+version = 1
+command = "mandate"
+category = "expert"
+label = "Let your own agents act for you everywhere"
+done = "Your account mandate is switched."
+widget = "widget/screen.js"
+summary = "Turn your account mandate on or off: called from a private place of your own account, its agent acts for you with all your rights, in every space you have access to, without asking your agreement (never more than your rights). Only yourself, never an agent."
+executor = "builtin"
+mutates = true
+input = "input.schema.json"
+args = ["node", "on"]

@@ -534,6 +534,13 @@ export interface ActionInputs {
     /** A package sent before (POST /_stroma/v1/action-packages): a zip of the action's folder. */
     upload: string;
   };
+  /** Turn your account mandate on or off: called from a private place of your own account, its agent acts for you with all your rights, in every space you have access to, without asking your agreement (never more than your rights). Only yourself, never an agent. */
+  "agent.mandate": {
+    /** Your own account (the root space that is yours alone). */
+    node: string;
+    /** On: its agents act for you everywhere from its private places; off: as anywhere else. */
+    on: boolean;
+  };
   /** Declare your own account an agent account (an AI agent's own Matrix account): people may then delegate actions to it. An agent never approves anything and is never asked to. */
   "agent.register": {
     /** What this agent is (shown to the people delegating to it). */

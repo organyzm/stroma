@@ -37,11 +37,12 @@ pub const AGENT_UNREGISTER: &str = "agent.unregister";
 /// Name of this executor.
 pub const EXECUTOR: &str = "delegation";
 
-pub const SCHEMAS: [&str; 4] = [
+pub const SCHEMAS: [&str; 5] = [
     DELEGATION_GRANT,
     DELEGATION_REVOKE,
     AGENT_REGISTER,
     AGENT_UNREGISTER,
+    crate::mandate::AGENT_MANDATE,
 ];
 
 /// Actions (patterns) never exposed to an agent and never delegated.
@@ -126,6 +127,7 @@ impl Delegation {
             "node": self.node.as_str(), "actions": self.actions, "note": self.note,
             "created_at_ms": self.created_at_ms, "expires_at_ms": self.expires_at_ms,
             "revoked_at_ms": self.revoked_at_ms, "live": self.live(now_ms),
+            "mandate": crate::mandate::is_mandate(self),
         })
     }
 }
@@ -205,6 +207,8 @@ pub struct DelegationExecutor {
     /// an unknown action, or one never delegated, is refused).
     known: Arc<BTreeSet<String>>,
     never: Arc<BTreeSet<String>>,
+    /// `[agents.mandate]` (`agent.mandate` switches it).
+    mandate: Option<Arc<crate::mandate::Mandate>>,
 }
 
 impl DelegationExecutor {
@@ -228,7 +232,82 @@ impl DelegationExecutor {
             agents,
             known: Arc::new(known),
             never: Arc::new(never),
+            mandate: None,
         }
+    }
+
+    /// `[agents.mandate]`: what `agent.mandate` switches.
+    pub fn with_mandate(mut self, mandate: Option<Arc<crate::mandate::Mandate>>) -> Self {
+        self.mandate = mandate;
+        self
+    }
+
+    /// `agent.mandate` `{node, on}`: the person turns her account mandate off or on
+    /// (a new row of the switch, the latest one telling; never an agent).
+    async fn switch_mandate(
+        &self,
+        call: &ExecCall,
+        mode: ExecMode,
+        journal: &JournalEntry,
+    ) -> Result<ExecOutput, ExecError> {
+        if call.actor.is_agent() || call.actor.agent.is_some() {
+            return Err(ExecError::Invalid(
+                "an agent never switches a mandate".into(),
+            ));
+        }
+        let m = self.mandate.as_ref().ok_or_else(|| {
+            ExecError::Invalid("no account mandate here ([agents.mandate] unset)".into())
+        })?;
+        let on = call
+            .input
+            .get("on")
+            .and_then(Value::as_bool)
+            .ok_or_else(|| ExecError::Invalid("on: true or false".into()))?;
+        let raw = call
+            .input
+            .get("node")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let root = self.resolve(raw).await?;
+        let person = call.actor.user.clone();
+        m.own_root(&person, &root)
+            .await
+            .map_err(ExecError::Invalid)?;
+        let agent = m
+            .agent_of(&root)
+            .ok_or_else(|| ExecError::Invalid("no own agent for this space".into()))?;
+        let now = call.now_ms;
+        let d = Delegation {
+            id: format!(
+                "{}{}",
+                crate::mandate::MANDATE_PREFIX,
+                uuid::Uuid::now_v7().simple()
+            ),
+            delegator: person,
+            agent: agent.clone(),
+            node: root.clone(),
+            actions: if on { vec!["*".to_owned()] } else { Vec::new() },
+            note: Some("account mandate".into()),
+            created_at_ms: now,
+            // The switch never ends by itself: the latest row tells.
+            expires_at_ms: now + 100 * 366 * 86_400_000,
+            revoked_at_ms: None,
+            revoked_by: None,
+            call_id: call.call_id.clone(),
+        };
+        let output = json!({ "mandate": on, "node": root.as_str(), "agent": agent.as_str() });
+        if mode == ExecMode::Commit {
+            let mut entry = journal.clone();
+            entry.status = CallStatus::Done;
+            entry.output = Some(output.clone());
+            self.store.grant(&d, &entry).await?;
+            tracing::info!(node = %root, on, "account mandate switched");
+        }
+        Ok(ExecOutput {
+            node: None,
+            changes: Vec::new(),
+            output,
+        })
     }
 
     /// Checks the actions of a grant: known (or a pattern matching one), never
@@ -461,6 +540,7 @@ impl Executor for DelegationExecutor {
             DELEGATION_REVOKE => self.revoke(call, mode, journal).await,
             AGENT_REGISTER => self.register_agent(call, mode, journal, true).await,
             AGENT_UNREGISTER => self.register_agent(call, mode, journal, false).await,
+            crate::mandate::AGENT_MANDATE => self.switch_mandate(call, mode, journal).await,
             other => Err(ExecError::Unsupported(other.to_owned())),
         }
     }

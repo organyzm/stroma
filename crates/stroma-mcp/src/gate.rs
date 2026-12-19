@@ -22,6 +22,11 @@
 //! where its own role does not hold, waits for the person (`by: self`) as
 //! outside a delegation, instead of being denied for want of one.
 //!
+//! Account mandate (`[agents.mandate]`, [`crate::mandate`]): called from a private
+//! place of the person's own root, the node's own agent runs anything for her
+//! (the inner Gate decides; a wait for her own agreement at level server runs
+//! at once), whatever it delegated or where it is present.
+//!
 //! The Authorizer runs before any Gate, as the person: an agent never exceeds
 //! the person's rights, whatever was delegated. `check` has no side effect
 //! (also asked for previews).
@@ -38,6 +43,7 @@ use stroma_graph::ports::store::GraphStore;
 use stroma_graph::{Actor, NodeKey, UserId};
 
 use crate::delegation::{Delegation, never_for_agents, why_none};
+use crate::mandate::{Mandate, is_mandate};
 use crate::store::McpStore;
 use crate::util::matches;
 
@@ -56,6 +62,8 @@ pub struct DelegationGate {
     /// `[agents] present_acts`: what an agent present by its own role runs
     /// for a person without her delegation (`None`: nothing).
     presence: Option<Presence>,
+    /// `[agents.mandate]`: the account mandate (`None`: none).
+    mandate: Option<Arc<Mandate>>,
 }
 
 /// What an agent present in a space by a role of its own runs there for a
@@ -85,6 +93,7 @@ impl DelegationGate {
             flow,
             hold_ms,
             presence: None,
+            mandate: None,
         }
     }
 
@@ -94,6 +103,12 @@ impl DelegationGate {
     /// Empty: nothing (every call of an agent needs a delegation).
     pub fn with_presence(mut self, acts: Vec<String>, authorizer: Arc<dyn Authorizer>) -> Self {
         self.presence = (!acts.is_empty()).then_some(Presence { acts, authorizer });
+        self
+    }
+
+    /// `[agents.mandate]`: the account mandate.
+    pub fn with_mandate(mut self, mandate: Option<Arc<Mandate>>) -> Self {
+        self.mandate = mandate;
         self
     }
 
@@ -180,9 +195,24 @@ impl Gate for DelegationGate {
             return self.inner.check(r).await;
         };
         let person = r.actor.user.clone();
+        if let Some(m) = &self.mandate
+            && m.state(&agent, &person).await.holds()
+        {
+            // Her account mandate: all her rights (the Authorizer judged them); her own
+            // agreement is not asked; a wait for her device or for someone else stays.
+            return match self.inner.check(r).await {
+                GateDecision::Hold(h)
+                    if h.by == Approver::User(person.clone())
+                        && h.level == stroma_graph::ports::held::Level::Server =>
+                {
+                    GateDecision::Allow
+                }
+                d => d,
+            };
+        }
         let now = self.clock.now_ms();
         let all = match self.store.delegations_between(&person, &agent).await {
-            Ok(a) => a,
+            Ok(a) => a.into_iter().filter(|d| !is_mandate(d)).collect::<Vec<_>>(),
             Err(e) => {
                 return GateDecision::Deny {
                     reason: format!("cannot read delegations: {e}"),
