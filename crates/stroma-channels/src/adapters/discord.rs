@@ -552,6 +552,21 @@ impl DiscordAdapter {
         Err(AdapterError::Unavailable("rate limited".into()))
     }
 
+    /// The private channel with a person (Discord gives the same one each time).
+    async fn dm_channel(&self, user: &str) -> AdapterResult<String> {
+        let dm = self
+            .rest(
+                reqwest::Method::POST,
+                "/users/@me/channels",
+                Some(&json!({ "recipient_id": user })),
+            )
+            .await?;
+        dm.get("id")
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+            .ok_or(AdapterError::Refused("no private channel".into()))
+    }
+
     async fn hook(&self, channel: &str) -> AdapterResult<(String, String)> {
         if let Some(h) = self
             .hooks
@@ -900,6 +915,49 @@ impl Adapter for DiscordAdapter {
             reqwest::Method::POST,
             &format!("/channels/{channel}/typing"),
             None,
+        )
+        .await
+        .map(|_| ())
+    }
+
+    fn direct_edits(&self) -> bool {
+        true
+    }
+
+    async fn direct_reply(
+        &self,
+        user: &str,
+        text: &str,
+        reply_to: Option<&str>,
+    ) -> AdapterResult<Option<String>> {
+        let c = self.dm_channel(user).await?;
+        let mut body = json!({ "content": text, "allowed_mentions": { "parse": [] } });
+        if let Some(r) = reply_to {
+            body["message_reference"] = json!({ "message_id": r, "fail_if_not_exists": false });
+        }
+        let v = self
+            .rest(
+                reqwest::Method::POST,
+                &format!("/channels/{c}/messages"),
+                Some(&body),
+            )
+            .await?;
+        Ok(v.get("id").and_then(Value::as_str).map(str::to_owned))
+    }
+
+    async fn direct_edit(
+        &self,
+        user: &str,
+        id: &str,
+        text: &str,
+        reply_to: Option<&str>,
+    ) -> AdapterResult<()> {
+        let _ = reply_to; // Discord keeps the reference of a message through its edits
+        let c = self.dm_channel(user).await?;
+        self.rest(
+            reqwest::Method::PATCH,
+            &format!("/channels/{c}/messages/{id}"),
+            Some(&json!({ "content": text })),
         )
         .await
         .map(|_| ())

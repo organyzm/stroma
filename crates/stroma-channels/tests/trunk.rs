@@ -1190,7 +1190,10 @@ async fn an_answer_in_private_is_one_message_answering_hers_edited_in_place() {
     assert_eq!(first.len(), 1, "one message for the answer: {ops:?}");
     assert_eq!(first[0]["reply_to"], "m1", "{ops:?}");
     assert!(
-        first[0]["text"].as_str().unwrap().starts_with("\u{23f3} "),
+        first[0]["text"]
+            .as_str()
+            .unwrap()
+            .starts_with("\u{23f3} Je m'y mets"),
         "{ops:?}"
     );
     let edits: Vec<_> = ops.iter().filter(|o| o["op"] == "direct_edit").collect();

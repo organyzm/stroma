@@ -65,14 +65,14 @@ const PRIVATE_QUIET: Duration = Duration::from_secs(5);
 const PRIVATE_FOLLOW: Duration = Duration::from_secs(300);
 /// With edits of direct messages: the answer goes out after 2 s without change (6 s at most), then its
 /// changes are edits at least EDIT_GAP apart, each after EDIT_QUIET without change; the last edit the
-/// service allows (MAX_EDITS, Signal's limit with room) waits LAST_QUIET, the answer's end; past it, or an
+/// service allows (MAX_EDITS: Signal's MessageConstraintsUtil, 10) waits LAST_QUIET, the answer's end; past it, or an
 /// edit refused, the latest text goes as a new message answering hers.
 const FIRST_QUIET: Duration = Duration::from_secs(2);
 const FIRST_MAX: Duration = Duration::from_secs(6);
 const EDIT_GAP: Duration = Duration::from_secs(4);
 const EDIT_QUIET: Duration = Duration::from_millis(1500);
 const LAST_QUIET: Duration = Duration::from_secs(20);
-const MAX_EDITS: u32 = 9;
+const MAX_EDITS: u32 = 10;
 const SENT_KEPT: usize = 512;
 
 /// How many events the connector remembers having written.
@@ -1747,7 +1747,8 @@ async fn private_first(
         None => None,
     };
     let caps = acc.adapter.caps();
-    let mut texts = render::marked_text(&caps, Some(author.name.as_str()), body).into_iter();
+    // Her private conversation is with the agent: no name before its answer, its first character its state.
+    let mut texts = render::marked_text(&caps, None, body).into_iter();
     let first = texts.next().unwrap_or_default();
     let id = acc
         .adapter
@@ -1828,7 +1829,7 @@ async fn private_flush(ch: &Arc<Channels>, key: &str) {
             return;
         };
         let caps = acc.adapter.caps();
-        let mut texts = render::marked_text(&caps, Some(job.name.as_str()), &job.want).into_iter();
+        let mut texts = render::marked_text(&caps, None, &job.want).into_iter();
         let first = texts.next().unwrap_or_default();
         let tail: Vec<String> = texts.collect();
         let edited = job.edits < MAX_EDITS
