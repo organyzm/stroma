@@ -226,7 +226,7 @@ if [ -f "$B/hooks/before-up.sh" ]; then . "$B/hooks/before-up.sh"; fi
 dc up -d --remove-orphans
 # A changed configuration needs a restart (up -d only recreates changed services; files are replaced, not edited).
 # The overlay's services too: they mount the copied tree, replaced by a deployment.
-dc restart synapse mas element site stroma capability-send-email capability-echo capability-tickets $(overlay_services) >/dev/null
+dc restart synapse mas element site stroma capability-send-email capability-echo capability-tickets fake-signal-cli $(overlay_services) >/dev/null
 
 # Ready: through Traefik, as a client would see it.
 wait_url() { for _ in $(seq 90); do curl -fsS -o /dev/null "$1" 2>/dev/null && return 0; sleep 2; done; echo "not ready: $1" >&2; return 1; }
