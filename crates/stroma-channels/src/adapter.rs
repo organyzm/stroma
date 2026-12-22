@@ -59,6 +59,17 @@ pub trait Adapter: Send + Sync + fmt::Debug {
     async fn direct_id(&self, user: &str, text: &str) -> AdapterResult<Option<String>> {
         self.direct(user, text).await.map(|()| None)
     }
+    /// A private message answering one of the person's (`msg.reply_to`: its outside ID, quoted where the
+    /// service quotes); its outside ID when the service gives it. By default an unquoted [`Self::direct_id`].
+    async fn direct_reply(&self, user: &str, msg: &Outgoing) -> AdapterResult<Option<String>> {
+        self.direct_id(user, &msg.text).await
+    }
+    /// That private message (`id`) edited into `msg` (`Caps::direct_edit`); `msg.reply_to` quoted again
+    /// (Signal keeps the quote of an edited message only when the edit carries it).
+    async fn direct_edit(&self, user: &str, id: &str, msg: &Outgoing) -> AdapterResult<()> {
+        let _ = (user, id, msg);
+        Err(AdapterError::Unsupported("edits of private messages"))
+    }
     /// What identifies a message whoever names it: the ID the account got when it sent it and the one
     /// a reply or a reaction names may differ (Signal: `self:<ts>` and `<account's ACI>:<ts>`). By
     /// default the ID itself.

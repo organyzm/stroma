@@ -47,6 +47,10 @@ pub fn caps() -> Caps {
         coalesce_ms: 4000,
         typing: true,
         read_receipts: true,
+        // Signal edits private messages as group ones, at most 10 times each (MAX_EDIT_COUNT of its
+        // applications: an eleventh is not offered by them, and may not be shown).
+        direct_edit: true,
+        edit_max: 10,
     }
 }
 
@@ -452,6 +456,17 @@ impl SignalAdapter {
         result
     }
 
+    /// The quote of `reply_to` (its author and timestamp) laid in `p`: Signal shows the answer under
+    /// the message it answers, and keeps that quote on an edit only when the edit carries it too.
+    fn quote(&self, p: &mut Value, reply_to: Option<&String>) {
+        if let Some(r) = reply_to
+            && let Ok((author, ts)) = self.target(r)
+        {
+            p["quoteTimestamp"] = json!(ts);
+            p["quoteAuthor"] = json!(author);
+        }
+    }
+
     fn target(&self, id: &str) -> AdapterResult<(String, u64)> {
         let (a, ts) = split_id(id).ok_or(AdapterError::Refused("not a Signal message".into()))?;
         Ok((
@@ -505,12 +520,7 @@ impl Adapter for SignalAdapter {
         if !mentions.is_empty() {
             p["mention"] = json!(mentions);
         }
-        if let Some(r) = &msg.reply_to
-            && let Ok((author, ts)) = self.target(r)
-        {
-            p["quoteTimestamp"] = json!(ts);
-            p["quoteAuthor"] = json!(author);
-        }
+        self.quote(&mut p, msg.reply_to.as_ref());
         let v = self.rpc("send", p).await?;
         let ts = v
             .get("timestamp")
@@ -521,12 +531,9 @@ impl Adapter for SignalAdapter {
 
     async fn edit(&self, place: &str, id: &str, msg: &Outgoing) -> AdapterResult<()> {
         let (_, ts) = self.target(id)?;
-        self.rpc(
-            "send",
-            json!({ "groupId": place, "message": msg.text, "editTimestamp": ts }),
-        )
-        .await
-        .map(|_| ())
+        let mut p = json!({ "groupId": place, "message": msg.text, "editTimestamp": ts });
+        self.quote(&mut p, msg.reply_to.as_ref());
+        self.rpc("send", p).await.map(|_| ())
     }
 
     async fn delete(&self, place: &str, id: &str) -> AdapterResult<()> {
@@ -576,6 +583,22 @@ impl Adapter for SignalAdapter {
         Ok(v.get("timestamp")
             .and_then(Value::as_u64)
             .map(|ts| message_id("self", ts)))
+    }
+
+    async fn direct_reply(&self, user: &str, msg: &Outgoing) -> AdapterResult<Option<String>> {
+        let mut p = json!({ "recipient": [user], "message": msg.text });
+        self.quote(&mut p, msg.reply_to.as_ref());
+        let v = self.rpc("send", p).await?;
+        Ok(v.get("timestamp")
+            .and_then(Value::as_u64)
+            .map(|ts| message_id("self", ts)))
+    }
+
+    async fn direct_edit(&self, user: &str, id: &str, msg: &Outgoing) -> AdapterResult<()> {
+        let (_, ts) = self.target(id)?;
+        let mut p = json!({ "recipient": [user], "message": msg.text, "editTimestamp": ts });
+        self.quote(&mut p, msg.reply_to.as_ref());
+        self.rpc("send", p).await.map(|_| ())
     }
 
     /// A message is its timestamp: the account's own is `self:<ts>`, quoted or reacted to it is
@@ -796,6 +819,97 @@ mod tests {
         // In a group too, the receipt goes to the author.
         assert_eq!(seen[3]["params"]["recipient"], "aci-2");
         assert!(caps().typing && caps().read_receipts);
+    }
+
+    /// An answer in private quotes the person's message, and each of its edits quotes it again (Signal
+    /// keeps the quote of an edited message only when the edit carries it); a group edit too.
+    #[tokio::test]
+    async fn private_answers_and_their_edits_quote_the_request() {
+        use tokio::io::AsyncBufReadExt;
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        let server = tokio::spawn(async move {
+            let (sock, _) = listener.accept().await.unwrap();
+            let (r, mut w) = sock.into_split();
+            let mut lines = tokio::io::BufReader::new(r).lines();
+            let mut seen = Vec::new();
+            for _ in 0..4 {
+                let line = lines.next_line().await.unwrap().unwrap();
+                let req: Value = serde_json::from_str(&line).unwrap();
+                let answer =
+                    json!({ "jsonrpc": "2.0", "id": req["id"], "result": { "timestamp": 900 } });
+                w.write_all(format!("{answer}\n").as_bytes()).await.unwrap();
+                seen.push(req);
+            }
+            seen
+        });
+        let a = Arc::new(SignalAdapter::new(
+            "Signal",
+            SignalConfig {
+                number: "+1555".into(),
+                rpc: addr,
+            },
+        ));
+        let (tx, _rx) = mpsc::channel(8);
+        let runner = a.clone();
+        tokio::spawn(async move { runner.run(tx).await });
+        let first = Outgoing {
+            text: "⏳ Je m'y mets…".into(),
+            reply_to: Some("aci-1:42".into()),
+            ..Outgoing::default()
+        };
+        let mut id = None;
+        for _ in 0..50 {
+            if let Ok(got) = a.direct_reply("aci-1", &first).await {
+                id = got;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        assert_eq!(id.as_deref(), Some("self:900"));
+        let done = Outgoing {
+            text: "✅ C'est fait.".into(),
+            reply_to: Some("aci-1:42".into()),
+            ..Outgoing::default()
+        };
+        a.direct_edit("aci-1", "self:900", &done).await.unwrap();
+        a.edit("G1", "self:900", &done).await.unwrap();
+        a.direct_edit(
+            "aci-1",
+            "self:900",
+            &Outgoing {
+                text: "x".into(),
+                ..Outgoing::default()
+            },
+        )
+        .await
+        .unwrap();
+        let seen = server.await.unwrap();
+        let p0 = &seen[0]["params"];
+        assert_eq!(seen[0]["method"], "send");
+        assert_eq!(p0["recipient"], json!(["aci-1"]));
+        assert_eq!(
+            (p0["quoteAuthor"].clone(), p0["quoteTimestamp"].clone()),
+            (json!("aci-1"), json!(42))
+        );
+        assert!(p0.get("editTimestamp").is_none());
+        let p1 = &seen[1]["params"];
+        assert_eq!(p1["recipient"], json!(["aci-1"]));
+        assert_eq!(p1["editTimestamp"], 900);
+        assert_eq!(p1["message"], "✅ C'est fait.");
+        assert_eq!(
+            (p1["quoteAuthor"].clone(), p1["quoteTimestamp"].clone()),
+            (json!("aci-1"), json!(42))
+        );
+        let p2 = &seen[2]["params"];
+        assert_eq!(
+            (p2["groupId"].clone(), p2["editTimestamp"].clone()),
+            (json!("G1"), json!(900))
+        );
+        assert_eq!(p2["quoteTimestamp"], 42);
+        // Without a message answered: no quote.
+        assert!(seen[3]["params"].get("quoteTimestamp").is_none());
+        assert!(caps().direct_edit && caps().edit_max == 10);
     }
 
     /// A fake signal-cli: answers each call with a timestamp and sends one message notification.

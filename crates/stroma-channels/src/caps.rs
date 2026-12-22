@@ -72,6 +72,12 @@ pub struct Caps {
     pub typing: bool,
     /// The account can tell an author her message was read (Signal: a read receipt; Discord: none).
     pub read_receipts: bool,
+    /// The account's private messages can be edited too (`Adapter::direct_edit`): an agent's answer in a
+    /// private conversation is then one message, edited while it works, instead of its last state sent
+    /// once it stops changing.
+    pub direct_edit: bool,
+    /// How many times one message can be edited at most (Signal: 10); 0: no bound.
+    pub edit_max: u32,
 }
 
 impl Default for Caps {
@@ -93,6 +99,8 @@ impl Default for Caps {
             coalesce_ms: 4000,
             typing: false,
             read_receipts: false,
+            direct_edit: false,
+            edit_max: 0,
         }
     }
 }
@@ -121,5 +129,10 @@ mod tests {
         };
         assert!(always.can_edit(i64::MAX / 2));
         assert!(!Caps::default().can_edit(0));
+        assert!(!Caps::default().direct_edit && Caps::default().edit_max == 0);
+        let c: Caps =
+            serde_json::from_value(serde_json::json!({"direct_edit": true, "edit_max": 10}))
+                .unwrap();
+        assert!(c.direct_edit && c.edit_max == 10);
     }
 }

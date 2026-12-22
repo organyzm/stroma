@@ -32,6 +32,8 @@ Alice owns the run's organisation, Bob is a member, Carla and Dan have no role, 
       the question refuses another; her own space keeps the trace
   K14 a call of level device: the question says where to decide; her « yes » refused; her session refused
   K15 always allow here from her session: the next call runs at once, listed, taken back, held again
+  K17 an account editing private messages (direct_edit, edit_max): the agent's answer in private is one message quoting
+      hers, edited (its passing states <EVENT_NS>.progress grouped), its end the last edit; "writing…" stops at its end
   K16 a message with three buttons in a linked place: « Reply A, B or C »; a choice is a poll response; another answer
       a message
 
@@ -405,6 +407,52 @@ def main():
               bool(read12) and bool(on12) and bool(in12) and bool(back12) and after and prefixed and once,
               {"grant": [s12, o12], "eve": se, "read": read12, "on": on12, "in": bool(in12), "back": back12, "off": off12,
                "app": app12, "dm": dm12[-5:]})
+
+        # K17: the same account, editing private messages: Eve's answer is one message in answer to Alice's, edited while
+        # it works (passing states grouped), into its end; "writing…" stops at its end only.
+        fake("POST", "/fakeown/caps", {"impersonate": False, "edit": True, "edit_secs": 86400, "typing": True,
+                                       "read_receipts": True, "direct_edit": True, "edit_max": 10})
+        ns = b.http("GET", b.DAEMON + "/healthz")[1].get("event_ns", "") or "me.organyzm.stroma"
+        since = last_seq("fakeown")
+        q17 = "q17%s" % RUN
+        inject("fakeown", {"type": "message", "place": None, "id": q17, "author": A, "text": "make a site %s" % RUN})
+        in17 = find_event(alice, own_room, lambda e: (e.get("content") or {}).get("body") == "make a site %s" % RUN)
+        txn = "k17%s%f" % (RUN, time.time())
+        s17, r17 = eve.mx("PUT", "/rooms/%s/send/m.room.message/%s" % (g.enc(own_room), txn), {
+            "msgtype": "m.notice", "body": "\u23f3 Working %s\u2026" % RUN, ns + ".progress": True,
+            "m.relates_to": {"m.in_reply_to": {"event_id": (in17 or {}).get("event_id", "")}}})
+        first17 = wait_op("fakeown", since, lambda o: o.get("op") == "direct" and o.get("user") == A["id"]
+                          and ("Working %s" % RUN) in o.get("text", ""), 40)
+
+        def edit17(n, body, progress):
+            new = {"msgtype": "m.notice", "body": body}
+            if progress:
+                new[ns + ".progress"] = True
+            eve.mx("PUT", "/rooms/%s/send/m.room.message/%s-%d" % (g.enc(own_room), txn, n), {
+                "msgtype": "m.notice", "body": "* " + body, "m.new_content": new,
+                "m.relates_to": {"rel_type": "m.replace", "event_id": (r17 or {}).get("event_id", "")}})
+        edit17(1, "\u23f3 Step one %s\u2026" % RUN, True)
+        edit17(2, "\u23f3 Step two %s\u2026" % RUN, True)
+        time.sleep(5)
+        on17 = any(o.get("op") == "typing" and o.get("on") is False and o.get("user") == A["id"]
+                                 for o in ops("fakeown", (first17 or {}).get("seq", since)))
+        edit17(3, "\u2705 Done %s" % RUN, False)
+        end17 = wait_op("fakeown", since, lambda o: o.get("op") == "direct_edit" and ("Done %s" % RUN) in o.get("text", ""), 30)
+        off17 = wait_op("fakeown", (end17 or {}).get("seq", since), lambda o: o.get("op") == "typing" and o.get("on") is False
+                        and o.get("user") == A["id"], 20)
+        time.sleep(4)
+        mine17 = [o for o in ops("fakeown", since) if o.get("op") in ("direct", "direct_edit") and o.get("user") == A["id"]]
+        news17 = [o for o in mine17 if o.get("op") == "direct"]
+        edits17 = [o for o in mine17 if o.get("op") == "direct_edit"]
+        one17 = (len(news17) == 1 and bool(first17) and first17.get("reply_to") == q17 and 1 <= len(edits17) <= 3
+                 and all(e.get("id") == first17.get("id") and e.get("reply_to") == q17 for e in edits17)
+                 and bool(end17) and mine17[-1].get("seq") == end17.get("seq"))
+        fake("POST", "/fakeown/caps", {"impersonate": False, "edit": False, "typing": True, "read_receipts": True})
+        check("K17", "an account editing private messages: the agent's answer is one message quoting hers, edited while it "
+              "works (passing states grouped), its end the last edit; \"writing…\" stops at its end only",
+              one17 and not on17 and bool(off17),
+              {"sent": s17, "first": first17, "texts": [(o.get("op"), o.get("text", "")[:40]) for o in mine17],
+               "stopped_early": on17, "off": off17})
 
         # K11: a place: read receipts for what is taken in, "writing…" renewed while the agent works, stopped at its answer;
         # refused: a message that does not call the agent, or a guest calling it: read, no "writing…".

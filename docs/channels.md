@@ -114,8 +114,15 @@ Out of Matrix: with `impersonate` (a Discord webhook) under the author's name an
 `m.mentions` of the space's own agent (`[channels] agent`, else `[agents] node_agent` with the node's key), as an
 application would. A private conversation with the connector goes to the person's own space (`[channels] private_kind`) in
 the organisation she chose (`!org <name>`, needed when she has several), the agent always mentioned; the agent's answers
-there come back to her in that private conversation (their last state, once unchanged for a few seconds, prefixed with
-the agent's name: a direct message is never edited). With `edit`, the
+there come back to her in that private conversation. Where the service edits private messages (`direct_edit`: Signal,
+Discord), an answer is **one message in answer to hers** (quoting it), sent at once and edited while the agent works,
+without the agent's name before it (the conversation is with the agent): its edits are grouped (3 s apart at least, only
+the last state of the meantime goes), counted against `edit_max` (Signal: 10 per message), a passing state (a message or
+an edit marked `<EVENT_NS>.progress: true`) never taking the last edit, kept for the end; each edit quotes her message
+again (Signal drops the quote of an edited message whose edit does not carry it). No edit left, an edit refused or too
+late: the end goes as a new message in answer to hers, once unchanged for a few seconds. The message sent is kept in the
+store (place `@<her account>|<her message>`), so that the edits of an answer still go to it after a restart. Elsewhere
+their last state goes, once unchanged for a few seconds, prefixed with the agent's name. With `edit`, the
 agent's answer and its edits (`m.replace`) become one message edited in place; without, only its last state goes, after
 `coalesce_ms`.
 
@@ -185,6 +192,8 @@ the same holes: `{link}`, `{connect}`, `{name}` (the account's name), `{app}` (`
 | `coalesce_ms` | without edits: how long a message waits for its edits | — | 4000 |
 | `typing` | the account shows it is writing | yes (trigger typing, fades by itself) | yes (`sendTyping`, stopped) |
 | `read_receipts` | the account tells an author her message was read | no | yes (`sendReceipt`, read) |
+| `direct_edit` | private messages are edited too (`direct_reply`, `direct_edit`) | yes | yes (`editTimestamp`, quote kept) |
+| `edit_max` | how many edits one message takes at most (0: no bound) | 0 | 10 |
 
 ## Writing an adapter
 

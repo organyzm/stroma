@@ -204,6 +204,18 @@ impl Adapter for FakeAdapter {
         self.op(json!({"op": "direct", "user": user, "text": text, "id": id}));
         Ok(Some(id))
     }
+    async fn direct_reply(&self, user: &str, msg: &Outgoing) -> AdapterResult<Option<String>> {
+        let id = self.new_id();
+        self.op(json!({"op": "direct", "user": user, "text": msg.text, "id": id, "reply_to": msg.reply_to}));
+        Ok(Some(id))
+    }
+    async fn direct_edit(&self, user: &str, id: &str, msg: &Outgoing) -> AdapterResult<()> {
+        if !self.caps().direct_edit {
+            return Err(AdapterError::Unsupported("edits of private messages"));
+        }
+        self.op(json!({"op": "direct_edit", "user": user, "id": id, "text": msg.text, "reply_to": msg.reply_to}));
+        Ok(())
+    }
     async fn answer(&self, reply: &str, text: &str) -> AdapterResult<()> {
         self.op(json!({"op": "answer", "reply": reply, "text": text}));
         Ok(())

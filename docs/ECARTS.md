@@ -618,3 +618,16 @@ before any code. Each line: what changed, why, and where it is decided.
 - Choices of a message are answered as polls (MSC3381 responses) or replies; Stroma's own Impulse polls (encrypted
   command rooms) are never repeated outside.
 
+## oz-glia-un-message (one message per call in a private conversation)
+
+- An answer in a private conversation is one message edited only where the service edits private messages
+  (`direct_edit`: Signal, Discord); elsewhere its last state goes once quiet, as before.
+- Its edits are counted in memory (`edit_max`); after a restart an answer found in the store is taken as half its
+  edits spent (the count is not kept). Its quote and its recipient are kept in the place of its row
+  (`@<her account>|<her message>`) of `channel_messages`, without a migration.
+- A passing state is told by `<EVENT_NS>.progress: true` on the message or its edit's `m.new_content`; an agent that
+  does not mark its states gets every edit treated as an end (grouped all the same).
+- The agent's name no longer goes before its answers in private (the conversation is with it; its first character
+  says its state); a held call's own question in private is unchanged (oz-confirmations), the agent's message is not
+  edited into it, only into the outcome.
+- A group edit on Signal quotes again only when the edit carries `reply_to` (the trunk does not keep it for places).

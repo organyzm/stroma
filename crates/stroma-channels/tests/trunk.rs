@@ -1187,6 +1187,156 @@ async fn a_private_message_is_read_then_typing_lasts_until_the_agent_answers() {
     assert!(!presence::is_on(&w.ch, &room));
 }
 
+/// An agent's message in her space, marked a passing state (`<EVENT_NS>.progress`) or not, as a new
+/// message answering `reply_to` or as an edit of `of`.
+fn agent_says(
+    room: &str,
+    id: &str,
+    agent: &str,
+    body: &str,
+    progress: bool,
+    of: Option<&str>,
+) -> Value {
+    let key = format!("{}.progress", stroma_graph::ns::EVENT_NS);
+    let mut inner = json!({ "msgtype": "m.notice", "body": body });
+    if progress {
+        inner[&key] = json!(true);
+    }
+    let content = match of {
+        None => {
+            let mut c = inner.clone();
+            c["m.relates_to"] = json!({ "m.in_reply_to": { "event_id": "$e" } });
+            c
+        }
+        Some(of) => {
+            json!({ "msgtype": "m.notice", "body": format!("* {body}"), "m.new_content": inner,
+                            "m.relates_to": { "rel_type": "m.replace", "event_id": of } })
+        }
+    };
+    room_message(room, id, agent, content)
+}
+
+/// With a service that edits private messages: the agent's answer is one message in answer to hers
+/// (quoting it), edited while it works (its passing states grouped, never taking the last edit), its
+/// end the last edit; once no edit is left, a new message in answer to hers.
+#[tokio::test]
+async fn an_answer_in_private_is_one_message_edited_in_answer_to_hers() {
+    let (w, chat, room) = presence_world().await;
+    w.fake.set_caps(Caps {
+        edit: true,
+        direct_edit: true,
+        edit_max: 3,
+        ..presence_caps()
+    });
+    connector::inbound(
+        &w.ch,
+        "fake",
+        msg(None, "m1", &bob_outside(), "fais un site"),
+    )
+    .await
+    .unwrap();
+    settle().await;
+    let since = w.fake.ops(0).len();
+    let agent = format!("@glia-{}:agents.example", chat.as_str());
+    let say = |id: &str, body: &str, progress: bool, of: Option<&str>| {
+        agent_says(&room, id, &agent, body, progress, of)
+    };
+    connector::from_matrix(&w.ch, &say("$a1", "⏳ Je m'y mets…", true, None))
+        .await
+        .unwrap();
+    settle().await;
+    for ev in [
+        say("$a2", "⏳ Je lis le site…", true, Some("$a1")),
+        say("$a3", "⏳ J'écris le site…", true, Some("$a1")),
+    ] {
+        connector::from_matrix(&w.ch, &ev).await.unwrap();
+    }
+    settle().await;
+    let ops = w.fake.ops(0)[since..].to_vec();
+    let first: Vec<&Value> = ops.iter().filter(|o| o["op"] == "direct").collect();
+    assert_eq!(first.len(), 1, "{ops:?}");
+    assert_eq!(
+        first[0]["text"], "⏳ Je m'y mets…",
+        "no name before it: {ops:?}"
+    );
+    assert_eq!(first[0]["reply_to"], "m1");
+    let id = first[0]["id"].as_str().unwrap().to_owned();
+    // The two passing states within the gap: only the last goes, as an edit quoting her message.
+    tokio::time::sleep(connector::EDIT_GAP + std::time::Duration::from_millis(500)).await;
+    let edits = |since: usize| -> Vec<Value> {
+        w.fake.ops(0)[since..]
+            .iter()
+            .filter(|o| o["op"] == "direct_edit")
+            .cloned()
+            .collect()
+    };
+    let e = edits(since);
+    assert_eq!(e.len(), 1, "{e:?}");
+    assert_eq!(
+        (
+            e[0]["text"].as_str(),
+            e[0]["id"].as_str(),
+            e[0]["reply_to"].as_str()
+        ),
+        (Some("⏳ J'écris le site…"), Some(id.as_str()), Some("m1"))
+    );
+    assert!(
+        presence::is_on(&w.ch, &room),
+        "still writing while it works"
+    );
+    // One more passing state fits (one edit left after it); the next one would take the last: dropped.
+    connector::from_matrix(&w.ch, &say("$a4", "⏳ Je publie…", true, Some("$a1")))
+        .await
+        .unwrap();
+    tokio::time::sleep(connector::EDIT_GAP + std::time::Duration::from_millis(500)).await;
+    connector::from_matrix(&w.ch, &say("$a5", "⏳ Je regarde…", true, Some("$a1")))
+        .await
+        .unwrap();
+    tokio::time::sleep(connector::EDIT_GAP + std::time::Duration::from_millis(500)).await;
+    let e = edits(since);
+    assert_eq!(e.len(), 2, "{e:?}");
+    assert_eq!(e[1]["text"], "⏳ Je publie…");
+    // The end: the last edit.
+    connector::from_matrix(
+        &w.ch,
+        &say(
+            "$a6",
+            "✅ C'est fait : https://x.example/s/site/",
+            false,
+            Some("$a1"),
+        ),
+    )
+    .await
+    .unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(800)).await;
+    let e = edits(since);
+    assert_eq!(e.len(), 3, "{e:?}");
+    assert_eq!(e[2]["text"], "✅ C'est fait : https://x.example/s/site/");
+    assert_eq!(e[2]["reply_to"], "m1");
+    assert_eq!(
+        texts(&w.fake.ops(0)[since..], "direct").len(),
+        1,
+        "one message"
+    );
+    assert!(!presence::is_on(&w.ch, &room), "writing stops at the end");
+    // No edit left: a change after the end goes as one new message in answer to hers, once quiet.
+    connector::from_matrix(
+        &w.ch,
+        &say("$a7", "✅ C'est fait, avec un détail.", false, Some("$a1")),
+    )
+    .await
+    .unwrap();
+    tokio::time::sleep(std::time::Duration::from_secs(7)).await;
+    let ops = w.fake.ops(0)[since..].to_vec();
+    let directs: Vec<&Value> = ops.iter().filter(|o| o["op"] == "direct").collect();
+    assert_eq!(directs.len(), 2, "{ops:?}");
+    assert_eq!(
+        (directs[1]["text"].as_str(), directs[1]["reply_to"].as_str()),
+        (Some("✅ C'est fait, avec un détail."), Some("m1"))
+    );
+    assert_eq!(edits(since).len(), 3);
+}
+
 #[tokio::test]
 async fn what_she_writes_in_her_space_from_the_app_comes_back_in_private_once() {
     let (w, chat, room) = presence_world().await;

@@ -42,6 +42,61 @@ pub struct Quiet {
 const PRIVATE_QUIET: Duration = Duration::from_secs(5);
 const PRIVATE_FOLLOW: Duration = Duration::from_secs(300);
 
+/// An answer of the agent in a person's private conversation with a service that edits private
+/// messages (`Caps::direct_edit`): one message, in answer to hers, edited while the agent works and
+/// into its end. Its edits are grouped (`EDIT_GAP` apart at least) and counted (`Caps::edit_max`):
+/// a passing state (`<EVENT_NS>.progress`) never takes the last edit, kept for the end.
+#[derive(Debug, Clone)]
+pub struct Live {
+    pub channel: String,
+    /// The person's outside account.
+    pub to: String,
+    /// Her message it answers (its outside ID), quoted again at each edit.
+    pub quote: Option<String>,
+    /// Its outside ID once sent, when, how many edits it had, the last one.
+    pub external_id: Option<String>,
+    pub sent_at_ms: i64,
+    pub edits: u32,
+    pub last: Option<std::time::Instant>,
+    /// The state waiting to go: its text, and whether it is a passing one.
+    pub pending: Option<(String, bool)>,
+    pub changed: std::time::Instant,
+    pub flushing: bool,
+    pub room: String,
+    pub sender: String,
+    pub born: std::time::Instant,
+}
+
+/// The least time between two edits of an answer in private (they are grouped meanwhile).
+pub const EDIT_GAP: Duration = Duration::from_secs(3);
+/// How many answers in private are followed in memory (the oldest forgotten; their edits are found
+/// again in the store).
+const LIVE_KEPT: usize = 512;
+
+/// Is this message (or this edit) a passing state of a work, which will change again
+/// (`<EVENT_NS>.progress: true`)?
+pub fn passing(content: &Value) -> bool {
+    let key = format!("{}.progress", stroma_graph::ns::EVENT_NS);
+    content.get(&key).and_then(Value::as_bool) == Some(true)
+        || content
+            .get("m.new_content")
+            .and_then(|n| n.get(&key))
+            .and_then(Value::as_bool)
+            == Some(true)
+}
+
+/// Where an answer in private is kept in the store (`channel_messages.place`): `@<her account>|<the
+/// message it answers>`, never empty (the empty place is her own messages).
+fn live_place(to: &str, quote: Option<&str>) -> String {
+    format!("@{to}|{}", quote.unwrap_or_default())
+}
+
+fn live_of_place(place: &str) -> Option<(String, Option<String>)> {
+    let rest = place.strip_prefix('@')?;
+    let (to, quote) = rest.split_once('|').unwrap_or((rest, ""));
+    Some((to.to_owned(), (!quote.is_empty()).then(|| quote.to_owned())))
+}
+
 /// How many events the connector remembers having written.
 const OWN_KEPT: usize = 2048;
 /// How long a message waits for its writer's invitation into the room (seconds).
@@ -1620,6 +1675,43 @@ async fn private_answer(
         presence::stop(ch, room.as_str()).await;
         return Ok(());
     }
+    let progress = passing(&content);
+    match render::from_matrix(ev) {
+        FromMatrix::Edit { of, body } => {
+            if live_edit(ch, &of, body, progress).await {
+                return Ok(());
+            }
+        }
+        FromMatrix::Message { body, reply_to, .. } => {
+            if let Some((acc, i)) = private_target(ch, room.as_str()).await
+                && acc.adapter.caps().edit
+                && acc.adapter.caps().direct_edit
+            {
+                let quote = quote_of(ch, &acc, reply_to.as_deref(), room.as_str()).await;
+                live_start(
+                    ch,
+                    Live {
+                        channel: acc.id.clone(),
+                        to: i.external_id.clone(),
+                        quote,
+                        external_id: None,
+                        sent_at_ms: 0,
+                        edits: 0,
+                        last: None,
+                        pending: Some((body, progress)),
+                        changed: std::time::Instant::now(),
+                        flushing: true,
+                        room: room.as_str().to_owned(),
+                        sender: sender.to_owned(),
+                        born: std::time::Instant::now(),
+                    },
+                    event_id,
+                );
+                return Ok(());
+            }
+        }
+        _ => {}
+    }
     let (key, body) = match render::from_matrix(ev) {
         FromMatrix::Message { body, .. } => (event_id, body),
         FromMatrix::Edit { of, body } => {
@@ -1668,6 +1760,210 @@ async fn private_answer(
         presence::stop(&c, &room).await;
     });
     Ok(())
+}
+
+/// The outside ID of her message an answer quotes: the event it answers when it is one of her private
+/// messages, else her last private message in that room.
+async fn quote_of(
+    ch: &Channels,
+    acc: &Account,
+    reply_to: Option<&str>,
+    room: &str,
+) -> Option<String> {
+    if let Some(r) = reply_to
+        && let Ok(Some(m)) = ch.store.map_by_event(&acc.id, r).await
+        && m.place.is_empty()
+    {
+        return Some(m.external_id);
+    }
+    ch.store
+        .map_last_private(room)
+        .await
+        .ok()
+        .flatten()
+        .filter(|m| m.channel == acc.id)
+        .map(|m| m.external_id)
+}
+
+/// A new answer in private followed (its first state sent at once).
+fn live_start(ch: &Arc<Channels>, live: Live, key: String) {
+    {
+        let mut m = ch.live.lock().unwrap_or_else(|e| e.into_inner());
+        while m.len() >= LIVE_KEPT {
+            let Some(old) = m.iter().min_by_key(|(_, l)| l.born).map(|(k, _)| k.clone()) else {
+                break;
+            };
+            m.remove(&old);
+        }
+        m.insert(key.clone(), live);
+    }
+    tokio::spawn(flush(ch.clone(), key));
+}
+
+/// An edit of an answer in private: its new state waits for its turn (true), or the answer is not one
+/// (false). After a restart the answer is found again in the store.
+async fn live_edit(ch: &Arc<Channels>, of: &str, body: String, progress: bool) -> bool {
+    let spawn = {
+        let mut m = ch.live.lock().unwrap_or_else(|e| e.into_inner());
+        m.get_mut(of).map(|l| {
+            l.pending = Some((body.clone(), progress));
+            l.changed = std::time::Instant::now();
+            !std::mem::replace(&mut l.flushing, true)
+        })
+    };
+    match spawn {
+        Some(true) => {
+            tokio::spawn(flush(ch.clone(), of.to_owned()));
+            return true;
+        }
+        Some(false) => return true,
+        None => {}
+    }
+    for acc in ch.accounts.values() {
+        let caps = acc.adapter.caps();
+        if !(caps.edit && caps.direct_edit) {
+            continue;
+        }
+        let Ok(Some(m)) = ch.store.map_by_event(&acc.id, of).await else {
+            continue;
+        };
+        let Some((to, quote)) = live_of_place(&m.place) else {
+            continue;
+        };
+        live_start(
+            ch,
+            Live {
+                channel: acc.id.clone(),
+                to,
+                quote,
+                external_id: Some(m.external_id),
+                sent_at_ms: m.at_ms,
+                // How many edits it had is not kept: half of them taken, to stay within the bound.
+                edits: caps.edit_max / 2,
+                last: None,
+                pending: Some((body, progress)),
+                changed: std::time::Instant::now(),
+                flushing: true,
+                room: m.room_id,
+                sender: m.sender,
+                born: std::time::Instant::now(),
+            },
+            of.to_owned(),
+        );
+        return true;
+    }
+    false
+}
+
+/// Sends the states of an answer in private as they come: the first one as a new message answering
+/// hers, then edits, `EDIT_GAP` apart at least (the states between grouped: only the last goes). A
+/// passing state never takes the last edit allowed; the end does. When no edit is left, the edit is
+/// refused or too late, the end goes as a new message answering hers, once it stops changing.
+async fn flush(ch: Arc<Channels>, key: String) {
+    loop {
+        let wait = {
+            let m = ch.live.lock().unwrap_or_else(|e| e.into_inner());
+            let Some(l) = m.get(&key) else { return };
+            l.last
+                .map(|t| EDIT_GAP.saturating_sub(t.elapsed()))
+                .unwrap_or_default()
+        };
+        if !wait.is_zero() {
+            tokio::time::sleep(wait).await;
+        }
+        let (l, body, progress) = {
+            let mut m = ch.live.lock().unwrap_or_else(|e| e.into_inner());
+            let Some(l) = m.get_mut(&key) else { return };
+            match l.pending.take() {
+                Some((b, p)) => (l.clone(), b, p),
+                None => {
+                    l.flushing = false;
+                    return;
+                }
+            }
+        };
+        let Some(acc) = ch.account(&l.channel).cloned() else {
+            return;
+        };
+        let caps = acc.adapter.caps();
+        // Her private conversation is with the agent: its answers go without its name before them.
+        let parts = render::outgoing_text(&caps, None, &body);
+        let msg = Outgoing {
+            text: parts.first().cloned().unwrap_or_default(),
+            reply_to: l.quote.clone(),
+            ..Outgoing::default()
+        };
+        let mut new_message = l.external_id.is_none();
+        if let Some(id) = &l.external_id {
+            let left = |n: u32| caps.edit_max == 0 || l.edits + n <= caps.edit_max;
+            if progress && !left(2) {
+                continue; // a passing state: the last edit is kept for the end
+            }
+            if !left(1) || !caps.can_edit(Channels::now_ms() - l.sent_at_ms) {
+                // No edit left: the end goes as a new message once it stops changing.
+                let quiet = l.changed.elapsed();
+                if quiet < PRIVATE_QUIET {
+                    {
+                        let mut m = ch.live.lock().unwrap_or_else(|e| e.into_inner());
+                        if let Some(x) = m.get_mut(&key)
+                            && x.pending.is_none()
+                        {
+                            x.pending = Some((body, progress));
+                        }
+                    }
+                    tokio::time::sleep(PRIVATE_QUIET - quiet).await;
+                    continue;
+                }
+                new_message = true;
+            } else if let Err(e) = acc.adapter.direct_edit(&l.to, id, &msg).await {
+                tracing::warn!(channel = %acc.id, error = %e, "an answer in private could not be edited: sent again");
+                new_message = true;
+            }
+        }
+        let mut sent = None;
+        if new_message {
+            match acc.adapter.direct_reply(&l.to, &msg).await {
+                Ok(id) => sent = Some(id),
+                Err(e) => {
+                    tracing::warn!(channel = %acc.id, error = %e, "an answer could not go back in private");
+                }
+            }
+        }
+        if !progress {
+            // A long end: what does not fit goes after it.
+            for part in parts.iter().skip(1) {
+                direct(&acc, &l.to, part).await;
+            }
+            presence::stop(&ch, &l.room).await;
+        }
+        let now = Channels::now_ms();
+        if let Some(Some(id)) = &sent {
+            let _ = ch
+                .store
+                .map_put(&Mapped {
+                    channel: acc.id.clone(),
+                    place: live_place(&l.to, l.quote.as_deref()),
+                    external_id: id.clone(),
+                    event_id: key.clone(),
+                    room_id: l.room.clone(),
+                    sender: l.sender.clone(),
+                    at_ms: now,
+                })
+                .await;
+        }
+        let mut m = ch.live.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(x) = m.get_mut(&key) else { return };
+        x.last = Some(std::time::Instant::now());
+        match sent {
+            Some(id) => {
+                x.external_id = id;
+                x.sent_at_ms = now;
+                x.edits = 0;
+            }
+            None if !new_message => x.edits += 1,
+            None => {}
+        }
+    }
 }
 
 /// What a person writes from an application in her own space of a channel (an account's own

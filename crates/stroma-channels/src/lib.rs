@@ -246,6 +246,9 @@ pub struct Channels {
     pub(crate) waiting: Mutex<BTreeMap<String, connector::Waiting>>,
     /// The agent's answers in a person's own space, waiting to go back to her in private.
     pub(crate) quiet: Mutex<BTreeMap<String, connector::Quiet>>,
+    /// The agent's answers in private conversations that edit their messages, by Matrix event: one
+    /// message each, edited while the agent works.
+    pub(crate) live: Mutex<BTreeMap<String, connector::Live>>,
     /// Who last wrote into a room from a private conversation (room: channel and outside account): her
     /// answers go back to that account (a person may have linked several of one service).
     pub(crate) private_last: Mutex<BTreeMap<String, (String, String)>>,
@@ -291,6 +294,7 @@ impl Channels {
             flows: Mutex::new(BTreeMap::new()),
             waiting: Mutex::new(BTreeMap::new()),
             quiet: Mutex::new(BTreeMap::new()),
+            live: Mutex::new(BTreeMap::new()),
             private_last: Mutex::new(BTreeMap::new()),
             admitted: Mutex::new(std::collections::HashSet::new()),
             own: Mutex::new(std::collections::VecDeque::new()),
