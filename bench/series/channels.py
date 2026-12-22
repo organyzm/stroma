@@ -419,46 +419,6 @@ def main():
               bool(org_set) and (pev or {}).get("sender") == alice.id and (pc.get("m.mentions") or {}).get("user_ids") == [eve.id],
               {"org": org_set, "event": pev})
 
-        # K17 (oz-fix-signal-edition): the Signal adapter itself against a fake signal-cli that judges edits as Signal-iOS
-        # does (an edit naming an older revision than the latest is refused). Alice links her Signal account, writes in
-        # private; Eve's answer changes four times: one message, each edit naming the revision before it, all accepted,
-        # the last state visible, no second message.
-        SA = "aci-a-" + RUN
-        up17 = b.wait_for(lambda: sig("GET", "/ops?since=0").get("clients"), 90, 2.0)
-        k17 = link_signal(alice, SA, "Alice S") if up17 else {"step": "the adapter is not connected to the fake"}
-        since17 = sig_last()
-        sig("POST", "/inject", {"source": SA, "name": "Alice S", "text": "!org Channels %s" % RUN})
-        org17 = sig_wait(since17, lambda o: o.get("method") == "send" and (o.get("params") or {}).get("recipient") == [SA])
-        sig("POST", "/inject", {"source": SA, "name": "Alice S", "text": "status please %s" % RUN})
-        in17 = find_event(alice, my_room, lambda e: (e.get("content") or {}).get("body") == "status please %s" % RUN)
-        since17 = sig_last()
-        s17, r17 = eve.mx("PUT", "/rooms/%s/send/m.room.message/k17%s%f" % (g.enc(my_room), RUN, time.time()),
-                          {"msgtype": "m.text", "body": "⏳ Working %s" % RUN})
-        ev17 = r17.get("event_id")
-        first17 = sig_wait(since17, lambda o: sig_dm(o, SA, "Working %s" % RUN) and "editTimestamp" not in o["params"], 30)
-        states = ["⏳ Step one %s" % RUN, "⏳ Step two %s" % RUN, "⏳ Step three %s" % RUN, "✅ Done %s" % RUN]
-        for st in states:
-            eve.mx("PUT", "/rooms/%s/send/m.room.message/k17e%s%f" % (g.enc(my_room), RUN, time.time()),
-                   {"msgtype": "m.text", "body": "* " + st, "m.new_content": {"msgtype": "m.text", "body": st},
-                    "m.relates_to": {"rel_type": "m.replace", "event_id": ev17}})
-            sig_wait(since17, lambda o: sig_dm(o, SA, st), 30)
-        done17 = sig_wait(since17, lambda o: sig_dm(o, SA, "Done %s" % RUN), 40)
-        time.sleep(3)
-        o17 = [o for o in sig_ops(since17) if o.get("method") == "send" and (o.get("params") or {}).get("recipient") == [SA]]
-        edits17 = [o for o in o17 if "editTimestamp" in o["params"]]
-        fresh17 = [o for o in o17 if "editTimestamp" not in o["params"]]
-        orig17 = ((first17 or {}).get("result") or {}).get("timestamp")
-        chain = [orig17] + [(o.get("result") or {}).get("timestamp") for o in edits17[:-1]]
-        shown = sig("GET", "/messages").get("messages", {}).get(str(orig17), {})
-        check("K17", "Signal (fake signal-cli judging edits as Signal-iOS): an agent's answer changed four times is one message "
-              "in private, each edit naming the revision before it, none refused, its last state shown, no second message",
-              bool(up17) and k17.get("status") == 202 and bool(org17) and bool(in17) and s17 == 200 and bool(first17)
-              and bool(done17) and len(edits17) >= 2 and not any("error" in o for o in edits17)
-              and [o["params"]["editTimestamp"] for o in edits17] == chain and len(fresh17) == 1
-              and ("Done %s" % RUN) in shown.get("text", ""),
-              {"link": k17, "org": bool(org17), "in": bool(in17), "first": first17, "edits": edits17, "fresh": fresh17,
-               "shown": shown})
-
         # K12: the private conversation with an account whose own kind of space is `private` (fakeown: a private space under
         # Alice's myspace, Eve let in): read, "writing…" until the agent's answer is back in private; what Alice writes there
         # from Matrix comes back to her in private, prefixed, once (never her message from outside).
@@ -493,6 +453,47 @@ def main():
               bool(read12) and bool(on12) and bool(in12) and bool(back12) and after and prefixed and once,
               {"grant": [s12, o12], "eve": se, "read": read12, "on": on12, "in": bool(in12), "back": back12, "off": off12,
                "app": app12, "dm": dm12[-5:]})
+
+        # K17 (oz-fix-signal-edition): the Signal adapter itself against a fake signal-cli that judges edits as Signal-iOS
+        # does (an edit naming an older revision than the latest is refused). Alice links her Signal account, writes in
+        # private (the account's own kind is `private`, as fakeown: her private space of K12, where Eve is let in); Eve's
+        # answer changes four times: one message, each edit naming the revision before it, all accepted, the last state
+        # visible, no second message.
+        SA = "aci-a-" + RUN
+        up17 = b.wait_for(lambda: sig("GET", "/ops?since=0").get("clients"), 90, 2.0)
+        k17 = link_signal(alice, SA, "Alice S") if up17 else {"step": "the adapter is not connected to the fake"}
+        since17 = sig_last()
+        sig("POST", "/inject", {"source": SA, "name": "Alice S", "text": "!org Channels %s" % RUN})
+        org17 = sig_wait(since17, lambda o: o.get("method") == "send" and (o.get("params") or {}).get("recipient") == [SA])
+        sig("POST", "/inject", {"source": SA, "name": "Alice S", "text": "status please %s" % RUN})
+        in17 = find_event(alice, own_room, lambda e: (e.get("content") or {}).get("body") == "status please %s" % RUN)
+        since17 = sig_last()
+        s17, r17 = eve.mx("PUT", "/rooms/%s/send/m.room.message/k17%s%f" % (g.enc(own_room), RUN, time.time()),
+                          {"msgtype": "m.text", "body": "⏳ Working %s" % RUN})
+        ev17 = r17.get("event_id")
+        first17 = sig_wait(since17, lambda o: sig_dm(o, SA, "Working %s" % RUN) and "editTimestamp" not in o["params"], 30)
+        states = ["⏳ Step one %s" % RUN, "⏳ Step two %s" % RUN, "⏳ Step three %s" % RUN, "✅ Done %s" % RUN]
+        for st in states:
+            eve.mx("PUT", "/rooms/%s/send/m.room.message/k17e%s%f" % (g.enc(own_room), RUN, time.time()),
+                   {"msgtype": "m.text", "body": "* " + st, "m.new_content": {"msgtype": "m.text", "body": st},
+                    "m.relates_to": {"rel_type": "m.replace", "event_id": ev17}})
+            sig_wait(since17, lambda o: sig_dm(o, SA, st), 30)
+        done17 = sig_wait(since17, lambda o: sig_dm(o, SA, "Done %s" % RUN), 40)
+        time.sleep(3)
+        o17 = [o for o in sig_ops(since17) if o.get("method") == "send" and (o.get("params") or {}).get("recipient") == [SA]]
+        edits17 = [o for o in o17 if "editTimestamp" in o["params"]]
+        fresh17 = [o for o in o17 if "editTimestamp" not in o["params"]]
+        orig17 = ((first17 or {}).get("result") or {}).get("timestamp")
+        chain = [orig17] + [(o.get("result") or {}).get("timestamp") for o in edits17[:-1]]
+        shown = sig("GET", "/messages").get("messages", {}).get(str(orig17), {})
+        check("K17", "Signal (fake signal-cli judging edits as Signal-iOS): an agent's answer changed four times is one message "
+              "in private, each edit naming the revision before it, none refused, its last state shown, no second message",
+              bool(up17) and k17.get("status") == 202 and bool(org17) and bool(in17) and s17 == 200 and bool(first17)
+              and bool(done17) and len(edits17) >= 2 and not any("error" in o for o in edits17)
+              and [o["params"]["editTimestamp"] for o in edits17] == chain and len(fresh17) == 1
+              and ("Done %s" % RUN) in shown.get("text", ""),
+              {"link": k17, "org": bool(org17), "in": bool(in17), "first": first17, "edits": edits17, "fresh": fresh17,
+               "shown": shown})
 
         # K11: a place: read receipts for what is taken in, "writing…" renewed while the agent works, stopped at its answer;
         # refused: a message that does not call the agent, or a guest calling it: read, no "writing…".
@@ -709,6 +710,7 @@ def main():
         archived = wait_op("fake", since_o, lambda o: o.get("op") == "leave" and o.get("place") == po, 60)
         said_arch = next((o for o in ops("fake", since_o) if o.get("op") == "send" and o.get("place") == po), None)
         su, ou = alice.call("identity.unbind", {"channel": "fake"})
+        alice.call("identity.unbind", {"channel": "signal"})   # K17's device of the connector goes too
         gone = b.wait_for(lambda: connector_devices(alice) <= stale, 30, 2.0)
         check("K7", "channel.unlink and an archived node: announced on both sides, the connector leaves, nothing more is "
               "copied; identity.unbind: the device leaves Alice's list",

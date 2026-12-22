@@ -146,11 +146,13 @@ name = "Fakehost"
 token_file = "/config/channels_fake_token"
 caps = { impersonate = true, edit = true, create_place = true, host = "required", place_acl = true, oauth_identity = true, commands = "slash" }
 
-# K17: the Signal adapter itself, against the bench's fake signal-cli (edits as Signal-iOS applies them)
+# K17: the Signal adapter itself, against the bench's fake signal-cli (edits as Signal-iOS applies them); its own kind of a
+# person's space is `private`, as fakeown (K12's private space, where the agent is let in)
 [[channels.accounts]]
 id = "signal"
 adapter = "signal"
 name = "Signal"
+private_kind = "private"
 number = "+15550000001"
 rpc = "fake-signal-cli:7583"
 
