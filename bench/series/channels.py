@@ -34,6 +34,8 @@ Alice owns the run's organisation, Bob is a member, Carla and Dan have no role, 
   K15 always allow here from her session: the next call runs at once, listed, taken back, held again
   K16 a message with three buttons in a linked place: « Reply A, B or C »; a choice is a poll response; another answer
       a message
+  K17 the Signal adapter against a fake signal-cli judging edits as Signal-iOS (bench/fakes/signal-cli): an agent's
+      answer changed four times in private is one message, each edit naming the revision before it, none refused
 
 Prints one line per check, then RESUME; exit 0 only when every check passes. Result in
 <STROMA_BENCH_HOME>/state/channels-last.json.
@@ -223,6 +225,51 @@ def connect_token(account, since, ext):
     return re.search(r"/_stroma/channels/connect/(\S+)", dm["text"]).group(1)
 
 
+def sig(method, path, body=None):
+    """The bench's fake signal-cli (K17), driven through its control port inside its container."""
+    args = ["exec", "-T", "fake-signal-cli", "python3", "/app/fake.py", "ctl", method, path]
+    if body is not None:
+        args.append(json.dumps(body))
+    try:
+        return json.loads(b.dc(*args).stdout or "{}")
+    except Exception as e:  # noqa: BLE001
+        return {"error": str(e)}
+
+
+def sig_ops(since=0):
+    return sig("GET", "/ops?since=%d" % since).get("ops", [])
+
+
+def sig_last():
+    o = sig_ops()
+    return o[-1]["seq"] if o else 0
+
+
+def sig_wait(since, pred, timeout=60):
+    return b.wait_for(lambda: next((o for o in sig_ops(since) if pred(o)), None), timeout, 1.0)
+
+
+def sig_dm(o, aci, needle):
+    p = o.get("params") or {}
+    return o.get("method") == "send" and p.get("recipient") == [aci] and needle in p.get("message", "")
+
+
+def link_signal(person, aci, name):
+    """The person writes "link" to the Signal account in private, opens the link, signs in, confirms from her device."""
+    since = sig_last()
+    sig("POST", "/inject", {"source": aci, "name": name, "text": "lier"})
+    dm = sig_wait(since, lambda o: sig_dm(o, aci, "/_stroma/channels/link/"))
+    if not dm:
+        return {"step": "no link", "ops": sig_ops(since)}
+    url = re.search(r"https://\S+/_stroma/channels/link/\S+", dm["params"]["message"]).group(0)
+    s, text, trail = browse(url, person.user, b.password(person.user))
+    call = re.search(r"<!-- call:([^ ]+) -->", text)
+    out = {"status": s, "trail": trail, "call": call.group(1) if call else None}
+    if s == 202 and call:
+        out["decided"] = devices.decide(person, [call.group(1)])
+    return out
+
+
 def main():
     alice, bob, carla, eve = g.Person("alice"), g.Person("bob"), g.Person("carla"), g.Person("eve")
     A, B, C = user("a-" + RUN, "Alice F"), user("b-" + RUN, "Bob F"), user("c-" + RUN, "Carla F")
@@ -233,6 +280,7 @@ def main():
         # Identities of earlier runs end first (each run links new outside accounts).
         for p_ in (alice, bob, carla):
             p_.call("identity.unbind", {"channel": "fake"})
+        alice.call("identity.unbind", {"channel": "signal"})
         org = g.create(alice, "Channels %s" % RUN, "organization")
         site = g.create(alice, "Site %s" % RUN, "project", org)
         s, out = alice.call("role.grant", {"node": org, "user": bob.id, "role": "member"})
@@ -370,6 +418,46 @@ def main():
               "written by her, the agent called without a mention",
               bool(org_set) and (pev or {}).get("sender") == alice.id and (pc.get("m.mentions") or {}).get("user_ids") == [eve.id],
               {"org": org_set, "event": pev})
+
+        # K17 (oz-fix-signal-edition): the Signal adapter itself against a fake signal-cli that judges edits as Signal-iOS
+        # does (an edit naming an older revision than the latest is refused). Alice links her Signal account, writes in
+        # private; Eve's answer changes four times: one message, each edit naming the revision before it, all accepted,
+        # the last state visible, no second message.
+        SA = "aci-a-" + RUN
+        up17 = b.wait_for(lambda: sig("GET", "/ops?since=0").get("clients"), 90, 2.0)
+        k17 = link_signal(alice, SA, "Alice S") if up17 else {"step": "the adapter is not connected to the fake"}
+        since17 = sig_last()
+        sig("POST", "/inject", {"source": SA, "name": "Alice S", "text": "!org Channels %s" % RUN})
+        org17 = sig_wait(since17, lambda o: o.get("method") == "send" and (o.get("params") or {}).get("recipient") == [SA])
+        sig("POST", "/inject", {"source": SA, "name": "Alice S", "text": "status please %s" % RUN})
+        in17 = find_event(alice, my_room, lambda e: (e.get("content") or {}).get("body") == "status please %s" % RUN)
+        since17 = sig_last()
+        s17, r17 = eve.mx("PUT", "/rooms/%s/send/m.room.message/k17%s%f" % (g.enc(my_room), RUN, time.time()),
+                          {"msgtype": "m.text", "body": "⏳ Working %s" % RUN})
+        ev17 = r17.get("event_id")
+        first17 = sig_wait(since17, lambda o: sig_dm(o, SA, "Working %s" % RUN) and "editTimestamp" not in o["params"], 30)
+        states = ["⏳ Step one %s" % RUN, "⏳ Step two %s" % RUN, "⏳ Step three %s" % RUN, "✅ Done %s" % RUN]
+        for st in states:
+            eve.mx("PUT", "/rooms/%s/send/m.room.message/k17e%s%f" % (g.enc(my_room), RUN, time.time()),
+                   {"msgtype": "m.text", "body": "* " + st, "m.new_content": {"msgtype": "m.text", "body": st},
+                    "m.relates_to": {"rel_type": "m.replace", "event_id": ev17}})
+            sig_wait(since17, lambda o: sig_dm(o, SA, st), 30)
+        done17 = sig_wait(since17, lambda o: sig_dm(o, SA, "Done %s" % RUN), 40)
+        time.sleep(3)
+        o17 = [o for o in sig_ops(since17) if o.get("method") == "send" and (o.get("params") or {}).get("recipient") == [SA]]
+        edits17 = [o for o in o17 if "editTimestamp" in o["params"]]
+        fresh17 = [o for o in o17 if "editTimestamp" not in o["params"]]
+        orig17 = ((first17 or {}).get("result") or {}).get("timestamp")
+        chain = [orig17] + [(o.get("result") or {}).get("timestamp") for o in edits17[:-1]]
+        shown = sig("GET", "/messages").get("messages", {}).get(str(orig17), {})
+        check("K17", "Signal (fake signal-cli judging edits as Signal-iOS): an agent's answer changed four times is one message "
+              "in private, each edit naming the revision before it, none refused, its last state shown, no second message",
+              bool(up17) and k17.get("status") == 202 and bool(org17) and bool(in17) and s17 == 200 and bool(first17)
+              and bool(done17) and len(edits17) >= 2 and not any("error" in o for o in edits17)
+              and [o["params"]["editTimestamp"] for o in edits17] == chain and len(fresh17) == 1
+              and ("Done %s" % RUN) in shown.get("text", ""),
+              {"link": k17, "org": bool(org17), "in": bool(in17), "first": first17, "edits": edits17, "fresh": fresh17,
+               "shown": shown})
 
         # K12: the private conversation with an account whose own kind of space is `private` (fakeown: a private space under
         # Alice's myspace, Eve let in): read, "writing…" until the agent's answer is back in private; what Alice writes there

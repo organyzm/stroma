@@ -170,6 +170,17 @@ services:
     mem_limit: 64m
     networks: [bench]
 
+  # A fake signal-cli (CHANNELS K17): signal-cli's JSON-RPC as the Signal account of [channels] talks it, edits judged as
+  # Signal-iOS applies them. Bench network only, no port: the series drives it with docker compose exec.
+  fake-signal-cli:
+    <<: *service
+    image: python:3.13-alpine
+    command: ["python3", "-u", "/app/fake.py"]
+    volumes:
+      - ${STROMA_BENCH_HOME}/src/bench/fakes/signal-cli:/app:ro
+    mem_limit: 64m
+    networks: [bench]
+
   # A capability written with @matrix-stroma/sdk (stroma-09, SDK series): examples/capabilities/tickets, run by Node from its
   # TypeScript sources (the SDK linked from the copied repository by install.sh). Bench network only, no port: the series
   # reaches it with docker compose exec.

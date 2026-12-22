@@ -64,7 +64,16 @@ pub struct SignalAdapter {
     waiters: Waiters,
     /// The members and requesting members of each group, as last seen (entries are their differences).
     seen: Mutex<HashMap<String, Seen>>,
+    /// Each edited message of the account: the timestamp of its original -> that of its latest revision. An
+    /// edit targets the latest revision: Signal-iOS gives the visible revision the edit's own timestamp and
+    /// keeps the original's on a copy of the past revision, so an edit naming the original applies there once
+    /// only (Android finds the original either way, Desktop targets the latest too). In memory: after a
+    /// restart, the original (the ID the connector knows).
+    revisions: Mutex<HashMap<u64, u64>>,
 }
+
+/// How many edited messages the adapter remembers (Signal allows edits for 24 hours).
+const REVISIONS_KEPT: usize = 1024;
 
 /// The ID of a Signal message: its author and its timestamp (`self` for the account's own).
 pub fn message_id(author: &str, ts: u64) -> String {
@@ -296,7 +305,29 @@ impl SignalAdapter {
             out: Mutex::new(None),
             waiters: Arc::new(Mutex::new(HashMap::new())),
             seen: Mutex::new(HashMap::new()),
+            revisions: Mutex::new(HashMap::new()),
         }
+    }
+
+    /// The timestamp an edit of the message `original` targets: its latest revision sent, else itself.
+    fn latest_revision(&self, original: u64) -> u64 {
+        self.revisions
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&original)
+            .copied()
+            .unwrap_or(original)
+    }
+
+    fn revised(&self, original: u64, revision: u64) {
+        let mut m = self.revisions.lock().unwrap_or_else(|e| e.into_inner());
+        if m.len() >= REVISIONS_KEPT
+            && !m.contains_key(&original)
+            && let Some(oldest) = m.keys().min().copied()
+        {
+            m.remove(&oldest);
+        }
+        m.insert(original, revision);
     }
 
     /// One JSON-RPC call to signal-cli (the account added to its parameters).
@@ -452,20 +483,33 @@ impl SignalAdapter {
         result
     }
 
-    /// An edit sent with the quote of the message it answers (an edit without it would drop the quote
-    /// in the apps); signal-cli refusing the pair, the edit alone.
-    async fn send_edit(&self, p: Value, reply_to: Option<&str>) -> AdapterResult<()> {
+    /// An edit of the message `original`, aimed at its latest revision, sent with the quote of the message
+    /// it answers (an edit without it would drop the quote in the apps); signal-cli refusing the pair, the
+    /// edit alone. The timestamp signal-cli gives the edit becomes the message's latest revision.
+    async fn send_edit(
+        &self,
+        original: u64,
+        mut p: Value,
+        reply_to: Option<&str>,
+    ) -> AdapterResult<()> {
+        p["editTimestamp"] = json!(self.latest_revision(original));
+        let mut sent = None;
         if let Some(r) = reply_to
             && let Ok((author, ts)) = self.target(r)
         {
             let mut q = p.clone();
             q["quoteTimestamp"] = json!(ts);
             q["quoteAuthor"] = json!(author);
-            if self.rpc("send", q).await.is_ok() {
-                return Ok(());
-            }
+            sent = self.rpc("send", q).await.ok();
         }
-        self.rpc("send", p).await.map(|_| ())
+        let v = match sent {
+            Some(v) => v,
+            None => self.rpc("send", p).await?,
+        };
+        if let Some(ts) = v.get("timestamp").and_then(Value::as_u64) {
+            self.revised(original, ts);
+        }
+        Ok(())
     }
 
     fn target(&self, id: &str) -> AdapterResult<(String, u64)> {
@@ -537,10 +581,12 @@ impl Adapter for SignalAdapter {
 
     async fn edit(&self, place: &str, id: &str, msg: &Outgoing) -> AdapterResult<()> {
         let (_, ts) = self.target(id)?;
-        let p = json!({ "groupId": place, "message": msg.text, "editTimestamp": ts });
-        self.send_edit(p, msg.reply_to.as_deref()).await
+        let p = json!({ "groupId": place, "message": msg.text });
+        self.send_edit(ts, p, msg.reply_to.as_deref()).await
     }
 
+    /// A deletion names the original message (Signal's apps find an edited message by its original
+    /// timestamp for a remote delete), never a revision.
     async fn delete(&self, place: &str, id: &str) -> AdapterResult<()> {
         let (_, ts) = self.target(id)?;
         self.rpc(
@@ -616,14 +662,26 @@ impl Adapter for SignalAdapter {
         reply_to: Option<&str>,
     ) -> AdapterResult<()> {
         let (_, ts) = self.target(id)?;
-        let p = json!({ "recipient": [user], "message": text, "editTimestamp": ts });
-        self.send_edit(p, reply_to).await
+        let p = json!({ "recipient": [user], "message": text });
+        self.send_edit(ts, p, reply_to).await
     }
 
     /// A message is its timestamp: the account's own is `self:<ts>`, quoted or reacted to it is
-    /// `<its ACI>:<ts>`.
+    /// `<its ACI>:<ts>`. A revision of an edited message of the account (quoted or reacted to from
+    /// Signal-iOS, which shows it under the edit's timestamp) is its original.
     fn message_key(&self, id: &str) -> String {
-        split_id(id).map_or_else(|| id.to_owned(), |(_, ts)| ts.to_string())
+        split_id(id).map_or_else(
+            || id.to_owned(),
+            |(_, ts)| {
+                self.revisions
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .iter()
+                    .find(|(_, r)| **r == ts)
+                    .map_or(ts, |(o, _)| *o)
+                    .to_string()
+            },
+        )
     }
 
     async fn members(&self, place: &str) -> AdapterResult<Vec<ExtUser>> {
@@ -838,6 +896,129 @@ mod tests {
         // In a group too, the receipt goes to the author.
         assert_eq!(seen[3]["params"]["recipient"], "aci-2");
         assert!(caps().typing && caps().read_receipts);
+    }
+
+    /// A fake signal-cli that edits like Signal-iOS: each send gets a new timestamp, an edit must name the
+    /// latest revision of its message (an edit of an older one is refused). Three edits in a row in private
+    /// and two in a group each target the timestamp signal-cli gave the previous one; the quote stays on each;
+    /// a deletion names the original; a revision quoted back is its original.
+    #[tokio::test]
+    async fn each_edit_targets_the_latest_revision() {
+        use tokio::io::AsyncBufReadExt;
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        let server = tokio::spawn(async move {
+            let (sock, _) = listener.accept().await.unwrap();
+            let (r, mut w) = sock.into_split();
+            let mut lines = tokio::io::BufReader::new(r).lines();
+            let (mut next, mut latest, mut seen) =
+                (1000u64, HashMap::<u64, u64>::new(), Vec::new());
+            while let Ok(Some(line)) = lines.next_line().await {
+                let req: Value = serde_json::from_str(&line).unwrap();
+                let p = &req["params"];
+                let answer = match p["editTimestamp"].as_u64() {
+                    Some(t) if !latest.values().any(|v| *v == t) => {
+                        json!({ "jsonrpc": "2.0", "id": req["id"], "error": { "message": "edit of an old revision" } })
+                    }
+                    edit => {
+                        next += 1;
+                        match edit {
+                            Some(t) => {
+                                let o = *latest.iter().find(|(_, v)| **v == t).unwrap().0;
+                                latest.insert(o, next);
+                            }
+                            None => {
+                                latest.insert(next, next);
+                            }
+                        }
+                        json!({ "jsonrpc": "2.0", "id": req["id"], "result": { "timestamp": next } })
+                    }
+                };
+                w.write_all(format!("{answer}\n").as_bytes()).await.unwrap();
+                let done = req["method"] == "remoteDelete";
+                seen.push(req);
+                if done {
+                    break;
+                }
+            }
+            seen
+        });
+        let a = Arc::new(SignalAdapter::new(
+            "Signal",
+            SignalConfig {
+                number: "+1555".into(),
+                rpc: addr,
+            },
+        ));
+        let (tx, _rx) = mpsc::channel(8);
+        let runner = a.clone();
+        tokio::spawn(async move { runner.run(tx).await });
+        let mut id = None;
+        for _ in 0..50 {
+            if let Ok(i) = a
+                .direct_reply("aci-1", "⏳ working", Some("aci-1:42"))
+                .await
+            {
+                id = i;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        let id = id.unwrap();
+        assert_eq!(id, "self:1001");
+        for t in ["⏳ step 1", "⏳ step 2", "✅ done"] {
+            a.direct_edit("aci-1", &id, t, Some("aci-1:42"))
+                .await
+                .unwrap();
+        }
+        let g = a
+            .send(
+                "G1",
+                &Outgoing {
+                    text: "first".into(),
+                    ..Outgoing::default()
+                },
+            )
+            .await
+            .unwrap();
+        for t in ["second", "third"] {
+            a.edit(
+                "G1",
+                &g,
+                &Outgoing {
+                    text: t.into(),
+                    ..Outgoing::default()
+                },
+            )
+            .await
+            .unwrap();
+        }
+        // Quoted or reacted to from iOS under its latest revision: still the original message.
+        assert_eq!(a.message_key("aci-1:1004"), "1001");
+        assert_eq!(a.message_key("aci-1:42"), "42");
+        a.delete("G1", &g).await.unwrap();
+        let seen = server.await.unwrap();
+        let edits: Vec<&Value> = seen
+            .iter()
+            .filter(|r| r["params"].get("editTimestamp").is_some())
+            .collect();
+        assert_eq!(
+            edits
+                .iter()
+                .map(|r| r["params"]["editTimestamp"].as_u64().unwrap())
+                .collect::<Vec<_>>(),
+            vec![1001, 1002, 1003, 1005, 1006]
+        );
+        assert!(
+            edits[..3]
+                .iter()
+                .all(|r| r["params"]["quoteTimestamp"] == 42
+                    && r["params"]["quoteAuthor"] == "aci-1")
+        );
+        assert_eq!(edits[2]["params"]["message"], "✅ done");
+        let del = seen.last().unwrap();
+        assert_eq!(del["method"], "remoteDelete");
+        assert_eq!(del["params"]["targetTimestamp"], 1005);
     }
 
     /// A fake signal-cli: answers each call with a timestamp and sends one message notification.
