@@ -452,6 +452,22 @@ impl SignalAdapter {
         result
     }
 
+    /// An edit sent with the quote of the message it answers (an edit without it would drop the quote
+    /// in the apps); signal-cli refusing the pair, the edit alone.
+    async fn send_edit(&self, p: Value, reply_to: Option<&str>) -> AdapterResult<()> {
+        if let Some(r) = reply_to
+            && let Ok((author, ts)) = self.target(r)
+        {
+            let mut q = p.clone();
+            q["quoteTimestamp"] = json!(ts);
+            q["quoteAuthor"] = json!(author);
+            if self.rpc("send", q).await.is_ok() {
+                return Ok(());
+            }
+        }
+        self.rpc("send", p).await.map(|_| ())
+    }
+
     fn target(&self, id: &str) -> AdapterResult<(String, u64)> {
         let (a, ts) = split_id(id).ok_or(AdapterError::Refused("not a Signal message".into()))?;
         Ok((
@@ -521,12 +537,8 @@ impl Adapter for SignalAdapter {
 
     async fn edit(&self, place: &str, id: &str, msg: &Outgoing) -> AdapterResult<()> {
         let (_, ts) = self.target(id)?;
-        self.rpc(
-            "send",
-            json!({ "groupId": place, "message": msg.text, "editTimestamp": ts }),
-        )
-        .await
-        .map(|_| ())
+        let p = json!({ "groupId": place, "message": msg.text, "editTimestamp": ts });
+        self.send_edit(p, msg.reply_to.as_deref()).await
     }
 
     async fn delete(&self, place: &str, id: &str) -> AdapterResult<()> {
@@ -570,12 +582,42 @@ impl Adapter for SignalAdapter {
     }
 
     async fn direct_id(&self, user: &str, text: &str) -> AdapterResult<Option<String>> {
-        let v = self
-            .rpc("send", json!({ "recipient": [user], "message": text }))
-            .await?;
+        self.direct_reply(user, text, None).await
+    }
+
+    fn direct_edits(&self) -> bool {
+        true
+    }
+
+    async fn direct_reply(
+        &self,
+        user: &str,
+        text: &str,
+        reply_to: Option<&str>,
+    ) -> AdapterResult<Option<String>> {
+        let mut p = json!({ "recipient": [user], "message": text });
+        if let Some(r) = reply_to
+            && let Ok((author, ts)) = self.target(r)
+        {
+            p["quoteTimestamp"] = json!(ts);
+            p["quoteAuthor"] = json!(author);
+        }
+        let v = self.rpc("send", p).await?;
         Ok(v.get("timestamp")
             .and_then(Value::as_u64)
             .map(|ts| message_id("self", ts)))
+    }
+
+    async fn direct_edit(
+        &self,
+        user: &str,
+        id: &str,
+        text: &str,
+        reply_to: Option<&str>,
+    ) -> AdapterResult<()> {
+        let (_, ts) = self.target(id)?;
+        let p = json!({ "recipient": [user], "message": text, "editTimestamp": ts });
+        self.send_edit(p, reply_to).await
     }
 
     /// A message is its timestamp: the account's own is `self:<ts>`, quoted or reacted to it is

@@ -56,6 +56,37 @@ pub trait Adapter: Send + Sync + fmt::Debug {
     async fn direct(&self, user: &str, text: &str) -> AdapterResult<()>;
     /// The same, with the outside ID of the message when the service gives it (a question whose
     /// answer may quote it or react to it, oz-confirmations).
+    /// Whether a direct message of the account can be edited afterwards (`direct_reply`, `direct_edit`):
+    /// an agent's answer in a private conversation then goes out at once and is edited in place.
+    fn direct_edits(&self) -> bool {
+        false
+    }
+
+    /// A direct message answering one of hers (`reply_to`: its id, quoted when the service can); its id.
+    async fn direct_reply(
+        &self,
+        user: &str,
+        text: &str,
+        reply_to: Option<&str>,
+    ) -> AdapterResult<Option<String>> {
+        let _ = reply_to;
+        self.direct_id(user, text).await
+    }
+
+    /// A direct message of the account replaced by a new text (the quote of `reply_to` kept).
+    async fn direct_edit(
+        &self,
+        user: &str,
+        id: &str,
+        text: &str,
+        reply_to: Option<&str>,
+    ) -> AdapterResult<()> {
+        let _ = (user, id, text, reply_to);
+        Err(AdapterError::Refused(
+            "direct messages are not edited here".into(),
+        ))
+    }
+
     async fn direct_id(&self, user: &str, text: &str) -> AdapterResult<Option<String>> {
         self.direct(user, text).await.map(|()| None)
     }

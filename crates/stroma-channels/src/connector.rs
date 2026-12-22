@@ -36,11 +36,44 @@ pub struct Waiting {
 pub struct Quiet {
     pub body: String,
     pub at: std::time::Instant,
+    /// The event of hers it answers (quoted outside).
+    pub reply_to: Option<String>,
+}
+
+/// An agent's answer sent in a private conversation whose service edits direct messages: one message per
+/// answer, edited in place (a few edits, grouped), the quote of her message kept.
+#[derive(Debug, Clone)]
+pub struct Sent {
+    pub channel: String,
+    pub to: String,
+    pub id: String,
+    pub quote: Option<String>,
+    pub name: String,
+    /// The body last sent, and the latest one.
+    pub sent: String,
+    pub want: String,
+    /// The pieces sent after the first one (a long answer).
+    pub tail: Vec<String>,
+    pub edits: u32,
+    pub last: std::time::Instant,
+    pub changed: std::time::Instant,
+    pub flushing: bool,
 }
 
 /// How long an answer must stay unchanged before it goes back in private, and how long it is followed.
 const PRIVATE_QUIET: Duration = Duration::from_secs(5);
 const PRIVATE_FOLLOW: Duration = Duration::from_secs(300);
+/// With edits of direct messages: the answer goes out after 2 s without change (6 s at most), then its
+/// changes are edits at least EDIT_GAP apart, each after EDIT_QUIET without change; the last edit the
+/// service allows (MAX_EDITS, Signal's limit with room) waits LAST_QUIET, the answer's end; past it, or an
+/// edit refused, the latest text goes as a new message answering hers.
+const FIRST_QUIET: Duration = Duration::from_secs(2);
+const FIRST_MAX: Duration = Duration::from_secs(6);
+const EDIT_GAP: Duration = Duration::from_secs(4);
+const EDIT_QUIET: Duration = Duration::from_millis(1500);
+const LAST_QUIET: Duration = Duration::from_secs(20);
+const MAX_EDITS: u32 = 9;
+const SENT_KEPT: usize = 512;
 
 /// How many events the connector remembers having written.
 const OWN_KEPT: usize = 2048;
@@ -1620,18 +1653,18 @@ async fn private_answer(
         presence::stop(ch, room.as_str()).await;
         return Ok(());
     }
-    let (key, body) = match render::from_matrix(ev) {
-        FromMatrix::Message { body, .. } => (event_id, body),
+    let (key, body, reply_to) = match render::from_matrix(ev) {
+        FromMatrix::Message { body, reply_to, .. } => (event_id, body, reply_to),
         FromMatrix::Edit { of, body } => {
-            if let Some(q) = ch
-                .quiet
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .get_mut(&of)
             {
-                q.body = body;
-                q.at = std::time::Instant::now();
+                let mut quiet = ch.quiet.lock().unwrap_or_else(|e| e.into_inner());
+                if let Some(q) = quiet.get_mut(&of) {
+                    q.body = body;
+                    q.at = std::time::Instant::now();
+                    return Ok(());
+                }
             }
+            private_edit(ch, &of, body);
             return Ok(());
         }
         _ => return Ok(()),
@@ -1642,32 +1675,196 @@ async fn private_answer(
         Quiet {
             body,
             at: std::time::Instant::now(),
+            reply_to,
         },
     );
     let (c, room) = (ch.clone(), room.as_str().to_owned());
     tokio::spawn(async move {
         let start = std::time::Instant::now();
+        // A service that edits direct messages: the answer goes out at once and follows its changes.
+        let tick = Duration::from_millis(500);
+        tokio::time::sleep(tick).await;
+        let edits = private_target(&c, &room)
+            .await
+            .is_some_and(|(a, _)| a.adapter.direct_edits());
+        let (quiet, follow) = if edits {
+            (FIRST_QUIET, FIRST_MAX)
+        } else {
+            (PRIVATE_QUIET, PRIVATE_FOLLOW)
+        };
         let q = loop {
-            tokio::time::sleep(PRIVATE_QUIET).await;
-            let mut m = c.quiet.lock().unwrap_or_else(|e| e.into_inner());
-            match m.get(&key) {
-                Some(q) if q.at.elapsed() >= PRIVATE_QUIET || start.elapsed() >= PRIVATE_FOLLOW => {
-                    if let Some(q) = m.remove(&key) {
-                        break q;
+            {
+                let mut m = c.quiet.lock().unwrap_or_else(|e| e.into_inner());
+                match m.get(&key) {
+                    Some(q) if q.at.elapsed() >= quiet || start.elapsed() >= follow => {
+                        if let Some(q) = m.remove(&key) {
+                            break q;
+                        }
+                        return;
                     }
-                    return;
+                    Some(_) => {}
+                    None => return,
                 }
-                Some(_) => {}
-                None => return,
             }
+            tokio::time::sleep(tick).await;
         };
         // Where it goes, read once it is quiet (the person's own message is mapped by then).
-        if let Err(e) = private_send(&c, &room, &author, &q.body).await {
+        let sent = if edits {
+            private_first(&c, &room, &author, &q.body, q.reply_to.as_deref(), &key).await
+        } else {
+            private_send(&c, &room, &author, &q.body).await
+        };
+        if let Err(e) = sent {
             tracing::warn!(room, error = %e, "an answer could not go back in private");
         }
         presence::stop(&c, &room).await;
     });
     Ok(())
+}
+
+/// The first state of an agent's answer in her private conversation, answering her message; kept to be
+/// edited as the answer changes.
+async fn private_first(
+    ch: &Arc<Channels>,
+    room: &str,
+    author: &ExtUser,
+    body: &str,
+    reply_to: Option<&str>,
+    event_id: &str,
+) -> Result<(), String> {
+    let Some((acc, i)) = private_target(ch, room).await else {
+        return private_send(ch, room, author, body).await;
+    };
+    let to = i.external_id.clone();
+    let quote = match reply_to {
+        Some(r) => ch
+            .store
+            .map_by_event(&acc.id, r)
+            .await
+            .ok()
+            .flatten()
+            .map(|m| m.external_id),
+        None => None,
+    };
+    let caps = acc.adapter.caps();
+    let mut texts = render::marked_text(&caps, Some(author.name.as_str()), body).into_iter();
+    let first = texts.next().unwrap_or_default();
+    let id = acc
+        .adapter
+        .direct_reply(&to, &first, quote.as_deref())
+        .await
+        .map_err(|e| e.to_string())?;
+    let tail: Vec<String> = texts.collect();
+    for t in &tail {
+        direct(&acc, &to, t).await;
+    }
+    if let Some(id) = id {
+        let now = std::time::Instant::now();
+        let mut m = ch.private_sent.lock().unwrap_or_else(|e| e.into_inner());
+        if m.len() >= SENT_KEPT
+            && let Some(old) = m.iter().min_by_key(|(_, s)| s.last).map(|(k, _)| k.clone())
+        {
+            m.remove(&old);
+        }
+        m.insert(
+            event_id.to_owned(),
+            Sent {
+                channel: acc.id.clone(),
+                to,
+                id,
+                quote,
+                name: author.name.clone(),
+                sent: body.to_owned(),
+                want: body.to_owned(),
+                tail,
+                edits: 0,
+                last: now,
+                changed: now,
+                flushing: false,
+            },
+        );
+    }
+    Ok(())
+}
+
+/// A change of an answer already sent in private: edited there, grouped (`private_flush`).
+fn private_edit(ch: &Arc<Channels>, of: &str, body: String) -> bool {
+    let mut m = ch.private_sent.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(s) = m.get_mut(of) else {
+        return false;
+    };
+    s.want = body;
+    s.changed = std::time::Instant::now();
+    if s.flushing {
+        return true;
+    }
+    s.flushing = true;
+    drop(m);
+    let (c, key) = (ch.clone(), of.to_owned());
+    tokio::spawn(async move { private_flush(&c, &key).await });
+    true
+}
+
+async fn private_flush(ch: &Arc<Channels>, key: &str) {
+    loop {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let job = {
+            let mut m = ch.private_sent.lock().unwrap_or_else(|e| e.into_inner());
+            let Some(s) = m.get_mut(key) else {
+                return;
+            };
+            let left = MAX_EDITS.saturating_sub(s.edits);
+            let quiet = if left <= 1 { LAST_QUIET } else { EDIT_QUIET };
+            if s.want == s.sent {
+                s.flushing = false;
+                return;
+            }
+            if s.changed.elapsed() < quiet || s.last.elapsed() < EDIT_GAP {
+                continue;
+            }
+            s.clone()
+        };
+        let Some(acc) = ch.account(&job.channel).cloned() else {
+            return;
+        };
+        let caps = acc.adapter.caps();
+        let mut texts = render::marked_text(&caps, Some(job.name.as_str()), &job.want).into_iter();
+        let first = texts.next().unwrap_or_default();
+        let tail: Vec<String> = texts.collect();
+        let edited = job.edits < MAX_EDITS
+            && acc
+                .adapter
+                .direct_edit(&job.to, &job.id, &first, job.quote.as_deref())
+                .await
+                .is_ok();
+        let new_id = if edited {
+            None
+        } else {
+            acc.adapter
+                .direct_reply(&job.to, &first, job.quote.as_deref())
+                .await
+                .ok()
+                .flatten()
+        };
+        if tail != job.tail {
+            for t in &tail {
+                direct(&acc, &job.to, t).await;
+            }
+        }
+        let mut m = ch.private_sent.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(s) = m.get_mut(key) else {
+            return;
+        };
+        s.sent = job.want.clone();
+        s.tail = tail;
+        s.last = std::time::Instant::now();
+        if edited {
+            s.edits += 1;
+        } else if let Some(id) = new_id {
+            s.id = id;
+            s.edits = 0;
+        }
+    }
 }
 
 /// What a person writes from an application in her own space of a channel (an account's own
@@ -1791,7 +1988,7 @@ async fn private_send(
         && let Some(acc) = ch.account(&channel).cloned()
     {
         let caps = acc.adapter.caps();
-        for t in render::outgoing_text(&caps, Some(author.name.as_str()), body) {
+        for t in render::marked_text(&caps, Some(author.name.as_str()), body) {
             direct(&acc, &to, &t).await;
         }
         return Ok(());
@@ -1821,7 +2018,7 @@ async fn private_send(
         return Ok(());
     };
     let caps = acc.adapter.caps();
-    for t in render::outgoing_text(&caps, Some(author.name.as_str()), body) {
+    for t in render::marked_text(&caps, Some(author.name.as_str()), body) {
         direct(&acc, &to, &t).await;
     }
     Ok(())
@@ -1880,6 +2077,15 @@ async fn out_one(
                     .map(|m| m.external_id),
                 None => None,
             };
+            if let Some(r) = &reply {
+                let mut m = ch.replies.lock().unwrap_or_else(|e| e.into_inner());
+                if m.len() >= 2048
+                    && let Some(k) = m.keys().next().cloned()
+                {
+                    m.remove(&k);
+                }
+                m.insert(format!("{}|{}", acc.id, event_id), r.clone());
+            }
             if caps.edit {
                 send_out(
                     ch,
@@ -1956,15 +2162,22 @@ async fn out_one(
                 return Ok(());
             };
             let author = author_of(ch, sender).await;
-            let texts = render::outgoing_text(
+            let texts = render::marked_text(
                 &caps,
                 (!caps.impersonate).then_some(author.name.as_str()),
                 body,
             );
             if caps.can_edit(Channels::now_ms() - m.at_ms) {
+                let reply_to = ch
+                    .replies
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .get(&format!("{}|{}", acc.id, of))
+                    .cloned();
                 let msg = Outgoing {
                     text: texts.first().cloned().unwrap_or_default(),
                     as_user: caps.impersonate.then(|| author.clone()),
+                    reply_to,
                     ..Outgoing::default()
                 };
                 acc.adapter
@@ -2034,7 +2247,7 @@ async fn send_out(
     sender: &str,
 ) -> Result<(), String> {
     let caps = acc.adapter.caps();
-    let texts = render::outgoing_text(
+    let texts = render::marked_text(
         &caps,
         (!caps.impersonate).then_some(author.name.as_str()),
         body,

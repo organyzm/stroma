@@ -1113,9 +1113,13 @@ fn bob_outside() -> ExtUser {
 
 /// Bob linked, his own space of the channel made (its agent present) and given a room; Matrix answers.
 async fn presence_world() -> (World, NodeKey, String) {
+    presence_world_with(presence_caps()).await
+}
+
+async fn presence_world_with(caps: Caps) -> (World, NodeKey, String) {
     use stroma_graph::ports::store::GraphStore;
     let hs = homeserver(r#"{"event_id": "$e"}"#).await;
-    let w = own_space_world_with(&hs, presence_caps());
+    let w = own_space_world_with(&hs, caps);
     w.rooms.1.store(true, std::sync::atomic::Ordering::SeqCst);
     bind(&w, "u-bob").await;
     let chat = of_kind(&w.graph, "chat").await.remove(0);
@@ -1133,6 +1137,75 @@ async fn presence_world() -> (World, NodeKey, String) {
 
 fn room_message(room: &str, id: &str, sender: &str, content: Value) -> Value {
     json!({ "type": "m.room.message", "event_id": id, "sender": sender, "room_id": room, "content": content })
+}
+
+#[tokio::test]
+async fn an_answer_in_private_is_one_message_answering_hers_edited_in_place() {
+    let (w, chat, room) = presence_world_with(Caps {
+        edit: true,
+        ..presence_caps()
+    })
+    .await;
+    let since = w.fake.ops(0).len();
+    connector::inbound(&w.ch, "fake", msg(None, "m1", &bob_outside(), "bonjour"))
+        .await
+        .unwrap();
+    settle().await;
+    let hers =
+        w.ch.store
+            .map_by_external("fake", "", "m1")
+            .await
+            .unwrap()
+            .expect("her message written in her space")
+            .event_id;
+    let agent = format!("@glia-{}:agents.example", chat.as_str());
+    let says = |id: &str, body: &str, of: Option<&str>| {
+        let content = match of {
+            None => json!({ "msgtype": "m.notice", "body": body,
+                            "m.relates_to": { "m.in_reply_to": { "event_id": hers } } }),
+            Some(of) => json!({ "msgtype": "m.notice", "body": format!("* {body}"),
+                                "m.new_content": { "msgtype": "m.notice", "body": body },
+                                "m.relates_to": { "rel_type": "m.replace", "event_id": of } }),
+        };
+        room_message(&room, id, &agent, content)
+    };
+    connector::from_matrix(&w.ch, &says("$a1", "\u{23f3} Je m'y mets\u{2026}", None))
+        .await
+        .unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(3500)).await;
+    for (id, body) in [
+        ("$a2", "\u{23f3} je lis le site"),
+        ("$a3", "\u{2705} C'est fait."),
+    ] {
+        connector::from_matrix(&w.ch, &says(id, body, Some("$a1")))
+            .await
+            .unwrap();
+    }
+    tokio::time::sleep(std::time::Duration::from_secs(7)).await;
+    let ops = w.fake.ops(0)[since..].to_vec();
+    let first: Vec<_> = ops
+        .iter()
+        .filter(|o| o["op"] == "direct" && o["user"] == "u-bob")
+        .collect();
+    assert_eq!(first.len(), 1, "one message for the answer: {ops:?}");
+    assert_eq!(first[0]["reply_to"], "m1", "{ops:?}");
+    assert!(
+        first[0]["text"].as_str().unwrap().starts_with("\u{23f3} "),
+        "{ops:?}"
+    );
+    let edits: Vec<_> = ops.iter().filter(|o| o["op"] == "direct_edit").collect();
+    assert!(!edits.is_empty(), "{ops:?}");
+    assert!(
+        edits
+            .iter()
+            .all(|o| o["id"] == first[0]["id"] && o["reply_to"] == "m1")
+    );
+    let last = edits.last().unwrap()["text"].as_str().unwrap();
+    assert!(
+        last.starts_with("\u{2705} ") && last.contains("C'est fait."),
+        "{last}"
+    );
+    assert!(edits.len() <= 2, "grouped: {ops:?}");
 }
 
 #[tokio::test]

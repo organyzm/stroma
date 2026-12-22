@@ -51,6 +51,35 @@ pub fn outgoing_text(caps: &Caps, author: Option<&str>, body: &str) -> Vec<Strin
     split(&text, caps.max_len.max(16))
 }
 
+/// As `outgoing_text`, a leading mark of the body (an emoji of state: ⏳ ✅ ⚠️ ❌ ✋, any first word made of
+/// symbols) kept first, before the author's name: the state reads first in the service.
+pub fn marked_text(caps: &Caps, author: Option<&str>, body: &str) -> Vec<String> {
+    let (mark, rest) = leading_mark(body);
+    let mut out = outgoing_text(caps, author, rest);
+    if let (Some(m), Some(first)) = (mark, out.first_mut()) {
+        *first = format!("{m} {first}");
+    }
+    out
+}
+
+/// The first word of a body when it is only symbols (U+2190 and above: arrows, signs, emoji; with their
+/// variation selectors), and the rest; else none and the body.
+pub fn leading_mark(body: &str) -> (Option<&str>, &str) {
+    let b = body.trim_start();
+    let end = b.find(char::is_whitespace).unwrap_or(b.len());
+    let word = &b[..end];
+    if !word.is_empty()
+        && end < b.len()
+        && word
+            .chars()
+            .all(|c| c as u32 >= 0x2190 || c == '\u{fe0f}' || c == '\u{200d}')
+    {
+        (Some(word), b[end..].trim_start())
+    } else {
+        (None, body)
+    }
+}
+
 /// Cuts a text in pieces of at most `max` characters, at a line or a space when possible.
 pub fn split(text: &str, max: usize) -> Vec<String> {
     let mut out = Vec::new();
@@ -271,6 +300,37 @@ pub fn from_matrix(ev: &Value) -> FromMatrix {
             FromMatrix::Redaction { of: of.to_owned() }
         }
         _ => FromMatrix::Other,
+    }
+}
+
+#[cfg(test)]
+mod marked_tests {
+    use super::*;
+
+    #[test]
+    fn the_state_reads_first_before_the_name() {
+        let caps = crate::adapters::signal::caps();
+        assert_eq!(
+            marked_text(&caps, Some("Glia"), "⏳ je lis le site"),
+            vec!["⏳ Glia: je lis le site"]
+        );
+        assert_eq!(
+            marked_text(&caps, Some("Glia"), "✅ C'est fait."),
+            vec!["✅ Glia: C'est fait."]
+        );
+        assert_eq!(
+            marked_text(&caps, Some("Glia"), "« Bonjour »"),
+            vec!["Glia: « Bonjour »"]
+        );
+        assert_eq!(
+            marked_text(&caps, Some("Glia"), "Bonjour"),
+            vec!["Glia: Bonjour"]
+        );
+        assert_eq!(
+            leading_mark("⚠️ fait en partie"),
+            (Some("⚠️"), "fait en partie")
+        );
+        assert_eq!(leading_mark("✅"), (None, "✅"));
     }
 }
 

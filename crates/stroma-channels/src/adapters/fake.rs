@@ -170,7 +170,7 @@ impl Adapter for FakeAdapter {
         if !self.caps().edit {
             return Err(AdapterError::Unsupported("edits"));
         }
-        self.op(json!({"op": "edit", "place": place, "id": id, "text": msg.text}));
+        self.op(json!({"op": "edit", "place": place, "id": id, "text": msg.text, "reply_to": msg.reply_to}));
         Ok(())
     }
     async fn delete(&self, place: &str, id: &str) -> AdapterResult<()> {
@@ -203,6 +203,34 @@ impl Adapter for FakeAdapter {
         let id = self.new_id();
         self.op(json!({"op": "direct", "user": user, "text": text, "id": id}));
         Ok(Some(id))
+    }
+    fn direct_edits(&self) -> bool {
+        self.caps().edit
+    }
+    async fn direct_reply(
+        &self,
+        user: &str,
+        text: &str,
+        reply_to: Option<&str>,
+    ) -> AdapterResult<Option<String>> {
+        let id = self.new_id();
+        self.op(
+            json!({"op": "direct", "user": user, "text": text, "id": id, "reply_to": reply_to}),
+        );
+        Ok(Some(id))
+    }
+    async fn direct_edit(
+        &self,
+        user: &str,
+        id: &str,
+        text: &str,
+        reply_to: Option<&str>,
+    ) -> AdapterResult<()> {
+        if !self.caps().edit {
+            return Err(AdapterError::Unsupported("edits"));
+        }
+        self.op(json!({"op": "direct_edit", "user": user, "id": id, "text": text, "reply_to": reply_to}));
+        Ok(())
     }
     async fn answer(&self, reply: &str, text: &str) -> AdapterResult<()> {
         self.op(json!({"op": "answer", "reply": reply, "text": text}));
